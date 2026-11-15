@@ -53,9 +53,22 @@ the corner.
   drop you are following gets a red crosshair. Not taken from the mock-up: bigger houses (her
   sheets are painted for one tile each) and lane arrows.
 
+- **The 3D town** (`?3d`, 2026-11-15; the **3D** button on the map swaps): Kenney's CC0
+  city and car kits (see ASSETS.md) stood on her painted ground, which `bakeGround()` lays
+  flat as one picture. Houses keep their kit shapes but take one of seven roof-and-wall coats.
+  The sun is warm and from the upper left, with real shadows; a pale sky fog hides the
+  world's edge. Two cameras: **Above** (high, looking a little forward, like the painted
+  view) and **Behind** the car (C or the button). Pins, bubbles, the route and the drop
+  crosshair are the same painters as the 2D game, drawn on the 2D canvas over the 3D one at
+  the points the 3D camera projects to.
+
 ## Open questions
 
 - None from the bot: carrying two orders going the same way out-earns one at a time.
+- 3D: about 400 draw calls and 340k triangles in view; headless (software GL) gives 12-24
+  fps, a real GPU should be well over 60, but it is untested on her Surface. If it is slow,
+  merge each house's meshes into one, or drop the shadow map to 1024.
+- 3D: is it the default? Today the painted town is; `?3d` is opt-in.
 
 ## Code
 
@@ -87,7 +100,11 @@ the corner.
   the map has no drawn border. The top bar's Share menu holds Share link (the Web Share
   API where it exists, a copied link where it does not), Copy link, Download, Open and
   Delete; the tool palette keeps to tools.
-- Debug handle `window.__wizz` (also `window.__game`).
+- `view3d.js`: the 3D town, loaded by `view.js` only under `?3d`. `createWorld3d()` builds the
+  scene from the sim and view.js's own lot plan, props and kerb offsets, and returns
+  `render(dt, focus, now)`, `project(x, height, y)` and the camera switch. The camera choice is
+  saved under `wizz-camera-v1`.
+- Debug handle `window.__wizz` (also `window.__game`); `__wizz.world3d()` is the 3D town.
 - Tests: `bot.node.js` (two full shifts driven through the real car), `save.node.js`
   (the shift's lifecycle and the pause) and `custom.node.js` (a level round-trips through
-  the share link and drives) in Node; nine in-page cases.
+  the share link and drives) in Node; ten in-page cases (`three-d.js` loads the 3D town in a frame).

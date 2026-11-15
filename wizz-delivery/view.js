@@ -318,6 +318,30 @@ import { levelFromQuery, validateLevel } from './level.js';
     return off.toDataURL('image/png');
   }
 
+  // The ground alone, for the 3D town to lay flat under its models: tarmac, kerbs and
+  // lines, the green and the ponds, her gardens and courts, and a stop line per signal.
+  function bakeGround(ppt) {
+    const px = ppt || 64;
+    const off = document.createElement('canvas');
+    off.width = W * px; off.height = H * px;
+    const live = ctx;
+    ctx = off.getContext('2d');
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    ctx.setTransform(px, 0, 0, px, 0, 0);
+    drawGround(0, 0, W - 1, H - 1);
+    if (geo) drawFeatures();
+    for (const j of junctions) for (const arm of j.arms) {
+      ctx.save();
+      ctx.translate(arm.x, arm.y);
+      ctx.rotate(Math.atan2(arm.uy, arm.ux));
+      ctx.fillStyle = 'rgba(244,240,224,0.75)';
+      ctx.fillRect(-0.05, -arm.w * 0.26, 0.11, arm.w * 0.52);
+      ctx.restore();
+    }
+    ctx = live;
+    return off;
+  }
+
   expose('__wizz', {
     car, bag, traffic, restaurants: REST, nearestRestaurant,
     houses: HOUSES, lots, props, gardens, minorTiles, stuckLog, crossings, art, artNames: Object.keys(art), overview,
@@ -331,6 +355,7 @@ import { levelFromQuery, validateLevel } from './level.js';
     artLoaded: () => Object.keys(art).filter((n) => ready(n)),
     artMissing: () => Object.keys(art).filter((n) => !ready(n)),
     sim: wz, G,
+    world3d: () => world3d,
   });
 
   // ---------- toasts ----------
@@ -380,7 +405,8 @@ import { levelFromQuery, validateLevel } from './level.js';
   // mock-up, a little less so on a phone, which has less room round the car.
   const viewZoom = () => (view.w < 600 ? 1.1 : 1.3);
   // world transform: screenX = (wx - cam.x + cx/TILE) * TILE ... we use setTransform below
-  function draw() {
+  function draw(dt) {
+    if (world3d) { draw3d(dt || 0); return; }
     const z = TILE * viewZoom() * view.dpr;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -460,15 +486,70 @@ import { levelFromQuery, validateLevel } from './level.js';
     drawMinimap();
   }
 
+  // ---------- the town in 3D ----------
+  // ?3d swaps the painted top-down town for models (view3d.js). The WebGL canvas goes
+  // under this one, which is then only pins, bubbles and labels, painted at the points
+  // the 3D camera says they are. Until the models are in, the 2D town is drawn as usual.
+  const WANT_3D = new URLSearchParams(location.search).has('3d');
+  const CAM_KEY = 'wizz-camera-v1';
+  let world3d = null;
+  if (WANT_3D) {
+    document.documentElement.classList.add('is-3d');
+    const artSettled = Promise.all(Object.values(art).map((img) => (img.complete ? null
+      : new Promise((done) => { img.addEventListener('load', done); img.addEventListener('error', done); }))));
+    let camera = 'high';
+    try { camera = localStorage.getItem(CAM_KEY) || 'high'; } catch (e) { /* default */ }
+    import('./view3d.js')
+      .then((m) => m.createWorld3d({ sim: wz, host: canvas.parentElement, before: canvas, lots, props, kerbInfo, bakeGround, artSettled, routeLine, camera }))
+      .then((w) => { world3d = w; document.documentElement.classList.add('is-3d-ready'); nameCamera(); })
+      .catch((e) => { console.error(e); toast('The 3D town would not load; this is the painted one.', 'bad'); });
+  }
+  function nameCamera() {
+    const b = $('#btn-camera');
+    if (b && world3d) b.textContent = world3d.camera === 'chase' ? 'Behind' : 'Above';
+  }
+  function nextCamera() {
+    if (!world3d) return;
+    const mode = world3d.nextCamera();
+    try { localStorage.setItem(CAM_KEY, mode); } catch (e) { /* ignore */ }
+    nameCamera();
+  }
+  // Paint one marker with the 2D painters: (wx, wy) is where they think they are drawing,
+  // and that point is pinned to wherever the 3D camera puts (x, height, y).
+  function at3d(x, height, y, wx, wy, paint) {
+    const p = world3d.project(x, height, y);
+    if (!p.ok) return;
+    const s = clamp(p.px, TILE * 0.8, TILE * 1.5) * view.dpr;
+    ctx.setTransform(s, 0, 0, s, p.x * view.dpr - wx * s, p.y * view.dpr - wy * s);
+    paint();
+  }
+  function draw3d(dt) {
+    world3d.render(dt, cam, performance.now());
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    for (const r of REST) {
+      const base = pinBase(r);
+      at3d(r.x + 0.5, world3d.roofAt(r.x, r.y) + 0.1, r.y + 0.5, base.x, base.y, () => {
+        drawSign(r);
+        if (r.offers.length) drawBubble(r);
+      });
+    }
+    for (const b of bag) {
+      const d = destinationOf(b);
+      at3d(d.x, 0, d.y, d.x, d.y, () => drawTarget(b));
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    drawMinimap();
+  }
+
   // The line to the next drop, laid along the correct side of the road so it
   // reads as a route a car could actually take rather than a straight hint.
-  function drawRoute() {
+  function routeLine() {
     const routeTarget = closestAccepted();
     const route = routeTarget && routePath(routeTarget);
-    if (!route) return;
-    ctx.save();
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
+    if (!route) return null;
     // Each step already knows the heading it is driven in, so the lane side
     // comes straight off that instead of being guessed from the neighbours.
     const pts = [[car.x, car.y]];
@@ -488,6 +569,14 @@ import { levelFromQuery, validateLevel } from './level.js';
       if (Math.abs(Math.atan2(Math.sin(t2 - t1), Math.cos(t2 - t1))) > 0.12) line.push(b);
     }
     if (pts.length > 1) line.push(pts[pts.length - 1]);
+    return line;
+  }
+  function drawRoute() {
+    const line = routeLine();
+    if (!line) return;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
     const ROUTE_TURN_R = 1.25;
     ctx.beginPath();
     ctx.moveTo(line[0][0], line[0][1]);
@@ -958,9 +1047,15 @@ import { levelFromQuery, validateLevel } from './level.js';
   // name lettered on the sheet, so those two only get the dish badge.
   // Where a restaurant's pin stands: over its roof, or for the lower of a pair (they share a
   // column) on its front, so the two do not land on each other.
+  function pinBase(r) {
+    // in 3D every pin stands on its own roof, so a pair needs no stagger
+    const paired = !world3d && REST.some((q) => q !== r && q.x === r.x && q.y === r.y - 1);
+    return { x: r.x + 0.5, y: r.y + (paired ? 0.9 : 0.12) };
+  }
   function pinAt(r) {
-    const paired = REST.some((q) => q !== r && q.x === r.x && q.y === r.y - 1);
-    return { x: r.x + 0.5, y: r.y + (paired ? 0.9 : 0.12) + Math.sin(performance.now() / 420 + r.x) * 0.03 };
+    const p = pinBase(r);
+    p.y += Math.sin(performance.now() / 420 + r.x) * 0.03;
+    return p;
   }
   // Her orange map pin over every restaurant (2026-10-14, after her mock-up): the dish in the
   // pin's hole, and the name in white over the top of it.
@@ -1372,6 +1467,20 @@ import { levelFromQuery, validateLevel } from './level.js';
     try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* ignore */ }
     location.reload();
   });
+  // the 3D town's camera: C or its button swaps between above and behind the car
+  window.addEventListener('keydown', (e) => { if (e.code === 'KeyC' && !e.repeat && world3d) nextCamera(); });
+  { const b = $('#btn-camera'); if (b) b.addEventListener('click', (e) => { e.currentTarget.blur(); nextCamera(); }); }
+  {
+    // 2D <-> 3D keeps whatever level the link carries
+    const b = $('#btn-3d');
+    if (b) {
+      const q = new URLSearchParams(location.search);
+      if (WANT_3D) q.delete('3d'); else q.set('3d', '');
+      const qs = q.toString().replace(/=(&|$)/g, '$1');
+      b.href = location.pathname + (qs ? '?' + qs : '');
+      b.textContent = WANT_3D ? '2D' : '3D';
+    }
+  }
   // ---------- main loop ----------
   let last = performance.now();
   function frame(now) {
@@ -1382,7 +1491,7 @@ import { levelFromQuery, validateLevel } from './level.js';
       cam.x = lerp(cam.x, car.x, 1 - Math.exp(-6 * dt));
       cam.y = lerp(cam.y, car.y, 1 - Math.exp(-6 * dt));
     }
-    draw();
+    draw(dt);
     render();
   }
   // A level of your own: say whose town this is, and send the editor back to it

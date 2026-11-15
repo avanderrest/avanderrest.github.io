@@ -1310,3 +1310,22 @@ body {
     padding: 4px;
   }
 }
+
+/* ---------- the 3D town (?3d) ---------- */
+/* The WebGL canvas lies under the 2D one, which then only carries pins and labels. */
+.canvas-wrap canvas.gl { position: absolute; inset: 0; }
+.is-3d-ready #game-canvas { position: relative; cursor: default; pointer-events: none; }
+.is-3d-ready .canvas-wrap { background: #bfe0ee; }
+/* 2D / 3D and the camera, on the map's left edge under the At flag */
+.viewbar { position: absolute; left: 12px; top: 52px; display: flex; flex-direction: column; gap: 6px; z-index: 3; }
+.viewbar a, .viewbar button {
+  font: 700 12px/1 var(--font); min-width: 44px; padding: 7px 9px; text-align: center;
+  border-radius: 10px; border: 1px solid rgba(60, 36, 20, 0.45); background: rgba(255, 248, 232, 0.92);
+  color: var(--ink); text-decoration: none; cursor: pointer; box-shadow: 0 2px 0 rgba(60, 36, 20, 0.25);
+}
+.viewbar a:hover, .viewbar button:hover { background: #fff; }
+#btn-camera { display: none; }
+.is-3d-ready #btn-camera { display: block; }
+:where(.has-touch) .viewbar a, :where(.has-touch) .viewbar button { min-height: 44px; display: flex; align-items: center; justify-content: center; }
+:where(.has-touch) #btn-camera { display: none; }
+:where(.has-touch).is-3d-ready #btn-camera { display: flex; }

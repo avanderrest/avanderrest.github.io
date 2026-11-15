@@ -9,7 +9,10 @@
   <title>Wizz Delivery &mdash; food courier</title>
   <link rel="icon" type="image/png" href="../images/duck.png" />
   <link rel="stylesheet" href="../lib/touch.css" />
-  <link rel="stylesheet" href="style.css?v=3" />
+  <link rel="stylesheet" href="style.css?v=4" />
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }
+  </script>
 </head>
 
 <body>
@@ -30,6 +33,10 @@
         <div class="flag flag-tl" id="flag-near" hidden></div>
         <div class="flag flag-tr" id="flag-next" hidden></div>
         <canvas id="minimap" width="154" height="112"></canvas>
+        <div class="viewbar">
+          <a id="btn-3d" href="?3d" title="Swap between the painted town and the 3D one">3D</a>
+          <button id="btn-camera" title="Camera above the town, or behind the car (C)">Above</button>
+        </div>
         <div class="toasts" id="toasts"></div>
         <div class="touch" id="touch">
           <button data-k="left">&#9664;</button>
@@ -135,7 +142,7 @@
     </div>
   </div>
 
-  <script type="module" src="view.js?v=22"></script>
+  <script type="module" src="view.js?v=23"></script>
 </body>
 
 </html>

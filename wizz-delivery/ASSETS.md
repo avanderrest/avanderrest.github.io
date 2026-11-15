@@ -122,3 +122,30 @@ too.
 Every sprite draw site goes through `blit()`, which returns false if the image
 has not loaded, and every caller falls back to the drawn block it used before
 the art existed. A missing PNG costs detail and nothing else.
+
+## The 3D town (`?3d`) — `assets/models/`, `vendor/three/`
+
+**Kenney, CC0** (licence checked in each kit's `License.txt`, 2026-11-15; the full kits are
+staged, gitignored, in `images/minigames/cc0/`). Only `view3d.js` loads these, and only
+when the page is opened with `?3d`. About 4.3 MB, so the painted town stays the default.
+
+| Kit | Files | Used for |
+| --- | --- | --- |
+| City Kit Suburban 2.0 | `building-type-a`…`l` | every delivery house, roof and walls repainted per house from seven coats (`HOUSE_COATS`) by recolouring the kit's palette picture |
+| | `tree-large`, `tree-small`, `planter` | the pines and saplings (the round trees and bushes are built in code) |
+| City Kit Commercial 2.1 | `building-a`…`h` | the eight restaurants, with a band in each one's own colour over the door |
+| | `low-detail-building-a`…`d` | loose blocks on an edited level |
+| | `detail-awning`, `detail-parasol-a`, `-b` | copied in, not used yet |
+| City Kit Roads 2.2 | `light-curved` | street lamps along the main roads |
+| Car Kit 3.1 | `sedan-sports` | your car (with a topbox built in code) |
+| | `sedan`, `suv`, `taxi`, `van`, `hatchback-sports`, `suv-luxury`, `truck`, `police` | traffic |
+| | `delivery` | the hub van |
+
+Each kit's `Textures/colormap.png` is its whole palette (one small picture every model
+samples), so it travels with the models. The ground is not a model: `bakeGround()` in
+`view.js` paints the town's streets, gardens and courts from her sheets into one picture
+that is laid flat. Signal heads, benches, round trees and bushes are boxes and balls.
+
+`vendor/three/` is three.js r186 (MIT): `three.module.min.js` as in Toy Train, plus
+`addons/loaders/GLTFLoader.js` and the two `addons/utils/` files it imports, unmodified
+from `examples/jsm/` of `three@0.186.1`.
