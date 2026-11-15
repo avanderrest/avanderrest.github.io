@@ -177,3 +177,25 @@ Saved 876x575 (2x the 438x288 shown at 572,69) as WebP, ~65 KB each against
 ~780 KB as PNG. The glass is 396x244 at 593,90, which is where `.pane` clips
 the falling rain and snow. The frame is drawn slightly bowed, so the corners
 really are transparent by a few pixels.
+
+## The 3D shop (`?3d`) — `assets/models/`, `vendor/three/`
+
+**Kenney, CC0** (licence checked in each kit's `License.txt`, 2026-11-15; the full kits are
+staged, gitignored, in `images/minigames/cc0/`). Only `view3d.js` loads these, and only
+when the page is opened with `?3d`. About 2.8 MB.
+
+| Kit | Files | Used for |
+| --- | --- | --- |
+| Mini Characters 2.0 | `character-female-a`…`e`, `character-male-a`…`e` | the customers (`CAST` in `view3d.js` says who plays which sort), walking and standing with the kit's own animations |
+| Mini Shop 2.1 | `character-employee` | the keeper; carrying a box is the kit's walk with the arms of its `holding-both` pose |
+| | `cash-register` | the till on the counter |
+| | `shopping-basket` | a customer's basket, with the last three things they picked showing |
+| | `hand-truck` | copied in, not used yet |
+
+Most of what you see in 3D is still hers: the floorboards and the whole back wall (posters,
+clock, noticeboard, calendar, window, racking) are her painting from `art.js`, handed over
+as pictures by `floorPlate()` and `wallPlate()`; the goods on the shelves and boxes are her
+icons stood up as cards; the pot plants are her pots. Shelves, stands, counter, boxes and
+walls are boxes in `art.js`'s palette.
+
+`vendor/three/` is the same r186 copy as `wizz-delivery/vendor/three/` (see its ASSETS.md).

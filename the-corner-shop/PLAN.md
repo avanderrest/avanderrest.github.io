@@ -114,20 +114,39 @@ thought bubble, and getting it there in time; a queue that moves; an order that 
 - The old till game's art (painted room, counter, clock, window, people sheet, HUD) is still
   in `assets/` but nothing loads it any more; see `ASSETS.md`.
 
+- **The 3D shop** (`?3d`, 2026-11-15; the **3D** button in the top bar swaps): the same
+  floor plan built in three.js, seen from high in front through a 30 degree lens, so it
+  reads like the painted shop with depth. Her painting carries over: `floorPlate()` and
+  `wallPlate()` in `art.js` hand the floorboards and the back wall (with the clock at the
+  right time) over as pictures, and the goods stand on the shelves as her icons, one per
+  thing in stock. Shelves, stands, counter, boxes and walls are boxes in `art.js`'s palette.
+  People are Kenney's CC0 Mini Characters, animated; the keeper is Mini Shop's assistant,
+  and carries a box with the walk's legs and the holding pose's arms. Glows are see-through
+  shells round the fixture. Tags, bubbles and the patience bar are drawn on the 2D canvas
+  over it (`drawLabels()`); taps are looked up by a ray into invisible boxes, one per
+  shelf, pallet side, the counter and the stockroom floor.
+
 ## Open questions
 
 - The bot (a keeper who always runs back for the till, and restocks the emptiest shelf
   otherwise) makes £8 to £24 a day and loses nobody at the till. That may be too forgiving
   for a human, or not forgiving enough; watch a real playthrough.
 
+- 3D: on a phone the people are small and the price tags crowd; it may want the camera a
+  step closer there. Not tried on her Surface yet.
+- 3D: the dog is a little box dog; her dog sheets (twelve dogs, three facings) are unused.
+
 ## Code
 
 - `sim.js`: the shop (`createShop({ saved, rnd, on })`), the floor plan, walking (Dijkstra
   over tiles, pulled taut), customers and the till. No page access.
 - `art.js`: all the painting.
+- `view3d.js`: the 3D shop, loaded by `view.js` only under `?3d`: `createFloor3d()` returns
+  `render(sc)` (the same scene object `drawScene` takes), `pick()`, `floorPoint()` and
+  `project()`. `__shop.floor3d()` hands it to the tests.
 - `view.js`: the canvas loop, taps and keys (WASD / arrows, E or Space), the stockroom picker,
   the till strip, the side panel and overlays. Debug handle `window.__shop`.
 - Tests: `bot.node.js` (a fortnight on foot), `save.node.js` (v2 round trip, v1 import),
   `neglect.node.js` (an unattended till), and in the page `day.js` (a first day adds up),
   `carry.js` (stockroom to shelf by real taps), `drag.js` (milk dragged across the scanner
-  into the bag). `_hands.mjs` stocks the shelves on foot for the Node cases.
+  into the bag), `three-d.js` (the stockroom-to-shelf-to-till loop by real taps in the 3D shop). `_hands.mjs` stocks the shelves on foot for the Node cases.

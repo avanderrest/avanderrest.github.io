@@ -7,7 +7,7 @@ import {
   DAY_LENGTH, RENT, SHELF_COST, SEASON_LEN, SEASONS, DAYS, WEATHER, PRODUCTS, PERSONAS, FACINGS, TILL_SPOT,
   seasonOf, prod, clamp, money, plural, createShop,
 } from './sim.js';
-import { W, H, TW, TH, OX, OY, px, py, drawScene, loadGoods, facingRect, stockroomRect, counterRect, crateRect, slotRect } from './art.js';
+import { W, H, TW, TH, OX, OY, px, py, drawScene, drawLabels, loadGoods, facingRect, stockroomRect, counterRect, crateRect, slotRect } from './art.js';
 import { store } from '../lib/save.js';
 import { createAudio } from '../lib/audio.js';
 import { frameLoop } from '../lib/loop.js';
@@ -169,13 +169,39 @@ function glow() {
   }
   return g;
 }
+// ---------- the shop in 3D ----------
+// ?3d swaps the painted floor for a modelled one (view3d.js). Its canvas goes under this
+// one, which then only carries the price tags and bubbles; taps are read off the same
+// canvas and looked up in the 3D shop. Until it has loaded, the painted floor is drawn.
+const WANT_3D = new URLSearchParams(location.search).has('3d');
+let floor3d = null;
+if (WANT_3D) {
+  import('./view3d.js')
+    .then((m) => m.createFloor3d({ host: stage, before: canvas, shop }))
+    .then((f) => { floor3d = f; document.documentElement.classList.add('is-3d-ready'); })
+    .catch((e) => { console.error(e); note('The 3D shop would not load; this is the painted one.'); });
+}
+{
+  // the 2D / 3D switch keeps the rest of the link
+  const b = $('btn-3d');
+  if (b) {
+    b.href = location.pathname + (WANT_3D ? '' : '?3d');
+    b.textContent = WANT_3D ? '2D' : '3D';
+  }
+}
+
 function draw() {
   const k = canvas.width / W;
   ctx.setTransform(k, 0, 0, k, 0, 0);
   ctx.imageSmoothingEnabled = true;
   const day = D();
   const end = K.path.length ? K.path[K.path.length - 1] : null;
-  drawScene(ctx, {
+  const paint = floor3d ? (c, sc) => {
+    floor3d.render(sc);
+    c.clearRect(0, 0, W, H);
+    drawLabels(c, sc, (x, h, y) => { const p = floor3d.project(x, h, y); return { x: p.x * W, y: p.y * H }; });
+  } : drawScene;
+  paint(ctx, {
     state: S(), day, keeper: K, t, hover, glow: glow(), flash, crates: shop.crates(),
     // with a box: inside the stockroom every side that takes it is marked; from outside, just
     // the one under the pointer
@@ -195,6 +221,7 @@ function toScene(e) {
 // What is under a point on the floor: a shelf (front-most first), the counter, the
 // stockroom, or just floor.
 function hitTest(x, y) {
+  if (floor3d) return floor3d.pick(x / W, y / H);
   const order = FACINGS.map((f, i) => i).sort((a, b) => FACINGS[b].y - FACINGS[a].y);
   for (const i of order) if (inRect(facingRect(i), x, y)) return { facing: i };
   for (let k = S().pallets.length - 1; k >= 0; k--) if (inRect(slotRect(k), x, y)) return { slot: k };
@@ -206,7 +233,11 @@ function tapFloor(x, y) {
   const st = S();
   if (st.phase === 'evening' || st.phase === 'over') { note('The shop is shut for the night. Read the report, order, then start the next morning.'); return; }
   const hit = hitTest(x, y);
-  if (!hit) { shop.walkTo((x - OX) / TW, (y - OY) / TH); return; }
+  if (!hit) {
+    const p = floor3d ? floor3d.floorPoint(x / W, y / H) : { x: (x - OX) / TW, y: (y - OY) / TH };
+    if (p) shop.walkTo(p.x, p.y);
+    return;
+  }
   if (hit.till) { shop.goTill(); return; }
   if (hit.slot != null) {
     // with a box: put it down on that side; without: lift one off it
@@ -868,6 +899,6 @@ expose('__shop', {
   openShop, tick, draw, renderSide, renderHud, setTab: (x) => { tab = x; renderSide(); }, tapFacing,
   freeze: (on) => { frozen = !!on; }, crateRect, slotRect, W, H, px, py,
   scanItem: (uid) => shop.scanItem(uid), bagItem: (uid) => shop.bagItem(uid), takeCoin: (uid) => shop.takeCoin(uid),
-  resetGame, morning,
+  resetGame, morning, floor3d: () => floor3d,
   text: () => JSON.stringify({ day: S().day, phase: S().phase, cash: S().cash, rep: Math.round(S().rep), served: S().today.served, keeper: [K.x.toFixed(1), K.y.toFixed(1)], carry: S().carry, people: D() ? D().people.length : 0 }),
 });

@@ -429,9 +429,11 @@ function drawWallDecor(ctx, sc) {
     ctx.beginPath(); ctx.arc(cx, cy, 1.8, 0, 7); ctx.fill();
   }
 }
-function paintStill() {
-  const cv = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(W, H) : Object.assign(document.createElement('canvas'), { width: W, height: H });
+function paintStill(scale) {
+  const k = scale || 1;
+  const cv = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(W * k, H * k) : Object.assign(document.createElement('canvas'), { width: W * k, height: H * k });
   const ctx = cv.getContext('2d');
+  ctx.scale(k, k);
   paintStreet(ctx);
   paintFloor(ctx);
   paintBackWall(ctx);
@@ -1169,3 +1171,70 @@ export function drawScene(ctx, sc) {
 }
 
 export const KEEPER_LOOK = { skin: '#f2c193', hair: 'crop', hairCol: '#6b4423', cloth: '#f3ead6', legs: '#4a4038', hat: 'none' };
+
+// ---------- for the 3D shop (view3d.js) ----------
+// The flat projection makes the painted floor a plan already: every tile is TW by TH, so
+// the floor's rectangle of the still layer is the shop seen from straight above, and the
+// back wall's is the wall seen face on. The 3D shop lays the one flat and stands the other
+// up, and paints its labels with the same hands as the painted shop.
+export const TALL = { wall: HEIGHT.wall / TW, gondola: HEIGHT.gondola / TW, table: HEIGHT.table / TW, counter: HEIGHT.counter / TW, back: WALL_H / TW };
+export const PALETTE = C;
+export function floorPlate(scale) {
+  const k = scale || 2;
+  const all = paintStill(k);
+  const cv = Object.assign(document.createElement('canvas'), { width: COLS * TW * k, height: ROWS * TH * k });
+  cv.getContext('2d').drawImage(all, px(0) * k, py(0) * k, cv.width, cv.height, 0, 0, cv.width, cv.height);
+  return cv;
+}
+// The back wall with everything that hangs on it, the clock at the right time. `into` is
+// the canvas to repaint (the clock moves), or nothing for a new one.
+export function wallPlate(sc, scale, into) {
+  const k = scale || 2;
+  const cv = into || Object.assign(document.createElement('canvas'), { width: (COLS * TW + 32) * k, height: WALL_H * k });
+  const ctx = cv.getContext('2d');
+  ctx.setTransform(k, 0, 0, k, -(px(0) - 16) * k, -(py(0) - WALL_H) * k);
+  paintBackWall(ctx);
+  ctx.fillStyle = 'rgba(80,60,40,0.18)';
+  ctx.fillRect(px(0) - 16, py(0) - 90, STOCKROOM.w * TW + 16, 90);
+  drawWallDecor(ctx, sc);
+  return cv;
+}
+export const goodImage = (pid) => { const im = goods[pid]; return im && im.complete && im.naturalWidth ? im : null; };
+export const decorImage = (id) => (ready(id) ? decor[id] : null);
+// Everything written over the 3D floor: price tags, the word on an empty stockroom, the
+// bubbles and the patience of whoever is at the till. at(x, height, y) says where a point
+// of the shop is on this canvas.
+export function drawLabels(ctx, sc, at) {
+  const st = sc.state;
+  FACINGS.forEach((f, i) => {
+    const pid = st.slots[i];
+    const p = at(f.x + f.w / 2, 0.02, f.y + (f.kind === 'table' ? 0 : 1) + (f.kind === 'table' ? -0.08 : 0.08));
+    if (pid === false) priceTag(ctx, p.x, p.y, '+ shelf ' + money(SHELF_COST), false);
+    else if (pid) {
+      const n = st.stock[i];
+      priceTag(ctx, p.x, p.y, n ? money(st.prices[pid]) : st.phase === 'open' ? 'sold out' : 'empty', !n);
+    }
+  });
+  if (!sc.crates.length) {
+    const p = at(2, 0.02, 2.4);
+    ctx.fillStyle = 'rgba(59,42,27,0.55)';
+    ctx.font = '700 12px "Baloo 2", system-ui, sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('Empty', p.x, p.y);
+  }
+  const people = sc.day ? sc.day.people : [];
+  for (const c of people) {
+    if (!c.bubble || c.y > ROWS) continue;
+    const p = at(c.x, c.look.small ? 1.25 : 1.75, c.y);
+    drawBubble(ctx, p.x, p.y + 8, c.bubble, sc.t);
+  }
+  const tc = sc.day && sc.day.till;
+  if (tc && tc.state === 'till') {
+    const f = Math.max(0, tc.patience / tc.maxPatience);
+    const p = at(tc.x + 0.5, 1.3, tc.y);
+    ctx.fillStyle = 'rgba(59,42,27,0.8)';
+    rr(ctx, p.x - 3, p.y - 26, 8, 30, 3); ctx.fill();
+    ctx.fillStyle = f < 0.3 ? '#e2604a' : f < 0.6 ? '#f2b33a' : '#74b04a';
+    ctx.fillRect(p.x - 1, p.y + 2 - 26 * f, 4, 26 * f);
+  }
+}

@@ -12,6 +12,9 @@
   <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="../lib/touch.css" />
   <link rel="stylesheet" href="style.css" />
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }
+  </script>
 </head>
 
 <body>
@@ -27,6 +30,7 @@
       <div class="stat paper"><span class="label">Served</span><span class="value" id="hud-served">0</span></div>
       <div class="stat brass"><span class="label">Regulars</span><span class="value stars" id="hud-rep">★★☆☆☆</span></div>
     </div>
+    <a class="tiny" id="btn-3d" href="?3d" title="Swap between the painted shop and the 3D one">3D</a>
     <button class="tiny" id="btn-pause" aria-pressed="false" title="Pause the day (P)">Pause</button>
     <button class="tiny" id="btn-sound" aria-pressed="false">Sound: off</button>
     <button class="tiny scroll" id="btn-help">How to play</button>

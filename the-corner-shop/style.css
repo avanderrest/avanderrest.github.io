@@ -710,3 +710,14 @@ button.wide { width: 100%; margin-top: 10px; }
 
 /* an item picked up with a click follows the pointer: show that it is in hand */
 .carrying-item, .carrying-item * { cursor: grabbing !important; }
+
+/* ---------- the 3D shop (?3d) ---------- */
+/* The WebGL canvas lies under the floor canvas, which then only carries tags and bubbles. */
+canvas.floor.gl { pointer-events: none; }
+/* the 2D / 3D switch is a link, dressed as one of the sticker buttons */
+a.tiny {
+  font-family: var(--display); font-weight: 700; color: var(--ink); background: var(--card);
+  border: var(--ink-w) solid var(--ink); border-radius: 12px; text-decoration: none;
+  display: inline-flex; align-items: center; justify-content: center; min-width: 44px;
+}
+a.tiny:hover { background: #fff; }
