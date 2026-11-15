@@ -1,0 +1,268 @@
+/* Toy Train — a warm playroom: the 3D table fills the page under the usual topbar, with the
+   driving controls on a card along the bottom. */
+
+:root {
+  --room: #f6ead9;
+  --bar: #fbf3e6;
+  --edge: #e3d2ba;
+  --ink: #4a3b33;
+  --ink-soft: #8b776a;
+  --card: rgba(255, 249, 238, 0.93);
+  --green: #3f8062;
+  --red: #c9503c;
+  --brass: #e3b34d;
+  --radius: 14px;
+  --font: "Fredoka", ui-rounded, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+[hidden] { display: none !important; }
+
+html, body { margin: 0; height: 100%; }
+
+body {
+  background: var(--room);
+  color: var(--ink);
+  font-family: var(--font);
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+/* ---------- topbar ---------- */
+.topbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  padding: 8px 12px;
+  background: var(--bar);
+  border-bottom: 1px solid var(--edge);
+  flex: 0 0 auto;
+}
+
+.topbar h1 { margin: 0; font-size: 1.2rem; font-weight: 600; letter-spacing: 0.01em; }
+
+.topbar .home {
+  color: var(--ink);
+  text-decoration: none;
+  font-size: 1.2rem;
+  padding: 2px 8px;
+  border-radius: 8px;
+}
+
+.topbar .home:hover { background: var(--edge); }
+
+.spacer { flex: 1 1 auto; }
+
+.tiny {
+  font: inherit;
+  font-size: 0.9rem;
+  color: var(--ink);
+  background: #fff;
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+  padding: 5px 12px;
+  cursor: pointer;
+}
+
+.tiny:hover { border-color: var(--ink-soft); }
+
+.tiny .short { display: none; }
+
+@media (max-width: 520px) {
+  .tiny .long { display: none; }
+  .tiny .short { display: inline; }
+  .topbar h1 { font-size: 1.05rem; }
+}
+
+/* ---------- the table ---------- */
+.stage { position: relative; flex: 1 1 auto; min-height: 0; }
+
+#screen {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  cursor: grab;
+}
+
+#screen:active { cursor: grabbing; }
+
+.tt-hud {
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  margin: 0;
+  display: flex;
+  gap: 12px;
+  padding: 6px 14px;
+  background: var(--card);
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.tt-hud span + span { color: var(--ink-soft); }
+
+.tt-views {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  display: flex;
+  padding: 3px;
+  gap: 2px;
+  background: var(--card);
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+}
+
+.tt-view {
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: var(--ink-soft);
+  background: none;
+  border: 0;
+  border-radius: 999px;
+  padding: 4px 12px;
+  cursor: pointer;
+}
+
+.tt-view.on { background: var(--green); color: #fff; }
+
+@media (max-width: 520px) {
+  .tt-view { padding: 4px 9px; font-size: 0.85rem; }
+  .tt-hud { gap: 8px; padding: 6px 10px; }
+}
+
+/* the passenger's window: the carriage wall, with a rounded hole to look through */
+.tt-window { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+
+.tt-window div {
+  position: absolute;
+  inset: 64px 5% 118px;
+  border: 10px solid #f3ead6;
+  border-radius: 34px;
+  box-shadow: 0 0 0 100vmax #d9694a, inset 0 0 0 2px rgba(74, 59, 51, 0.25), inset 0 10px 24px rgba(74, 59, 51, 0.18);
+}
+
+.tt-oops {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: min(420px, calc(100% - 32px));
+  height: fit-content;
+  padding: 16px 18px;
+  background: var(--card);
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
+  text-align: center;
+}
+
+/* ---------- driving ---------- */
+.tt-controls {
+  position: absolute;
+  left: 50%;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  width: min(620px, calc(100% - 20px));
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  padding: 10px;
+  background: var(--card);
+  border: 1px solid var(--edge);
+  border-radius: calc(var(--radius) + 6px);
+  box-shadow: 0 6px 18px rgba(92, 64, 40, 0.16);
+}
+
+.tt-btn {
+  font: inherit;
+  font-weight: 600;
+  color: #fff;
+  border: 0;
+  border-radius: var(--radius);
+  padding: 0 16px;
+  min-width: 76px;
+  min-height: 52px;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+.tt-brake { background: var(--red); box-shadow: 0 4px 0 #9a3a2b; }
+.tt-whistle { background: var(--green); box-shadow: 0 4px 0 #2c5f48; }
+.tt-btn:active, .tt-btn.down { transform: translateY(3px); box-shadow: 0 1px 0 rgba(0, 0, 0, 0.35); }
+
+.tt-throttle {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--ink-soft);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.tt-throttle input {
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  accent-color: var(--green);
+  cursor: pointer;
+  touch-action: none;
+}
+
+@media (max-width: 520px) {
+  .tt-btn { min-width: 64px; padding: 0 10px; }
+}
+
+/* ---------- how to play ---------- */
+.modal {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(74, 59, 51, 0.4);
+  z-index: 10;
+}
+
+.card {
+  width: min(520px, 100%);
+  max-height: 100%;
+  overflow: auto;
+  padding: 18px 22px;
+  background: #fffaf0;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
+  line-height: 1.5;
+}
+
+.card h2 { margin: 0 0 8px; }
+.card ul { margin: 0; padding-left: 1.2em; }
+.card li + li { margin-top: 6px; }
+.card-foot { margin-top: 14px; text-align: right; }
+
+kbd {
+  font: inherit;
+  font-size: 0.85em;
+  padding: 1px 6px;
+  border: 1px solid var(--edge);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  background: #fff;
+}
