@@ -8,6 +8,8 @@ test/_salvage/*
 test/_shots/
 
 __pycache__/
+.venv/
+tools/pixelart-pipeline/out/
 *~
 */*~
 
