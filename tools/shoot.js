@@ -7,6 +7,7 @@
 
        node tools/shoot.js furrow out.png
        node tools/shoot.js neon-dark/people.html out.png      (a page, not a folder)
+       node tools/shoot.js "wizz-delivery?3d" out.png          (a query or #hash is kept)
        node tools/shoot.js furrow out.png --eval "window.__game.step(30)"
        node tools/shoot.js furrow out.png --file drive.js --size 1400x900 --wait 1500
 
@@ -163,7 +164,9 @@ function openWs(url) {
   await send('Page.enable', {}, true);
   await send('Emulation.setDeviceMetricsOverride', { width: VW, height: VH, deviceScaleFactor: 1, mobile: false }, true);
   if (args.includes('--fresh')) await send('Page.addScriptToEvaluateOnNewDocument', { source: 'try { localStorage.clear(); } catch (e) {}' }, true);
-  const page = slug === 'wall' ? '/' : /\.[a-z0-9]+$/i.test(slug) ? '/' + slug : '/' + slug + '/';
+  // a query or hash rides along: `wizz-delivery?3d`, `furrow/index.html#seed=4`
+  const cut = slug.search(/[?#]/), bare = cut < 0 ? slug : slug.slice(0, cut), tail = cut < 0 ? '' : slug.slice(cut);
+  const page = (bare === 'wall' ? '/' : /\.[a-z0-9]+$/i.test(bare) ? '/' + bare : '/' + bare + '/') + tail;
   await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}${page}` }, true);
   await sleep(2500);
   if (script) {
