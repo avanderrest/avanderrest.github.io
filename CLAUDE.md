@@ -72,6 +72,8 @@ not in `notes/`, once it is general enough to use twice.
   `neon-dark/` adds `art.js`: a noodle stall in a rainy neon city, every pixel painted in code
   (no image files), on a 480x270 stage the page stretches with nearest-neighbour. Its look
   comes from three SDXL renders made with `tools/pixel-art.py`.
+  `creator-rooms/` adds `pieces.js` (the piece catalogue as data) and `models.js` (every brick built in
+  code, no image files), and vendors its own three.js in `vendor/three/`, copied from Toy Train's.
   `marble-run/` (which replaced Marble Tray outright on 2026-10-16) adds `levels.js` and
   `solve.js` (the beam-search solver that proves every level; Node only, the page never loads
   it), and vendors its own three.js in `vendor/three/`: the whole board is a three.js scene.
@@ -154,7 +156,7 @@ landscape in a photograph frame instead of as a poster. A portrait poster droppe
 caption on the tile.
 
 Every folder is named after its game's display name, so the slug and the tile's `<h3>`
-agree: `backing-band`, `blackout`, `donut-works`, `furrow`, `hollowmarch`, `image-studio`, `lantern-deep`, `letters-to-ashfield`, `machine-imaginaire`, `marble-run`, `my-little-kitchen`, `neon-roll`, `physics-playground`, `pocket-pal`, `route-builder`,
+agree: `backing-band`, `blackout`, `creator-rooms`, `donut-works`, `furrow`, `hollowmarch`, `image-studio`, `lantern-deep`, `letters-to-ashfield`, `machine-imaginaire`, `marble-run`, `my-little-kitchen`, `neon-roll`, `physics-playground`, `pocket-pal`, `route-builder`,
 `the-corner-shop`, `the-wizards-muddle`, `tithe`, `toy-racers`, `wayside`, `willow-mere`, `wizz-delivery`. Name a new folder the same way.
 
 If a game is renamed, rename its folder, thumbnail and `test/` folder with it, and carry its
