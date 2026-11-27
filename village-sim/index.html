@@ -5,7 +5,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="description"
-    content="Village Sim — draw a cosy English village from above, roofs off, and keep it fed, stocked and cheerful: villagers walk to whatever meets their needs, shops sell only what the porters carry in, and the parish lives on its taxes." />
+    content="Village Sim — draw a cosy English village from above, roofs off, and keep it fed, stocked and cheerful: villagers walk to whatever meets their needs, allotments supply local shops, and the parish lives on its taxes." />
   <meta name="theme-color" content="#2f3a2a" />
   <title>Village Sim</title>
   <link rel="icon"
@@ -20,10 +20,12 @@
     <h1>Village Sim</h1>
     <div class="clock" id="clock" aria-live="off">Day 1 · 08:00</div>
     <div class="group" role="group" aria-label="Speed">
-      <button type="button" class="tiny" data-speed="0" title="Pause (space)" aria-label="Pause">&#10074;&#10074;</button>
+      <button type="button" class="tiny" data-speed="0" title="Pause (space)"
+        aria-label="Pause">&#10074;&#10074;</button>
       <button type="button" class="tiny on" data-speed="1" title="Normal (1)" aria-label="Normal speed">&#9654;</button>
       <button type="button" class="tiny" data-speed="3" title="Fast (2)" aria-label="Fast">&#9654;&#9654;</button>
-      <button type="button" class="tiny" data-speed="8" title="Faster (3)" aria-label="Faster">&#9654;&#9654;&#9654;</button>
+      <button type="button" class="tiny" data-speed="8" title="Faster (3)"
+        aria-label="Faster">&#9654;&#9654;&#9654;</button>
     </div>
     <div class="spacer"></div>
     <button type="button" class="tiny" id="btn-sound" aria-pressed="true">Sound: on</button>
@@ -41,6 +43,8 @@
         <button type="button" class="tiny" id="zoom-out" aria-label="Zoom out">&minus;</button>
         <button type="button" class="tiny" id="zoom-in" aria-label="Zoom in">+</button>
       </div>
+      <div class="object-picker" id="object-picker" hidden aria-label="Objects to place"></div>
+      <div class="object-picker" id="room-picker" hidden aria-label="Room types to assign"></div>
     </div>
 
     <aside class="panel" id="panel" aria-label="The village">
@@ -59,23 +63,28 @@
         <h2>The village wants</h2>
         <ol class="wants" id="wants"></ol>
       </section>
+      <section>
+        <h2>Villagers &amp; jobs</h2>
+        <div class="villagers" id="villagers"></div>
+      </section>
       <section class="card" id="card" hidden></section>
     </aside>
   </main>
 
   <nav class="dock" aria-label="Tools">
     <div class="tools" id="tools"></div>
-    <button type="button" class="tool panel-toggle" id="btn-panel" aria-expanded="false"><span class="ico">&#9776;</span><span>Village</span></button>
+    <button type="button" class="tool panel-toggle" id="btn-panel" aria-expanded="false"><span
+        class="ico">&#9776;</span><span>Village</span></button>
   </nav>
 
   <div class="overlay" id="title">
     <div class="sheet">
       <h2>Village Sim</h2>
-      <p>Three people on a village green, a lane in from the east, and the parish purse. Draw them a cottage,
-        a grocer&rsquo;s and an allotment, give each of them a job, and lay a path to every door.</p>
+      <p>Three people on a village green, surrounded by open countryside, and the parish purse. Draw a foundation,
+        choose its use, then furnish the cottage, grocer and allotment with the objects they need.</p>
       <p>Everyone walks to whatever meets their needs: food, rest, company and a bit of cheer. The shops
-        sell only what the porters have carried in from Lane End, and the parish lives on its taxes. Give
-        the village what it asks for and it will grow. The Best Kept Village judges come on day 20.</p>
+        are stocked from local allotments, and the parish lives on its taxes. Give the village what it asks
+        for and it will thrive. The Best Kept Village judges come on day 20.</p>
       <div class="actions">
         <button type="button" class="tiny" id="btn-continue" hidden>Carry on</button>
         <button type="button" class="tiny primary" id="btn-start">Start a village</button>
@@ -88,37 +97,44 @@
       <h2>How to play</h2>
       <h3>Laying out</h3>
       <ul>
-        <li>Pick a place along the bottom, then <b>drag</b> out its walls on the map, or <b>tap one corner and then
-            the other</b>. Tap the same square twice for the smallest size. It is paid for out of the purse at once,
-            and a bigger one holds more: beds, shelves, seats and staff.</li>
+        <li>Pick <b>Foundation</b> and draw a shell, then pick <b>Rooms</b>, choose a type and tap the foundation
+          to assign it. You can also tap the shell and choose its use in the panel. Allotment can be drawn
+          directly as well. Foundation and fit-out costs come from the parish purse.</li>
+        <li>Pick <b>Objects</b>, choose a bed, counter, shelf, oven, table or chair, then tap inside a compatible
+          room, including a ready-made building. Beds add housing; counters add jobs; shelves add stock capacity;
+          ovens bake bread; tables and chairs let tea rooms and pubs meet company needs.</li>
         <li>The door goes on the side nearest a path. Tap the place and <b>Turn the door</b> to move it, and
-            <b>Path to the door</b> to lay the way there.</li>
+          <b>Path to the door</b> to lay the way there.
+        </li>
         <li><b>Path</b>: drag to lay a path, or tap a square and then another. People walk faster on paths.</li>
-        <li><b>Clear</b> takes up trees and hedges for a few pounds. Tap a building twice to pull it down for half its cost.</li>
+        <li><b>Clear</b> takes up trees and hedges for a few pounds. Tap a building twice to pull it down for half its
+          cost.</li>
         <li><b>Look</b> (or Esc) puts the tool down. Drag with one finger to look round, and use two fingers, the
-            wheel or <b>+</b>/<b>&minus;</b> to zoom.</li>
+          wheel or <b>+</b>/<b>&minus;</b> to zoom.</li>
       </ul>
       <h3>How the village lives</h3>
       <ul>
         <li>Each villager has four needs. They weigh how badly they need each one against how far the walk is,
-            and set off for the best. The bars on the right are the whole village; tap anyone to see their own.</li>
+          and set off for the best. The bars on the right are the whole village; tap anyone to see their own.</li>
         <li><b>Hunger</b>: the grocer and the baker sell a basket, one meal there and one for the larder at home.
-            <b>Rest</b>: a bed at home. <b>Company</b>: the tea room, the pub, a chat on the green.
-            <b>Cheer</b>: flowers, benches, the green and the pond.</li>
+          <b>Rest</b>: a bed at home. <b>Company</b>: the tea room, the pub, a chat on the green.
+          <b>Cheer</b>: flowers, benches, the green and the pond.
+        </li>
         <li>Nobody has a job until you give them one: tap a place and <b>Hire</b>, or tap a person and pick a
-            place. A shop is open only while someone is behind the counter.</li>
-        <li>Shops order their own stock, paid out of their till. The van brings it to <b>Lane End</b> at eight
-            and two; veg comes from the allotments, bread from the bakery. Nothing reaches a shelf until a
-            <b>porter</b> carries it there. If the porters fall behind, shopkeepers fetch their own.</li>
+          place. Use <b>Villagers &amp; jobs</b> to see everyone and assign or change jobs from one list. A shop
+          is open only while someone is behind the counter.</li>
+        <li>Shops order stock from staffed allotments, paying from their tills. Allotments supply groceries,
+          flour, tea, ale and veg; the bakery turns flour into bread for itself and the tea room.</li>
         <li>Every night the parish takes <b>rates</b> on the day&rsquo;s takings and <b>council tax</b> on every
-            household. A higher rate fills the purse faster and makes everyone a little glummer. If a till runs
-            dry, top it up.</li>
+          household. A higher rate fills the purse faster and makes everyone a little glummer. If a till runs
+          dry, top it up.</li>
         <li>Meet a want on the board and the village pays a grant and gives you a star of standing, which opens
-            up the bakery, the tea room and the pub. A want left waiting a week makes everyone grumble.</li>
-        <li>Someone new walks in at seven whenever there is a spare bed, nobody went hungry and folk are
-            cheerful. The note in the evening says what is short.</li>
+          up the bakery, the tea room and the pub. A want left waiting a week makes everyone grumble.</li>
+        <li>The village starts with three villagers; nobody new arrives. The note
+          in the evening says what is short.</li>
       </ul>
-      <p class="small">The village saves itself on this device. Space pauses, 1&ndash;3 set the speed. The seed is in the address bar,
+      <p class="small">The village saves itself on this device. Space pauses, 1&ndash;3 set the speed. The seed is in
+        the address bar,
         so a village can be shared as a link.</p>
       <div class="actions"><button type="button" class="tiny primary" data-close="help">Close</button></div>
     </div>

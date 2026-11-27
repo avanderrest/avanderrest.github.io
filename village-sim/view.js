@@ -19,14 +19,12 @@ const NEEDS = [['hunger', 'Hunger'], ['rest', 'Rest'], ['company', 'Company'], [
 const TOOLS = [
   { id: 'look', name: 'Look', ico: '👆' },
   { id: 'path', name: 'Path', ico: '▦', cost: '£1' },
-  { id: 'cottage', name: 'Cottage', ico: '🏠', kind: true },
+  { id: 'foundation', name: 'Foundation', ico: '🧱', kind: true },
+  { id: 'rooms', name: 'Rooms', ico: '🏷️' },
   { id: 'allotment', name: 'Allotment', ico: '🥕', kind: true },
-  { id: 'grocer', name: 'Grocer', ico: '🧺', kind: true },
-  { id: 'bakery', name: 'Bakery', ico: '🍞', kind: true },
-  { id: 'tearoom', name: 'Tea room', ico: '🫖', kind: true },
-  { id: 'pub', name: 'Pub', ico: '🍺', kind: true },
   { id: 'flowers', name: 'Flowers', ico: '🌷', decor: true },
   { id: 'bench', name: 'Bench', ico: '🪑', decor: true },
+  { id: 'objects', name: 'Objects', ico: '🪑' },
   { id: 'clear', name: 'Clear', ico: '🪓' },
 ];
 // how each kind of place looks: walls, floor, and the furniture
@@ -37,14 +35,14 @@ const LOOK = {
   tearoom:   { wall: '#efd6d0', edge: '#9a6f68', floor: '#cdb79c', floor2: '#c3ad92' },
   pub:       { wall: '#73604f', edge: '#3b2e24', floor: '#7d5b3e', floor2: '#735337' },
   allotment: { fence: '#8a6a42', floor: '#7a5636', floor2: '#704d2f' },
-  depot:     { fence: '#8a7c64', floor: '#bcb197', floor2: '#b2a68b' },
+  foundation:{ wall: '#aa9e86', edge: '#655b49', floor: '#b7aa8e', floor2: '#aa9d82' },
 };
 const GOOD_COL = { veg: '#e0822e', groceries: '#c9b27a', flour: '#f4efe3', bread: '#c98a3e', tea: '#6e9c5a', ale: '#a8662a' };
 
 // ---------- the sim ----------
 const $ = (id) => document.getElementById(id);
 const w = createVillage({ on: onEvent });
-const { S, P, V, crates, MW, MH, G, O, KINDS, DECOR, TAX, TAX_ORDER } = w;
+const { S, P, V, MW, MH, G, O, KINDS, BUILDABLE, DECOR, OBJECTS, TAX, TAX_ORDER } = w;
 
 // ---------- touch screens ----------
 // Any touch screen (or the first finger or pen on the glass) sets <html class="has-touch">;
@@ -61,7 +59,7 @@ const audio = createAudio('village-sim-sound');
 const lastSfx = {};
 function sfx(name) {
   const now = performance.now();
-  if (now - (lastSfx[name] || 0) < (name === 'till' || name === 'drop' || name === 'dig' ? 300 : 80)) return;
+  if (now - (lastSfx[name] || 0) < (name === 'till' || name === 'dig' ? 300 : 80)) return;
   lastSfx[name] = now;
   const t = (o) => audio.tone(o), n = (o) => audio.noise(o);
   switch (name) {
@@ -71,11 +69,8 @@ function sfx(name) {
     case 'hire': t({ freq: 523, dur: 0.1, vol: 0.05 }); t({ freq: 784, dur: 0.18, vol: 0.05, delay: 0.09 }); break;
     case 'till': t({ freq: 1568, dur: 0.07, type: 'triangle', vol: 0.018 }); t({ freq: 2093, dur: 0.1, type: 'triangle', vol: 0.014, delay: 0.05 }); break;
     case 'coin': t({ freq: 1318, dur: 0.12, type: 'triangle', vol: 0.04 }); break;
-    case 'drop': n({ dur: 0.08, freq: 220, filter: 'lowpass', vol: 0.05 }); break;
     case 'dig': n({ dur: 0.1, freq: 500, vol: 0.02 }); break;
     case 'bake': t({ freq: 392, dur: 0.15, vol: 0.02 }); break;
-    case 'van': t({ freq: 392, dur: 0.14, type: 'square', vol: 0.025 }); t({ freq: 330, dur: 0.2, type: 'square', vol: 0.025, delay: 0.18 }); break;
-    case 'arrive': t({ freq: 659, dur: 0.12, vol: 0.04 }); t({ freq: 880, dur: 0.2, vol: 0.04, delay: 0.1 }); break;
     case 'want': [523, 659, 784, 1046].forEach((f, i) => t({ freq: f, dur: 0.2, vol: 0.045, delay: i * 0.09, type: 'triangle' })); break;
     case 'judged': [392, 523, 659, 784, 659, 1046].forEach((f, i) => t({ freq: f, dur: 0.26, vol: 0.05, delay: i * 0.13, type: 'triangle' })); break;
     case 'nope': t({ freq: 180, dur: 0.12, type: 'square', vol: 0.025 }); break;
@@ -90,7 +85,6 @@ function onEvent(ev, d) {
     case 'notice': showNotice(d); break;
     case 'judged': showJudged(d); break;
     case 'want': break;
-    case 'van': break;
     case 'new-game': staticDirty = true; break;
     case 'save': save(); break;
   }
@@ -174,10 +168,6 @@ function paintGround() {
   for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
     const c = w.idx(x, y), g = w.ground[c], px = x * T, py = y * T;
     if (g === G.WATER) { lc.fillStyle = '#5b97ba'; lc.fillRect(px, py, T, T); continue; }
-    if (g === G.LANE) {
-      lc.fillStyle = shade('#8b8a84', 1 + jit(x, y, 3, 0.06)); lc.fillRect(px, py, T, T);
-      continue;
-    }
     if (g === G.PATH) {
       lc.fillStyle = shade('#d8c59c', 1 + jit(x, y, 4, 0.06)); lc.fillRect(px, py, T, T);
       lc.fillStyle = 'rgba(120,100,70,.25)';
@@ -191,12 +181,6 @@ function paintGround() {
     lc.fillStyle = shade('#78a454', 1 + jit(x, y, 1, 0.1)); lc.fillRect(px, py, T, T);
     if (hash2(x, y, 7) > 0.8) { lc.fillStyle = 'rgba(255,255,255,.35)'; lc.fillRect(px + hash2(x, y, 8) * 20, py + hash2(x, y, 9) * 20, 2, 2); }
     if (hash2(x, y, 5) > 0.9) { lc.fillStyle = 'rgba(240,210,80,.6)'; lc.fillRect(px + hash2(x, y, 6) * 20, py + hash2(x, y, 11) * 20, 2, 2); }
-  }
-  // the lane's verges and the white line down the middle
-  lc.fillStyle = 'rgba(0,0,0,.18)';
-  for (let x = 0; x < MW; x++) {
-    if (w.ground[w.idx(x, w.LANE_Y)] === G.LANE) { lc.fillRect(x * T, w.LANE_Y * T, T, 2); lc.fillRect(x * T, (w.LANE_Y + 2) * T - 2, T, 2); }
-    if (w.ground[w.idx(x, w.LANE_Y)] === G.LANE && x % 2 === 0) { lc.fillStyle = 'rgba(255,255,255,.55)'; lc.fillRect(x * T + 4, (w.LANE_Y + 1) * T - 1, T - 8, 2); lc.fillStyle = 'rgba(0,0,0,.18)'; }
   }
   // the pond's bank
   lc.strokeStyle = '#a9cfe2'; lc.lineWidth = 2;
@@ -266,7 +250,7 @@ function paintPlace(p) {
   const d = w.door(p);
   const shelfCol = { grocer: '#8a6a42', bakery: '#9a6a3a', cottage: '#7a5a3a', tearoom: '#b88a6a', pub: '#4e3a2a' }[p.kind];
   p._shelves = [];
-  if (!fenced) for (const [i, j, side] of ring) {
+  if (!p.custom && !fenced) for (const [i, j, side] of ring) {
     if (p.x + i === d.x && p.y + j === d.y) continue;
     const bx = x0 + i * T, by = y0 + j * T;
     const r = side === 'n' ? [bx + 1, by + 10, T - 2, 10] : side === 's' ? [bx + 1, by + 4, T - 2, 10] : side === 'w' ? [bx + 10, by + 1, 10, T - 2] : [bx + 4, by + 1, 10, T - 2];
@@ -275,8 +259,8 @@ function paintPlace(p) {
     else if (p.kind === 'cottage' && (i + j) % 3 === 0) { lc.fillStyle = shelfCol; lc.fillRect(...r); lc.fillStyle = '#d8c8a8'; lc.fillRect(r[0] + 2, r[1] + 2, 4, 4); }
   }
   // furniture on the floor
-  if (p.kind === 'cottage') {
-    const beds = w.bedsOf(p);
+  if (!p.custom && p.kind === 'cottage') {
+    const beds = Math.floor(w.area(p) / 2);
     const bedCells = new Set();
     for (let i = 0; i < beds; i++) bedCells.add(inner[(i * 2) % inner.length]);
     for (const c of bedCells) {
@@ -288,14 +272,14 @@ function paintPlace(p) {
     const rest = inner.filter((c) => !bedCells.has(c) && c !== w.idx(w.inside(p).x, w.inside(p).y));
     if (rest.length) { const { x, y } = cell(rest[0]); lc.fillStyle = '#a8784a'; lc.beginPath(); lc.arc(x + 12, y + 12, 7, 0, 7); lc.fill(); lc.fillStyle = '#c99a6a'; lc.fillRect(x + 3, y + 10, 3, 4); lc.fillRect(x + 18, y + 10, 3, 4); }
     if (rest.length > 1) { const { x, y } = cell(rest[1]); lc.fillStyle = '#b84a3a'; rr(lc, x + 2, y + 4, T - 4, T - 8, 4); lc.fill(); }
-  } else if (p.kind === 'grocer' || p.kind === 'bakery') {
+  } else if (!p.custom && (p.kind === 'grocer' || p.kind === 'bakery')) {
     for (const c of staff) {
       const { x, y } = cell(c);
       if (p.kind === 'bakery') { lc.fillStyle = '#3a3330'; rr(lc, x + 2, y + 2, T - 4, T - 6, 4); lc.fill(); lc.fillStyle = '#e8702a'; lc.fillRect(x + 6, y + 10, T - 12, 5); }
       else { lc.fillStyle = '#9a7048'; lc.fillRect(x + 1, y + 14, T - 2, 8); lc.fillStyle = '#c9a26a'; lc.fillRect(x + 1, y + 14, T - 2, 2); lc.fillStyle = '#d8d0c0'; lc.fillRect(x + 4, y + 16, 6, 4); }
     }
     for (const c of cust.slice(0, 2)) { const { x, y } = cell(c); lc.fillStyle = '#a07a4a'; lc.fillRect(x + 4, y + 6, T - 8, T - 12); }
-  } else if (p.kind === 'tearoom') {
+  } else if (!p.custom && p.kind === 'tearoom') {
     for (const c of cust) {
       const { x, y } = cell(c);
       lc.fillStyle = '#f6dde2'; lc.beginPath(); lc.arc(x + 12, y + 12, 7, 0, 7); lc.fill();
@@ -303,18 +287,39 @@ function paintPlace(p) {
       lc.fillStyle = '#fff'; lc.beginPath(); lc.arc(x + 10, y + 11, 2, 0, 7); lc.fill();
     }
     for (const c of staff) { const { x, y } = cell(c); lc.fillStyle = '#b88a6a'; lc.fillRect(x + 1, y + 14, T - 2, 8); lc.fillStyle = '#e6e0d6'; lc.beginPath(); lc.arc(x + 8, y + 17, 3, 0, 7); lc.fill(); }
-  } else if (p.kind === 'pub') {
+  } else if (!p.custom && p.kind === 'pub') {
     for (const c of cust) { const { x, y } = cell(c); if ((w.cx(c) + w.cy(c)) % 2) continue; lc.fillStyle = '#5a3e28'; rr(lc, x + 4, y + 4, T - 8, T - 8, 3); lc.fill(); lc.fillStyle = '#e8c070'; lc.fillRect(x + 9, y + 9, 3, 4); }
     for (const c of staff) { const { x, y } = cell(c); lc.fillStyle = '#3a2a1e'; lc.fillRect(x, y + 13, T, 9); lc.fillStyle = '#9a6a3a'; lc.fillRect(x, y + 13, T, 2); lc.fillStyle = '#c8b090'; lc.fillRect(x + 6, y + 6, 3, 6); lc.fillRect(x + 13, y + 6, 3, 6); }
   } else if (p.kind === 'allotment') {
     for (const c of inner) { const { x, y } = cell(c); lc.fillStyle = '#5e4028'; lc.fillRect(x + 2, y + 2, T - 4, T - 4); }
-  } else if (p.kind === 'depot') {
-    lc.fillStyle = 'rgba(0,0,0,.08)';
-    for (let k = 0; k < 30; k++) lc.fillRect(x0 + hash2(p.id, k, 61) * pw, y0 + hash2(p.id, k, 62) * ph, 2, 2);
+  }
+  for (const o of p.objects || []) {
+    const x = o.x * T, y = o.y * T;
+    if (o.kind === 'bed') {
+      lc.fillStyle = '#6a4a30'; lc.fillRect(x + 3, y + 1, T - 6, T - 2);
+      lc.fillStyle = ['#7a9cc6', '#c67a8a', '#8ab07a', '#d0b06a'][(o.x + o.y + p.id) % 4]; lc.fillRect(x + 4, y + 8, T - 8, T - 10);
+      lc.fillStyle = '#f4efe6'; lc.fillRect(x + 5, y + 2, T - 10, 5);
+    } else if (o.kind === 'shelf') {
+      lc.fillStyle = shelfCol || '#8a6a42'; lc.fillRect(x + 2, y + 3, T - 4, 6);
+      lc.fillStyle = '#d8c8a8'; lc.fillRect(x + 4, y + 5, 5, 2); lc.fillRect(x + 14, y + 5, 5, 2);
+      p._shelves.push([x + 2, y + 3, T - 4, 6]);
+    } else if (o.kind === 'counter') {
+      lc.fillStyle = '#5f4028'; lc.fillRect(x + 2, y + 7, T - 4, 13);
+      lc.fillStyle = '#bd9469'; lc.fillRect(x + 2, y + 7, T - 4, 3);
+    } else if (o.kind === 'oven') {
+      lc.fillStyle = '#3a3330'; rr(lc, x + 2, y + 2, T - 4, T - 4, 4); lc.fill();
+      lc.fillStyle = '#e8702a'; lc.fillRect(x + 7, y + 11, T - 14, 6);
+    } else if (o.kind === 'table') {
+      lc.fillStyle = '#754b2d'; lc.fillRect(x + 3, y + 3, T - 6, T - 6);
+      lc.fillStyle = '#b8844c'; lc.fillRect(x + 5, y + 5, T - 10, T - 10);
+    } else if (o.kind === 'chair') {
+      lc.fillStyle = '#8a5a32'; lc.fillRect(x + 6, y + 7, T - 12, T - 10);
+      lc.fillStyle = '#a8703e'; lc.fillRect(x + 6, y + 5, T - 12, 3);
+    }
   }
   // walls (or a fence), with the door left open
   windows = windows.filter((r) => r.pid !== p.id);
-  const band = 8;
+  const band = T;
   const isDoor = (i, j) => p.x + i === d.x && p.y + j === d.y;
   for (let j = 0; j < p.h; j++) for (let i = 0; i < p.w; i++) {
     if (i > 0 && j > 0 && i < p.w - 1 && j < p.h - 1) continue;
@@ -351,7 +356,7 @@ function paintPlace(p) {
     }
   }
   // the sign over the door
-  if (!fenced || p.kind === 'depot') {
+  if (!fenced) {
     const o = w.outside(p);
     lc.font = '600 10px ' + getComputedStyle(document.body).fontFamily;
     const label = KINDS[p.kind].name;
@@ -405,7 +410,6 @@ function drawPerson(c, v, sel) {
   c.fillStyle = shade(coat, 0.8);
   const sw = v.moving ? Math.sin(v.anim) * 2 : 0;
   c.beginPath(); c.arc(-6.5, 1 + sw, 2, 0, 7); c.arc(6.5, 1 - sw, 2, 0, 7); c.fill();
-  if (v.carry) { c.fillStyle = '#b8864e'; c.fillRect(-5, -9, 10, 7); c.strokeStyle = '#7a5530'; c.lineWidth = 1; c.strokeRect(-5, -9, 10, 7); }
   // head and hair (the hair is at the back of the head, away from where they face)
   c.fillStyle = skin; c.beginPath(); c.arc(0, -0.5, 4.2, 0, 7); c.fill();
   if (L.style !== 3) {
@@ -423,7 +427,7 @@ function drawWorld(dt) {
   c.setTransform(dpr * cam.z, 0, 0, dpr * cam.z, -cam.x * cam.z * dpr, -cam.y * cam.z * dpr);
   c.imageSmoothingEnabled = cam.z < 1;
   c.drawImage(layer, 0, 0);
-  // what changes: crops, stock on the shelves, crates in the yard, the van
+  // what changes: crops and stock on the shelves
   for (const p of P) {
     if (!p) continue;
     if (p.plots) {
@@ -459,23 +463,6 @@ function drawWorld(dt) {
       c.fillStyle = '#c9a26a'; c.fillRect(ic.x * T + 2, ic.y * T + 2, 5, 5);
     }
   }
-  const dep = P.find((p) => p && p.kind === 'depot');
-  if (dep) {
-    const yard = w.inner(dep);
-    crates.filter((k) => k.at === 'ready' && k.from === 'depot').slice(0, yard.length * 2).forEach((k, i) => {
-      const cc = yard[(i >> 1) % yard.length], x = w.cx(cc) * T + 3 + (i % 2) * 9, y = w.cy(cc) * T + 4 + (i % 2) * 6;
-      c.fillStyle = '#b8864e'; c.fillRect(x, y, 10, 10); c.strokeStyle = '#7a5530'; c.lineWidth = 1; c.strokeRect(x + 0.5, y + 0.5, 9, 9);
-      c.fillStyle = GOOD_COL[k.g]; c.fillRect(x + 3, y + 3, 4, 4);
-    });
-    if (S.van > 0) {
-      const o = w.outside(dep), k = Math.min(1, (1 - S.van) * 4, S.van * 4);
-      const vx = (MW + 3) * T - (MW + 3 - o.x) * T * k, vy = (w.LANE_Y + 0.15) * T;
-      c.fillStyle = 'rgba(0,0,0,.25)'; c.fillRect(vx + 2, vy + 4, 46, 20);
-      c.fillStyle = '#3f6a8a'; rr(c, vx, vy, 46, 20, 4); c.fill();
-      c.fillStyle = '#2c4a62'; c.fillRect(vx + 2, vy + 3, 10, 14);
-      c.fillStyle = '#f6f0e1'; c.font = '600 7px sans-serif'; c.fillText('GROCERIES', vx + 14, vy + 13);
-    }
-  }
   // people, top to bottom
   const sel = selected();
   const people = V.filter((v) => !v.gone).sort((a, b) => a.y - b.y);
@@ -507,6 +494,8 @@ function drawWorld(dt) {
 
 // ---------- tools and input ----------
 let tool = 'look';
+let objectKind = null;
+let roomKind = null;
 let anchor = null;                    // first corner or path start, from a tap
 let drag = null;                      // the stroke in progress
 let ghost = null;                     // { x, y, w, h, ok, why, cost, side } or { cells }
@@ -516,22 +505,38 @@ let pinch = null;
 
 function setTool(id) {
   tool = id; anchor = null; ghost = null; drag = null;
+  $('object-picker').hidden = id !== 'objects' && id !== 'object';
+  $('room-picker').hidden = id !== 'rooms' && id !== 'assign';
   document.body.className = document.body.className.replace(/\btool-\S+/g, '').trim() + ' tool-' + id;
-  for (const b of document.querySelectorAll('.tool[data-tool]')) b.classList.toggle('on', b.dataset.tool === id);
-  const t = TOOLS.find((x) => x.id === id);
+  for (const b of document.querySelectorAll('.tool[data-tool]')) b.classList.toggle('on',
+    b.dataset.tool === id || (b.dataset.tool === 'objects' && id === 'object') || (b.dataset.tool === 'rooms' && id === 'assign'));
+  const t = TOOLS.find((x) => x.id === (id === 'object' ? 'objects' : id)) || {};
   if (id === 'look') hint(null);
-  else if (t.kind) hint('Drag out the ' + KINDS[id].name.toLowerCase() + '’s walls, or tap one corner and then the other', false, 4);
+  else if (id === 'rooms') hint('Choose a room type, then tap an unassigned foundation', false, 4);
+  else if (id === 'assign') hint('Tap an unassigned foundation to make it a ' + KINDS[roomKind].name.toLowerCase(), false, 4);
+  else if (t.kind) hint(id === 'foundation'
+    ? 'Drag out the foundation’s walls, or tap one corner and then the other'
+    : 'Drag out a ' + KINDS[id].name.toLowerCase() + ', or tap a foundation to assign this room type', false, 4);
   else if (id === 'path') hint('Drag to lay a path, or tap a square and then another', false, 4);
   else if (t.decor) hint('Tap where it goes (' + w.money(DECOR[id].cost) + ')', false, 3);
+  else if (id === 'objects') hint('Choose an object, then tap a compatible room square', false, 4);
+  else if (id === 'object') hint('Tap a compatible room square to place a ' + OBJECTS[objectKind].name.toLowerCase() + ' (' + w.money(OBJECTS[objectKind].cost) + ')', false, 4);
   else if (id === 'clear') hint('Tap a tree, hedge, path or flowers to clear it; tap a building twice to pull it down', false, 4);
 }
 function rectFrom(a, b, kind) {
   const d = KINDS[kind];
-  const span = (p, q) => { if (q >= p) { const n = Math.min(d.max, Math.max(d.min, q - p + 1)); return [p, n]; } const n = Math.min(d.max, Math.max(d.min, p - q + 1)); return [p - n + 1, n]; };
+  const min = kind === 'foundation' || kind === 'allotment' ? 1 : d.min;
+  const span = (p, q) => { if (q >= p) { const n = Math.min(d.max, Math.max(min, q - p + 1)); return [p, n]; } const n = Math.min(d.max, Math.max(min, p - q + 1)); return [p - n + 1, n]; };
   const [x, ww] = span(a.x, b.x), [y, hh] = span(a.y, b.y);
   return { x, y, w: ww, h: hh };
 }
 function updateGhost(a, b) {
+  if (tool === 'object') {
+    const why = w.objectWhy(objectKind, b.x, b.y);
+    ghost = { x: b.x, y: b.y, w: 1, h: 1, ok: !why, why };
+    hint(why || ('Place ' + OBJECTS[objectKind].name.toLowerCase() + ' · ' + w.money(OBJECTS[objectKind].cost)), !!why);
+    return;
+  }
   if (KINDS[tool] && !KINDS[tool].fixed) {
     const r = rectFrom(a, b, tool);
     const why = w.whyNot(tool, r.x, r.y, r.w, r.h);
@@ -598,6 +603,20 @@ function selectAt(t) {
 function tap(t) {
   if (tool === 'look') { selectAt(t); return; }
   if (!w.inb(t.x, t.y)) return;
+  if (tool === 'assign') {
+    const p = P[w.pid[w.idx(t.x, t.y)]];
+    if (!p || p.kind !== 'foundation') { hint('Tap an unassigned foundation', true, 2.5); return; }
+    const why = w.assignUse(p, roomKind);
+    if (why) { hint(why, true, 3); sfx('nope'); }
+    else { select({ p: p.id }); updatePanel(true); }
+    return;
+  }
+  if (tool === 'object') {
+    const why = w.placeObject(objectKind, t.x, t.y);
+    if (why) { hint(why, true, 2.5); sfx('nope'); }
+    else { updatePanel(true); save(); }
+    return;
+  }
   if (tool === 'path') {
     paved = 0;
     paveCells(anchor ? lineCells(anchor, t) : [t]);
@@ -606,7 +625,16 @@ function tap(t) {
     return;
   }
   if (KINDS[tool]) {
-    if (!anchor) { anchor = { x: t.x, y: t.y }; updateGhost(anchor, anchor); hint('Now tap the opposite corner (or this square again for the smallest)', false); return; }
+    if (BUILDABLE.includes(tool)) {
+      const p = P[w.pid[w.idx(t.x, t.y)]];
+      if (p && p.kind === 'foundation') {
+        const why = w.assignUse(p, tool);
+        if (why) { hint(why, true, 3); sfx('nope'); }
+        else { select({ p: p.id }); updatePanel(true); }
+        return;
+      }
+    }
+    if (!anchor) { anchor = { x: t.x, y: t.y }; updateGhost(anchor, anchor); hint(tool === 'foundation' || tool === 'allotment' ? 'Now tap the opposite corner (at least 4×4)' : 'Now tap the opposite corner (or this square again for the smallest)', false); return; }
     const r = rectFrom(anchor, t, tool);
     tryBuild(r);
     return;
@@ -655,11 +683,12 @@ canvas.addEventListener('pointerdown', (e) => {
   const pan = e.button === 1 || e.button === 2 || tool === 'look' || tool === 'clear' || DECOR[tool];
   drag = { id: e.pointerId, sx: e.offsetX, sy: e.offsetY, moved: false, pan, cam: { ...cam }, start: toTile(e.offsetX, e.offsetY), last: null, pen: e.pointerType === 'pen' };
   if (tool === 'path' && !pan) { paved = 0; drag.last = drag.start; }
+  if ((tool === 'foundation' || tool === 'allotment') && !pan) updateGhost(drag.start, drag.start);
 });
 canvas.addEventListener('pointermove', (e) => {
   if (!pointers.has(e.pointerId)) {
     // a mouse or pen hovering: show the ghost under it
-    if (KINDS[tool] && !drag) { const t = toTile(e.offsetX, e.offsetY); updateGhost(anchor || t, t); }
+    if ((KINDS[tool] || tool === 'object') && !drag) { const t = toTile(e.offsetX, e.offsetY); updateGhost(anchor || t, t); }
     return;
   }
   pointers.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
@@ -726,9 +755,29 @@ function buildDock() {
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'tool'; b.dataset.tool = t.id;
     b.innerHTML = '<span class="ico" aria-hidden="true">' + t.ico + '</span><span>' + t.name + '</span><span class="cost"></span>';
-    b.onclick = () => setTool(tool === t.id && t.id !== 'look' ? 'look' : t.id);
+    b.onclick = () => setTool((tool === t.id || (t.id === 'objects' && tool === 'object')) && t.id !== 'look' ? 'look' : t.id);
     box.appendChild(b);
   }
+  const picker = $('object-picker');
+  picker.innerHTML = '<strong>Add objects</strong>' + Object.entries(OBJECTS).map(([id, o]) =>
+    '<button type="button" class="tiny" data-object="' + id + '">' + o.name + '<span>' + w.money(o.cost) + '</span></button>').join('');
+  picker.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-object]');
+    if (!b) return;
+    objectKind = b.dataset.object;
+    for (const item of picker.querySelectorAll('[data-object]')) item.classList.toggle('primary', item === b);
+    setTool('object');
+  });
+  const roomPicker = $('room-picker');
+  roomPicker.innerHTML = '<strong>Assign a room type</strong>' + BUILDABLE.map((id) =>
+    '<button type="button" class="tiny" data-room-kind="' + id + '">' + KINDS[id].name + '</button>').join('');
+  roomPicker.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-room-kind]');
+    if (!b || b.disabled) return;
+    roomKind = b.dataset.roomKind;
+    for (const item of roomPicker.querySelectorAll('[data-room-kind]')) item.classList.toggle('primary', item === b);
+    setTool('assign');
+  });
   setTool('look');
 }
 function updateDock() {
@@ -741,6 +790,12 @@ function updateDock() {
       if (cost.textContent !== txt) cost.textContent = txt;
     } else if (DECOR[id]) { const txt = w.money(DECOR[id].cost); if (cost.textContent !== txt) cost.textContent = txt; }
     else if (id === 'path') { if (cost.textContent !== '£1') cost.textContent = '£1'; }
+  }
+  for (const b of document.querySelectorAll('#room-picker [data-room-kind]')) {
+    const locked = S.standing < KINDS[b.dataset.roomKind].star;
+    b.disabled = locked;
+    if (locked) b.title = 'Needs ' + KINDS[b.dataset.roomKind].star + ' standing';
+    else b.removeAttribute('title');
   }
 }
 
@@ -781,7 +836,11 @@ function personCard(v) {
 function placeCard(p) {
   const d = KINDS[p.kind], a = w.area(p);
   let h = '<h3>' + d.name + '</h3><p class="sub">' + p.w + '×' + p.h + ' · ' + d.blurb + '</p><div class="kv">';
-  if (p.kind === 'cottage') {
+  if (p.kind === 'foundation') {
+    h += '</div><p class="sub">Choose a use for this foundation:</p><div class="who">' +
+      BUILDABLE.map((kind) => '<button type="button" class="tiny primary" data-act="assign" data-kind="' + kind + '"' +
+        (S.standing < KINDS[kind].star ? ' disabled title="Needs ' + KINDS[kind].star + ' standing"' : '') + '>' + KINDS[kind].name + '</button>').join('') + '</div>';
+  } else if (p.kind === 'cottage') {
     const res = w.residents(p);
     h += '<span>Beds</span><span>' + res.length + ' of ' + w.bedsOf(p) + ' taken</span><span>Larder</span><span>' + (p.stock.larder || 0) + ' of ' + w.larderCap(p) + ' meals</span>';
     h += '</div>';
@@ -789,9 +848,8 @@ function placeCard(p) {
   } else {
     if (d.hours) h += '<span>Hours</span><span>' + d.hours[0] + ':00–' + d.hours[1] + ':00' + (d.sells ? (w.openNow(p) ? ' · open' : ' · shut') : '') + '</span>';
     const goods = [...new Set((d.sells || []).concat(d.orders || []).concat(d.makes ? [d.makes] : []))];
-    for (const g of goods) h += '<span>' + w.GOODS[g].name + '</span><span>' + (p.stock[g] || 0) + ' / ' + w.stockCap(p, g) + incomingText(p, g) + '</span>';
+    for (const g of goods) h += '<span>' + w.GOODS[g].name + '</span><span>' + (p.stock[g] || 0) + ' / ' + w.stockCap(p, g) + '</span>';
     if (d.sells || d.makes) h += '<span>Till</span><span>' + w.money(p.till) + (p.broke ? ' · empty, can’t order' : '') + '</span><span>Today</span><span>' + w.money(p.takings) + ' taken, ' + p.sold + ' sold in all</span>';
-    if (p.kind === 'depot') h += '<span>Waiting</span><span>' + crates.filter((k) => k.at === 'ready' && k.from === 'depot').length + ' crates, ' + crates.filter((k) => k.at === 'van').length + ' on the next van</span>';
     if (p.plots) h += '<span>Beds</span><span>' + p.plots.filter((x) => x.st === 3).length + ' ready, ' + p.plots.filter((x) => x.st >= 0 && x.st < 3).length + ' growing, ' + p.plots.filter((x) => x.st < 0).length + ' bare</span>';
     h += '</div>';
     if (d.jobs) {
@@ -804,21 +862,46 @@ function placeCard(p) {
       }
     }
   }
-  h += '<div class="row">';
-  if (p.kind !== 'depot') {
-    if (d.sells || d.makes) h += '<button type="button" class="tiny" data-act="topup">Top up till £20</button>';
-    if (w.unpathed().includes(p)) h += '<button type="button" class="tiny primary" data-act="path">Path to the door</button>';
-    h += '<button type="button" class="tiny" data-act="door">Turn the door</button>';
-    h += '<button type="button" class="tiny warn" data-act="pull">' + (confirmPull && confirmPull.pid === p.id && performance.now() < confirmPull.until ? 'Tap again to pull down' : 'Pull down') + '</button>';
+  if (p.custom || (p.objects || []).length) {
+    if (p.custom) {
+      const seats = Math.min(w.countObject(p, 'chair'), w.countObject(p, 'table') * 4);
+      h += '<h3>Objects</h3><p class="sub">';
+      if (p.kind === 'cottage') h += w.bedsOf(p) + ' beds · one bed houses one villager.';
+      else if (d.sells) h += w.countObject(p, 'shelf') + ' shelves · stock capacity ' + w.stockCap(p) + '.';
+      else h += w.jobsOf(p) + ' counters · ' + w.jobsOf(p) + ' job' + (w.jobsOf(p) === 1 ? '' : 's') + '.';
+      if (p.kind === 'tearoom' || p.kind === 'pub') h += ' ' + seats + ' seats; tables and chairs make company.';
+      if (p.kind === 'bakery') h += w.countObject(p, 'oven') ? ' Oven ready.' : ' Add an oven to bake.';
+      h += '</p><div class="placed-objects">' + (p.objects || []).map((o, i) =>
+        '<div><span>' + OBJECTS[o.kind].name + '</span><button type="button" class="tiny warn" data-act="remove-object" data-i="' + i + '">Remove · +' +
+        w.money(Math.floor(OBJECTS[o.kind].cost / 2)) + '</button></div>').join('') + '</div>';
+    } else {
+      h += '<h3>Added objects</h3><div class="placed-objects">' + p.objects.map((o, i) =>
+        '<div><span>' + OBJECTS[o.kind].name + '</span><button type="button" class="tiny warn" data-act="remove-object" data-i="' + i + '">Remove · +' +
+        w.money(Math.floor(OBJECTS[o.kind].cost / 2)) + '</button></div>').join('') + '</div>';
+    }
   }
+  h += '<div class="row">';
+  if (d.sells || d.makes) h += '<button type="button" class="tiny" data-act="topup">Top up till £20</button>';
+  if (w.unpathed().includes(p)) h += '<button type="button" class="tiny primary" data-act="path">Path to the door</button>';
+  h += '<button type="button" class="tiny" data-act="door">Turn the door</button>';
+  h += '<button type="button" class="tiny warn" data-act="pull">' + (confirmPull && confirmPull.pid === p.id && performance.now() < confirmPull.until ? 'Tap again to pull down' : 'Pull down') + '</button>';
   h += '</div>';
   return h;
 }
-function incomingText(p, g) {
-  const n = crates.reduce((m, k) => m + (k.to === p.id && k.g === g ? k.n : 0), 0);
-  return n ? ' (+' + n + ' coming)' : '';
+function villagerList() {
+  return V.filter((v) => !v.gone).map((v) => {
+    const job = w.jobP(v);
+    const choices = P.filter((p) => p && KINDS[p.kind].jobs && (p.id === v.job || w.openings(p) > 0));
+    const label = job ? KINDS[job.kind].job + ' · ' + KINDS[job.kind].name : 'No job';
+    const options = '<option value="-1"' + (v.job < 0 ? ' selected' : '') + '>No job</option>' +
+      choices.map((p) => '<option value="' + p.id + '"' + (v.job === p.id ? ' selected' : '') + '>' +
+        KINDS[p.kind].job + ' · ' + KINDS[p.kind].name + '</option>').join('');
+    return '<div class="villager-row' + (sel && sel.v === v.id ? ' selected' : '') + '">' +
+      '<button type="button" class="villager-name" data-person="' + v.id + '">' + esc(v.name) + '<small>' + esc(label) + (v.leaving ? ' · leaving' : '') + '</small></button>' +
+      '<select aria-label="Job for ' + esc(v.name) + '" data-job="' + v.id + '"' + (v.leaving ? ' disabled' : '') + '>' + options + '</select></div>';
+  }).join('') || '<p class="sub">No villagers.</p>';
 }
-let lastCard = '', lastNeeds = '', lastWants = '', panelT = 0;
+let lastCard = '', lastNeeds = '', lastWants = '', lastVillagers = '', panelT = 0;
 function updatePanel(force) {
   $('purse').textContent = w.money(S.purse);
   $('standing').textContent = '★' + S.standing;
@@ -832,6 +915,8 @@ function updatePanel(force) {
     return '<li>' + esc(d.text) + '<span class="meta">' + (d.n ? esc(d.n()) + ' · ' : '') + 'grant ' + w.money(d.grant) + ' and ★ · <span class="' + (late ? 'late' : '') + '">' + (S.day - b.since) + ' days' + (late ? ': they are grumbling' : '') + '</span></span></li>';
   }).join('') || '<li>Nothing for now: the village is content.</li>';
   if (wants !== lastWants) { $('wants').innerHTML = wants; lastWants = wants; }
+  const villagers = villagerList();
+  if (villagers !== lastVillagers) { $('villagers').innerHTML = villagers; lastVillagers = villagers; }
   const s = selected();
   const card = s ? (s.v ? personCard(s.v) : placeCard(s.p)) : '';
   if (card !== lastCard || force) {
@@ -855,6 +940,8 @@ $('card').addEventListener('click', (e) => {
     if (act === 'letgo') why = w.letGo(s.v);
   } else if (s && s.p) {
     const p = s.p;
+    if (act === 'assign') { why = w.assignUse(p, b.dataset.kind); if (!why) staticDirty = true; }
+    if (act === 'remove-object') { why = w.removeObject(p, +b.dataset.i); if (!why) staticDirty = true; }
     if (act === 'hire-v') why = w.hire(w.vById(+b.dataset.v), p);
     if (act === 'letgo-v') why = w.letGo(w.vById(+b.dataset.v));
     if (act === 'topup') why = w.topUp(p, 20);
@@ -868,6 +955,19 @@ $('card').addEventListener('click', (e) => {
   if (why) { hint(why, true, 2.5); sfx('nope'); }
   updatePanel(true);
   save();
+});
+$('villagers').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-person]');
+  if (b) select({ v: +b.dataset.person });
+});
+$('villagers').addEventListener('change', (e) => {
+  const selectBox = e.target.closest('select[data-job]');
+  if (!selectBox) return;
+  const v = w.vById(+selectBox.dataset.job), target = +selectBox.value;
+  const why = target < 0 ? w.letGo(v) : w.hire(v, P[target]);
+  if (why) hint(why, true, 2.5);
+  else save();
+  updatePanel(true);
 });
 $('btn-tax').onclick = () => {
   const next = TAX_ORDER[(TAX_ORDER.indexOf(S.tax) + 1) % TAX_ORDER.length];
@@ -923,12 +1023,12 @@ function startNew(seed) {
   writeSeed(S.seed);
   staticDirty = true;
   cam.z = Math.max(minZ(), Math.min(1.4, vw / (26 * T)));
-  centreOn(w.GREEN.x + 4, w.LANE_Y - 2);
+  centreOn(w.GREEN.x, w.GREEN.y);
   select(null);
   $('notice').hidden = true;
   closeTitle();
   save();
-  toast('Three villagers and a purse of ' + w.money(S.purse) + '. Start with a cottage, a grocer and an allotment, and hire them.', 'good');
+  toast('Three villagers and a purse of ' + w.money(S.purse) + '. Draw a foundation, assign its use, furnish it, then manage jobs in Villagers & jobs.', 'good');
 }
 $('btn-start').onclick = () => {
   // a shared link's seed, the first time; otherwise a fresh village
@@ -936,7 +1036,7 @@ $('btn-start').onclick = () => {
   startNew(seed);
 };
 $('btn-continue').onclick = () => {
-  if (!S.started && saved) { w.restore(saved); writeSeed(S.seed); staticDirty = true; cam.z = Math.max(minZ(), Math.min(1.4, vw / (26 * T))); centreOn(w.GREEN.x + 4, w.LANE_Y - 2); }
+  if (!S.started && saved) { w.restore(saved); writeSeed(S.seed); staticDirty = true; cam.z = Math.max(minZ(), Math.min(1.4, vw / (26 * T))); centreOn(w.GREEN.x, w.GREEN.y); }
   closeTitle();
 };
 $('btn-new').onclick = () => { save(); showTitle(); };
@@ -950,13 +1050,13 @@ if (saved && (urlSeed == null || urlSeed === saved.S.seed)) {
   w.restore(saved);
   w.setSpeed(0);
   cam.z = Math.max(minZ(), Math.min(1.4, vw / (26 * T)));
-  centreOn(w.GREEN.x + 4, w.LANE_Y - 2);
+  centreOn(w.GREEN.x, w.GREEN.y);
 } else {
   // a first visit, or a shared link: show the village it would be, waiting
   w.newGame(urlSeed != null ? urlSeed : newSeed());
   S.started = false;
   cam.z = Math.max(minZ(), Math.min(1.4, vw / (26 * T)));
-  centreOn(w.GREEN.x + 4, w.LANE_Y - 2);
+  centreOn(w.GREEN.x, w.GREEN.y);
 }
 showTitle();
 fixedLoop({

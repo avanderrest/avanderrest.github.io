@@ -139,6 +139,15 @@ body.tool-look #screen { cursor: grab; }
 .card .thought { font-style: italic; margin: 4px 0 8px; }
 .card .who { display: flex; flex-wrap: wrap; gap: 6px; }
 .card .lock { color: var(--ink-soft); font-size: 12px; }
+.card .placed-objects { display: grid; gap: 4px; }
+.card .placed-objects > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+.villagers { display: grid; gap: 6px; }
+.villager-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(105px, 1.15fr); gap: 6px; align-items: center; }
+.villager-row.selected { background: #e8dfcb; border-radius: 8px; }
+.villager-name { min-width: 0; border: 0; background: transparent; color: var(--ink); text-align: left; cursor: pointer; padding: 4px; }
+.villager-name small { display: block; color: var(--ink-soft); font-size: 11px; }
+.villager-row select { min-width: 0; width: 100%; padding: 5px 4px; border: 1px solid #cfc3a6; border-radius: 7px; background: #fffaf0; color: var(--ink); font: inherit; }
 
 /* ---------- the dock ---------- */
 .dock {
@@ -162,6 +171,17 @@ body.tool-look #screen { cursor: grab; }
 .tool.on { background: var(--leaf); border-color: #8fbf6a; color: #fff; }
 .tool.locked { opacity: .5; }
 .panel-toggle { display: none; }
+.object-picker {
+  position: absolute; left: 10px; bottom: 10px; z-index: 2; display: grid;
+  grid-template-columns: repeat(2, minmax(120px, 1fr)); gap: 5px;
+  max-width: min(390px, calc(100% - 20px)); padding: 9px;
+  border: 1px solid var(--edge); border-radius: 10px; background: rgba(38, 48, 31, .94);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, .35);
+}
+.object-picker[hidden] { display: none; }
+.object-picker strong { grid-column: 1 / -1; font-family: var(--font); }
+.object-picker .tiny { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.object-picker .tiny span { opacity: .75; font-size: 11px; }
 
 /* ---------- overlays ---------- */
 .overlay {
@@ -202,4 +222,6 @@ body.tool-look #screen { cursor: grab; }
   .tool { min-width: 56px; }
   .topbar { gap: 4px; }
   .topbar h1 { display: none; }
+  .object-picker { grid-template-columns: repeat(2, minmax(105px, 1fr)); max-width: calc(100% - 20px); }
+  .villager-row { grid-template-columns: minmax(0, 1fr) minmax(100px, 1fr); }
 }

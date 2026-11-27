@@ -1,21 +1,16 @@
-/* A village that listens to itself gets through spring: three villages, a whole season each.
+/* A village that listens to itself gets through spring: three seeds, a whole season each.
 
    A bot plays the real sim in Node through the same verbs the buttons call (build, pave the
    way to each door, hire, top up a till, place flowers and benches). It starts as a player
-   would: a cottage, a grocer and an allotment by the lane, and the three villagers hired
-   into them. Every evening it reads the notice and the wants board and builds for them,
+   would: a cottage, a grocer and an allotment by the green, with the grocer and allotment
+   staffed from the starting villagers. Every evening it reads the notice and wants board,
+   builds for them,
    keeping a little in the purse. It hires anyone idle every hour.
 
-   It has to end the season with the village grown (8 or more), nobody leaving miserable,
-   nobody left starving once the shop is open (after day 3, nobody more than six hours on
-   an empty stomach: a missed meal and then some). Villages of 24-30 still see someone at
-   zero for one to five hours once or twice a season, usually a porter at the far end of
-   the lane when the shops run behind; the evening notice names them, which is the game
-   working. Before the fixes of 2026-11-15 it was 18-213 hours: people walled in by a new
-   cottage, a full shop that sent them wandering past their own larder, staff still
-   walking in at opening time. Every shop
-   restocked by its porters at least once, and the judges having been round. The detail
-   prints the numbers that tune the balance: purse, taxes, grants, sales, turned away. */
+   The starting population is fixed at three: they should not leave miserable or spend
+   more than six hours on an empty stomach once local shops are running. Local goods must
+   reach each shop and the judges must come round. The detail prints the numbers that
+   tune the balance: purse, taxes, grants, sales and people turned away. */
 import { createVillage } from '../../village-sim/sim.js';
 
 const SEEDS = [11, 2024, 777];
@@ -24,11 +19,11 @@ function run(seed) {
   const w = createVillage({});
   w.seedDice(seed);
   w.newGame(seed);
-  const { S, P, V, GREEN, LANE_Y, KINDS } = w;
+  const { S, P, V, GREEN, KINDS } = w;
   const hours = (h) => { for (let i = 0; i < h * 20; i++) w.step(0.5); };   // 0.5 s at 1x is 0.05 h
 
-  // somewhere for a w x h place: the nearest open ground to the bend of the lane
-  const near = { x: GREEN.x + 6, y: LANE_Y - 1 };
+  // somewhere for a w x h place: open ground near the green
+  const near = { x: GREEN.x + 6, y: GREEN.y };
   function put(kind, wd, ht) {
     let best = null, bd = Infinity;
     for (let y = 0; y < w.MH; y++) for (let x = 0; x < w.MW; x++) {
@@ -53,7 +48,7 @@ function run(seed) {
     }
     return placed;
   }
-  const PRIORITY = ['grocer', 'depot', 'allotment', 'bakery', 'tearoom', 'pub'];
+  const PRIORITY = ['grocer', 'allotment', 'bakery', 'tearoom', 'pub'];
   function hireAll() {
     for (const v of w.idlers()) {
       for (const kind of PRIORITY) {
@@ -132,9 +127,9 @@ export default function () {
   for (const seed of SEEDS) {
     const r = run(seed);
     lines.push(`seed ${seed}: ${r.pop} people (${r.left} left), mood ${r.mood} [${r.needs}], purse £${r.purse}, ★${r.standing} (${r.wants} wants), taxes £${r.taxes}, grants £${r.grants}, ` +
-      `${r.sales} sales / ${r.turned} turned away ${JSON.stringify(r.why)} shut because ${JSON.stringify(r.closedBy)}, ${r.restocks} crates, worst hunger ${r.worstHunger} (zero on ${r.starvedDays} days, longest ${r.longestEmpty}h), ` +
+      `${r.sales} sales / ${r.turned} turned away ${JSON.stringify(r.why)} shut because ${JSON.stringify(r.closedBy)}, ${r.restocks} local stock transfers, worst hunger ${r.worstHunger} (zero on ${r.starvedDays} days, longest ${r.longestEmpty}h), ` +
       `judged ${r.judged ? r.judged.score + ' ' + r.judged.rosette + ' ' + JSON.stringify(r.judged.parts) : 'never'}\n    ${r.places}\n    built: ${r.built}`);
-    if (r.pop < 8) problems.push(`seed ${seed}: only ${r.pop} villagers by the end of spring`);
+    if (r.pop + r.left !== 3) problems.push(`seed ${seed}: population changed without arrivals (${r.pop} remain, ${r.left} left)`);
     if (r.left > 1) problems.push(`seed ${seed}: ${r.left} left miserable`);
     if (r.longestEmpty > 6) problems.push(`seed ${seed}: someone went ${r.longestEmpty} hours on an empty stomach`);
     if (r.unstocked.length) problems.push(`seed ${seed}: never restocked: ${r.unstocked.join(', ')}`);
