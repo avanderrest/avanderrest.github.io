@@ -227,11 +227,6 @@ never arrive.
   wave 7 is the first with a troll and a sapper.
 - **hollowmarch/teeth** — building only what wave 1 requires has to last two waves and
   fall by wave 12, so the horde neither flattens a sensible start nor has no teeth.
-- **the-corner-shop/day** — a first day played through the real Orders, Fill and Open
-  buttons with a perfect clerk: everyone accounted for, nobody walks out, the tin matches
-  the order plus the takings minus the rent, and the day makes a profit.
-- **the-corner-shop/neglect** — nobody on the till: the day still ends, every walked-out
-  basket goes back so no stock vanishes, reputation falls, and two red mornings lock you out.
 - **wayside/chapters** — a few hundred generated chapters, each with a full barrier and one
   way through, its key pieces and a pedlar actually dealt (the scatter gives up after sixty
   tries, so a crowded chapter could lose its hermit), a campfire, and lighthouses on time.
@@ -288,9 +283,6 @@ never arrive.
   still standing in the way, a turned entrance and a tree marked for clearing.
 
 The pattern worth copying: assert the property, not the implementation, and set the
-fixture up so only the thing under test can fail. The Corner Shop day case works the till
-perfectly precisely so that a failure means the money or the stock is wrong, rather than
-that the day was played badly.
 
 ## What is not worth a case
 

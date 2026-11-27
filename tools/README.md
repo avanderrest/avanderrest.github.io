@@ -59,8 +59,7 @@ killed run left, once they are a day old. `cdp.js`'s named `profile:` is deliber
 
 ## How a game gets a 3D view
 
-Wizz Delivery and The Corner Shop have one each (`?3d`, 2026-11-15); their `view3d.js` and
-ASSETS.md are the worked examples.
+Wizz Delivery has a `?3d` view (`view3d.js` and ASSETS.md are the worked examples).
 
 1. `node tools/kenney.js <pack>` for each pack worth a look, then
    `python tools/contact-sheet.py sheet.jpg "images/minigames/cc0/<pack>/Previews/*.png"`

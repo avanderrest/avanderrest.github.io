@@ -25,7 +25,7 @@ interface and the same checker; the difference is where `BRIEF.md` comes from.
 
 | Shape | Made of | Likes | Template |
 | --- | --- | --- | --- |
-| `economy` | rounds, resources, costs, a clock, upkeep | neon-dark, the-corner-shop, furrow | a stall: buy, serve, pay |
+| `economy` | rounds, resources, costs, a clock, upkeep | neon-dark, furrow | a stall: buy, serve, pay |
 | `puzzle` | a board, discrete moves, a budget | marble-run, the-wizards-muddle, letters-to-ashfield | three locked gardens |
 | `arcade` | real time, input, lives, a score | wizz-delivery, toy-racers, hollowmarch | three lanes, falling crates |
 | `story` | scenes, choices, what is carried | lantern-deep, wayside, willow-mere | a lighthouse and one night |

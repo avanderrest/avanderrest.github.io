@@ -927,7 +927,7 @@ a:focus-visible {
 /* the game's amber LCD, as on the song display */
 .tile-game[href^="backing-band/"] h3 { font-family: "Share Tech Mono", ui-monospace, monospace; font-weight: 400; font-size: 1.15rem; letter-spacing: 0.04em; color: #3a2208; background: linear-gradient(180deg, #f6b04a, #d98626); border: 2px solid #1a1206; border-radius: 4px; padding: 2px 9px; width: fit-content; box-shadow: inset 0 0 8px rgba(58, 34, 8, 0.45), 0 0 12px rgba(240, 163, 58, 0.3); text-shadow: none; }
 .tile-game[href^="wizz-delivery/"] h3 { font-family: "Sour Gummy", var(--sans); font-weight: 700; font-size: 1.22rem; }
-.tile-game[href^="the-corner-shop/"] h3 { font-family: "Baloo 2", var(--sans); font-weight: 700; font-size: 1.18rem; }
+.tile-game[href^="toy-train/"] h3 { font-family: "Fredoka", var(--sans); font-weight: 700; font-size: 1.18rem; }
 .tile-game[href^="donut-works/"] h3,
 .tile-game[href^="my-little-kitchen/"] h3 { font-family: "Patrick Hand", var(--sans); font-weight: 400; font-size: 1.32rem; }
 .tile-game[href^="furrow/"] h3 { font-family: "Silkscreen", ui-monospace, monospace; font-weight: 400; font-size: 1rem; }
