@@ -39,10 +39,11 @@ sixpence when you want to.
 - **Build on the table.** Drag anywhere along a straight to add a siding or from a siding's
   end to extend it. Move left or right by at least 8 units to add a quarter-turn; track appears
   in 8-unit snapped pieces as you drag, and pulling back removes the latest pieces and turns
-  until release commits the route. The train pauses while placing track. Click a switch lever
-  itself to toggle its route. The other right-side tools plant a tree on clear grass or delete
-  a siding or scenery. Press R to flip which side a new siding curves toward. The train stops
-  at a siding's dead end.
+  until release commits the route. A siding that ends on an aligned main-track straight
+  reconnects automatically instead of stopping there. The train pauses while placing track.
+  Click a switch lever itself to toggle its route. The other right-side tools plant a tree on
+  clear grass or delete a siding or scenery. Press R to flip which side a new siding curves
+  toward. The train stops at an unconnected siding end.
 - Top speed is 7 units a second; the dial calls that 42 mph.
 - **Three views** (2026-11-15, Amber's ask): Table, Driver and Passenger, on the buttons
   top right or V. Driver is you driving the train: the eye is up beside the cab roof on

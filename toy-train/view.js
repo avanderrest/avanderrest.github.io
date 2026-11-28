@@ -372,7 +372,10 @@ function finishTrackDrag(e, canceled = false) {
   frame(false);
   keep();
   $('tt-builder-status').textContent = result.type === 'extended'
-    ? 'Track extended from the siding end.' : 'Siding added. Click its switch lever to change the route.';
+    ? 'Track extended from the siding end.'
+    : result.connected
+      ? 'Siding reconnected to the track; the train can continue through it.'
+      : 'Siding added. Click its switch lever to change the route.';
 }
 
 canvas.addEventListener('pointerdown', (e) => {

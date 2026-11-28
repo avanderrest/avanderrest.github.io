@@ -151,18 +151,7 @@ function scatter(layout, rnd) {
 
 function rebuildGraph(layout) {
   const main = [], parts = new Map();
-  for (const base of layout.basePieces) {
-    const cuts = [0, ...layout.branches.filter((b) => b.baseId === base.id).map((b) => b.d), base.len].sort((a, b) => a - b);
-    for (let i = 0; i < cuts.length - 1; i++) {
-      const a = cuts[i], b = cuts[i + 1];
-      if (base.kind === 'straight') {
-        const start = poseOn(base, a);
-        main.push({ kind: 'straight', x: start.x, z: start.z, h: start.h, len: b - a, baseId: base.id, baseStart: a, baseEnd: b });
-      } else {
-        main.push({ ...base, baseStart: 0, baseEnd: base.len, next: [], prev: [] });
-      }
-    }
-  }
+  const joins = new Map();
   for (const branch of layout.branches) {
     const start = poseOn(layout.basePieces[branch.baseId], branch.d);
     const turn = branch.side;
@@ -194,6 +183,36 @@ function rebuildGraph(layout) {
       }
     });
     parts.set(branch.id, branchPieces);
+    const endpoint = poseOn(branchPieces[branchPieces.length - 1], branchPieces[branchPieces.length - 1].len);
+    let nearest = null;
+    for (const base of layout.basePieces) {
+      if (base.kind !== 'straight') continue;
+      const dx = endpoint.x - base.x, dz = endpoint.z - base.z;
+      const d = dx * Math.cos(base.h) + dz * Math.sin(base.h);
+      const across = -dx * Math.sin(base.h) + dz * Math.cos(base.h);
+      const heading = Math.atan2(Math.sin(endpoint.h - base.h), Math.cos(endpoint.h - base.h));
+      if (d < -1e-7 || d > base.len + 1e-7 || Math.abs(across) > 1.5 || Math.abs(heading) > 0.12) continue;
+      if (!nearest || Math.abs(across) < nearest.distance) {
+        nearest = { baseId: base.id, d: Math.max(0, Math.min(base.len, d)), distance: Math.abs(across) };
+      }
+    }
+    if (nearest) joins.set(branch.id, nearest);
+  }
+
+  for (const base of layout.basePieces) {
+    const cuts = [0, ...layout.branches.filter((branch) => branch.baseId === base.id).map((branch) => branch.d),
+      ...Array.from(joins.values()).filter((join) => join.baseId === base.id).map((join) => join.d), base.len]
+      .sort((a, b) => a - b)
+      .filter((cut, i, all) => i === 0 || Math.abs(cut - all[i - 1]) > 1e-7);
+    for (let i = 0; i < cuts.length - 1; i++) {
+      const a = cuts[i], b = cuts[i + 1];
+      if (base.kind === 'straight') {
+        const start = poseOn(base, a);
+        main.push({ kind: 'straight', x: start.x, z: start.z, h: start.h, len: b - a, baseId: base.id, baseStart: a, baseEnd: b });
+      } else {
+        main.push({ ...base, baseStart: 0, baseEnd: base.len, next: [], prev: [] });
+      }
+    }
   }
 
   const pieces = main.concat(...Array.from(parts.values()));
@@ -213,6 +232,19 @@ function rebuildGraph(layout) {
     for (let i = 1; i < branchPieces.length; i++) {
       branchPieces[i - 1].next = [branchPieces[i].id];
       branchPieces[i].prev = [branchPieces[i - 1].id];
+    }
+  }
+  for (const [branchId, join] of joins) {
+    const branch = layout.branches.find((item) => item.id === branchId);
+    const before = main.find((piece) => piece.baseId === join.baseId && Math.abs(piece.baseEnd - join.d) < 1e-7);
+    const after = before ? before.next[0] : null;
+    const target = after != null
+      ? after
+      : (main.find((piece) => piece.baseId === join.baseId && Math.abs(piece.baseStart - join.d) < 1e-7) || {}).id;
+    const endpoint = parts.get(branchId).find((piece) => piece.branchPart === `straight-${branch.path.length - 1}`);
+    if (target != null && endpoint) {
+      endpoint.next = [target];
+      main.find((piece) => piece.id === target).prev.push(endpoint.id);
     }
   }
 
@@ -274,8 +306,9 @@ function samePath(a, b) {
 }
 
 function branchEndPiece(layout, branchId) {
+  const branch = layout.branches.find((item) => item.id === branchId);
   return layout.pieces.find((piece) => piece.branchId === branchId
-    && piece.kind === 'straight' && piece.next.length === 0);
+    && piece.kind === 'straight' && piece.branchPart === `straight-${branch.path.length - 1}`);
 }
 
 function validScenery(items) {
@@ -562,7 +595,11 @@ export function createTrain({ seed = 1, saved = null, on = () => {} } = {}) {
       return { ok: false, reason: 'cancelled', changed };
     }
     if (preview.length === 0) return { ok: false, reason: 'drag-too-short' };
-    return { ok: true, type: preview.type, id: preview.id, length: preview.length };
+    const endpoint = branchEndPiece(layout, preview.id);
+    return {
+      ok: true, type: preview.type, id: preview.id, length: preview.length,
+      connected: !!endpoint && endpoint.next.length > 0,
+    };
   }
 
   function addTrackFromDrag(x1, z1, x2, z2, side = 1) {

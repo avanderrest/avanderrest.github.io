@@ -195,9 +195,35 @@ export default function () {
     && migratedV2.layout.branches[0].path[0].length === oldBranch[0].length,
   'a v2 siding save did not migrate to a straight path');
 
+  const reconnectTrain = createTrain({ seed: 5 });
+  const reconnectBase = reconnectTrain.layout.basePieces[4];
+  const reconnectStart = poseOn(reconnectBase, 8);
+  const reconnectPoint = {
+    x: reconnectStart.x + Math.cos(reconnectBase.h) * 20 + Math.sin(reconnectBase.h) * 12,
+    z: reconnectStart.z + Math.sin(reconnectBase.h) * 20 - Math.cos(reconnectBase.h) * 12,
+  };
+  const reconnected = reconnectTrain.addTrackFromDrag(
+    reconnectStart.x, reconnectStart.z, reconnectPoint.x, reconnectPoint.z,
+  );
+  const reconnectBranch = reconnectTrain.layout.branches.find((item) => item.id === reconnected.id);
+  const reconnectEnd = reconnectTrain.layout.pieces.find((piece) => piece.branchId === reconnected.id
+    && piece.branchPart === `straight-${reconnectBranch.path.length - 1}`);
+  const throughJoin = reconnectEnd && along(reconnectTrain.layout,
+    { piece: reconnectEnd.id, d: reconnectEnd.len - 0.1 }, 0.2);
+  check(reconnected.ok && reconnected.connected && reconnectEnd && reconnectEnd.next.length === 1
+    && throughJoin && !throughJoin.ended
+    && reconnectTrain.layout.pieces[throughJoin.piece].branchId == null,
+  'a siding that reconnected to the main track still ended at a stop');
+  const reconnectedSave = reconnectTrain.save();
+  const restoredConnection = createTrain({ seed: 5, saved: reconnectedSave });
+  const restoredEnd = restoredConnection.layout.pieces.find((piece) => piece.branchId === reconnectBranch.id
+    && piece.branchPart === `straight-${reconnectBranch.path.length - 1}`);
+  check(restoredEnd && restoredEnd.next.length === 1,
+    'a saved reconnection did not remain connected');
+
   return {
     pass: !problems.length,
     detail: (problems.length ? problems.join(' | ') + ' -- ' : '') +
-      `switch routed to and from siding ${branch.id}; live preview, left/right turns, pullback, save migration and cancel verified`,
+      `switch routed to and from siding ${branch.id}; turns, pullback, save migration and main-track reconnection verified`,
   };
 }
