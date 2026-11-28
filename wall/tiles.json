@@ -5,10 +5,11 @@
             {"html": "about"},
             {"game": "image-studio", "title": "Image Studio"}
     ] },
-    { "band": "B", "note": "the forecast sits at the end of this band. Neon Dark came in beside Neon Roll on 2026-10-22 (its folder is not in main, so its tile is out for now), and Farm Cat (band I) went from wide to single to keep the wall at 84 cells.", "tiles": [
+    { "band": "B", "note": "the forecast sits at the end of this band. Neon Dark came in beside Neon Roll on 2026-10-22 (its folder is not in main, so its tile is out for now), and Farm Cat (band I) went from wide to single to keep the wall at 84 cells. The activity planner came in beside the forecast on 2026-11-28.", "tiles": [
             {"html": "photo-splats", "landscape": true},
             {"photo": "https://ambervanderrest.wordpress.com/2022/07/16/squirrels/", "img": "images/squirrel.jpg", "alt": "Squirrel perched on a wooden fence", "title": "Squirrels", "size": "wide"},
             {"html": "weather", "size": "wx"},
+            {"html": "activities", "size": "wide"},
             {"game": "furrow", "title": "Furrow"},
             {"game": "neon-roll", "title": "Neon Roll"},
             {"game": "wizz-delivery", "title": "Wizz Delivery"},

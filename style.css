@@ -1935,3 +1935,559 @@ main {
 .mi-tile-canvas {
   background: #f2ece0 url("images/thumbs/machine-imaginaire.jpg") center / cover no-repeat;
 }
+
+/* ---------- custom activities ---------- */
+
+/* Its own tile, but the same dark card and paper slips as the forecast beside it. */
+.tile.tile-activities {
+  gap: 0;
+  min-height: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+
+.tile.tile-activities:hover {
+  transform: translateY(-3px);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.ca-card {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  padding: clamp(10px, 1.1vw, 16px);
+  color: #eee5d2;
+  background: linear-gradient(158deg, #34332e 0%, #1d1d1a 55%, #0e0e0c 100%);
+  border: 1px solid #0a0a08;
+  border-radius: 1px;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.06),
+    0 22px 34px -16px rgba(0, 0, 0, 0.86),
+    0 7px 12px -7px rgba(0, 0, 0, 0.55);
+}
+
+.ca-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ca-head h3 {
+  margin: 0;
+  font-size: clamp(0.95rem, 0.4vw + 0.85rem, 1.08rem);
+}
+
+/* Each view stacks its own sections; without this their edges touch. */
+.ca-view {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Both controls live in the header as square icons: plus to add, cog for days. */
+.ca-head-actions {
+  display: flex;
+  flex: none;
+  gap: 4px;
+}
+
+.ca-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  font-weight: 400;
+  line-height: 1;
+}
+
+.ca-icon[hidden] {
+  display: none;
+}
+
+.ca-list-icon {
+  font-size: 1rem;
+}
+
+.ca-cog {
+  font-size: 1.05rem;
+}
+
+.ca-icon.is-on {
+  color: #f5efe1;
+  background: rgba(82, 107, 67, 0.4);
+  border-color: #526b43;
+}
+
+.ca-label {
+  margin: 0;
+  font-size: 0.62rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #b9ae99;
+}
+
+.ca-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 7px 8px;
+}
+
+.ca-deadline[hidden],
+.ca-form[hidden],
+.ca-icon[hidden],
+.ca-kinds[hidden],
+.ca-repeat[hidden],
+.ca-saved[hidden],
+.ca-temps[hidden],
+.ca-view[hidden] {
+  display: none;
+}
+
+/* The cog's whole view: one switch per day, then a way back to the plans. */
+.ca-day-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ca-day-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 0.7rem;
+  color: #eee5d2;
+  background: rgba(239, 230, 212, 0.06);
+  border: 1px solid rgba(239, 230, 212, 0.18);
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.ca-day-toggle.is-free {
+  color: #f5efe1;
+  background: rgba(82, 107, 67, 0.3);
+  border-color: #526b43;
+}
+
+.ca-day-toggle.is-ignore {
+  color: #9a8270;
+  background: rgba(60, 45, 35, 0.28);
+}
+
+.ca-day-toggle:hover {
+  border-color: rgba(239, 230, 212, 0.55);
+}
+
+.ca-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  font-size: 0.6rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #b9ae99;
+}
+
+.ca-deadline,
+.ca-name-field,
+.ca-repeat {
+  grid-column: 1 / -1;
+}
+
+.ca-kinds,
+.ca-temps,
+.ca-type {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.ca-kinds legend,
+.ca-temps legend,
+.ca-type legend {
+  padding: 0 0 3px;
+  font-size: 0.6rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #b9ae99;
+}
+
+.ca-kind {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 40px;
+  padding: 4px 8px;
+  font-size: 0.72rem;
+  color: #eee5d2;
+  background: rgba(239, 230, 212, 0.06);
+  border: 1px solid rgba(239, 230, 212, 0.18);
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.ca-kind:has(input:checked) {
+  color: #f5efe1;
+  background: rgba(82, 107, 67, 0.35);
+  border-color: #526b43;
+}
+
+.ca-kind input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: #526b43;
+}
+
+.ca-field input,
+.ca-field select {
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 0.78rem;
+  letter-spacing: normal;
+  text-transform: none;
+  color: #eee5d2;
+  background: rgba(239, 230, 212, 0.06);
+  border: 1px solid rgba(239, 230, 212, 0.18);
+  border-radius: 2px;
+}
+
+.ca-field input::placeholder {
+  color: #877c6a;
+}
+
+.ca-field input[type="date"] {
+  color-scheme: dark;
+}
+
+.ca-icon,
+.ca-add,
+.ca-cancel,
+.ca-confirm,
+.ca-new,
+.ca-delete {
+  min-height: 40px;
+  padding: 7px 10px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #e8d7b6;
+  background: rgba(239, 230, 212, 0.08);
+  border: 1px solid rgba(239, 230, 212, 0.2);
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.ca-icon:hover,
+.ca-add:hover,
+.ca-confirm:hover,
+.ca-new:hover {
+  border-color: rgba(239, 230, 212, 0.55);
+  background: rgba(239, 230, 212, 0.12);
+}
+
+.ca-confirm {
+  width: 100%;
+}
+
+.ca-new {
+  width: 100%;
+}
+
+.ca-delete {
+  color: #e6b3a5;
+  border-color: rgba(230, 179, 165, 0.35);
+}
+
+.ca-delete[hidden] {
+  display: none;
+}
+
+.ca-cancel {
+  color: #b9ae99;
+  background: transparent;
+  border-color: transparent;
+}
+
+.ca-cancel:hover {
+  color: #e8d7b6;
+}
+
+.ca-field input:focus-visible,
+.ca-field select:focus-visible,
+.ca-kind input:focus-visible,
+.ca-icon:focus-visible,
+.ca-add:focus-visible,
+.ca-cancel:focus-visible,
+.ca-confirm:focus-visible,
+.ca-new:focus-visible,
+.ca-delete:focus-visible,
+.ca-edit-item:focus-visible,
+.ca-day-toggle:focus-visible,
+button.ca-day:focus-visible {
+  outline: 2px solid #e8d7b6;
+  outline-offset: 2px;
+}
+
+.ca-status {
+  margin: 0;
+  font-size: 0.72rem;
+  color: #c9bca3;
+}
+
+/* The list view: Show picklist, Add new beneath it, then the saved rows. */
+.ca-list-head {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+/* The dropdown filters the saved rows in this view, never the two plan cards. */
+.ca-list-filter {
+  flex: none;
+  width: 100%;
+}
+
+.ca-list-head[hidden],
+.ca-new[hidden] {
+  display: none;
+}
+
+.ca-saved {
+  max-height: 300px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+/* One compact line per activity: name, weather, details, then Edit. */
+.ca-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 2px;
+  min-height: 40px;
+  padding: 0 4px;
+  font-size: 0.62rem;
+  color: #eee5d2;
+  background: rgba(239, 230, 212, 0.06);
+  border: 1px solid rgba(239, 230, 212, 0.18);
+  border-radius: 2px;
+}
+
+.ca-row.ca-preset {
+  border-left: 3px solid #b9ae99;
+}
+
+.ca-row.ca-todo-row {
+  border-left: 3px solid #b08a5a;
+}
+
+.ca-row-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.ca-row-weather {
+  flex: none;
+  color: #b9ae99;
+}
+
+.ca-row-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.56rem;
+  color: #b9ae99;
+}
+
+.ca-row .ca-edit-item {
+  flex: none;
+  min-height: 40px;
+  padding: 4px 7px;
+  margin-left: auto;
+  font-size: 0.62rem;
+  color: #e8d7b6;
+  background: rgba(239, 230, 212, 0.08);
+  border-color: rgba(239, 230, 212, 0.2);
+}
+
+.ca-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ca-empty {
+  padding: 9px 11px;
+  font-size: 0.72rem;
+  color: #30251d;
+  background: linear-gradient(160deg, #f0e7d3 0%, #e3d6ba 100%);
+  border-radius: 1px;
+}
+
+.ca-item {
+  padding: 10px 11px;
+  color: #30251d;
+  background:
+    radial-gradient(circle at 15% 8%, rgba(255, 255, 255, 0.5), transparent 48%),
+    linear-gradient(160deg, #f0e7d3 0%, #e3d6ba 100%);
+  border-radius: 1px;
+  box-shadow:
+    inset 0 0 0 1px rgba(96, 73, 40, 0.16),
+    0 7px 16px -8px rgba(0, 0, 0, 0.6);
+}
+
+.ca-item.ca-suggest {
+  border-left: 3px solid #526b43;
+}
+
+.ca-item.ca-todo {
+  border-left: 3px solid #b08a5a;
+}
+
+.ca-type-tag {
+  flex: none;
+  padding: 2px 6px;
+  font-size: 0.58rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #6a5338;
+  background: rgba(176, 138, 90, 0.16);
+  border: 1px solid rgba(176, 138, 90, 0.3);
+  border-radius: 2px;
+}
+
+.ca-item-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.ca-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  min-width: 0;
+}
+
+.ca-item-name {
+  padding-top: 4px;
+  font-family: var(--display);
+  font-variation-settings: 'SOFT' 100, 'WONK' 0;
+  font-size: 0.96rem;
+  font-weight: 650;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.ca-edit-item {
+  flex: none;
+  min-height: 40px;
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: #4a3c2d;
+  background: rgba(96, 73, 40, 0.08);
+  border: 1px solid rgba(96, 73, 40, 0.25);
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.ca-edit-item:hover {
+  color: #2e241c;
+  background: rgba(96, 73, 40, 0.16);
+}
+
+.ca-line {
+  margin: 3px 0 0;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #2e241c;
+}
+
+.ca-foot {
+  margin: 3px 0 0;
+  font-size: 0.66rem;
+  color: #75614c;
+}
+
+.ca-week {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.ca-day {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 0;
+  font-size: 0.6rem;
+  text-align: center;
+  color: #8b7a63;
+  background: rgba(96, 73, 40, 0.1);
+  border: 0;
+  border-radius: 2px;
+}
+
+/* Ignored days are struck through in the small card strips too. */
+.ca-day.is-ignore {
+  color: #9a8270;
+  background: rgba(60, 45, 35, 0.2);
+  text-decoration: line-through;
+}
+
+.ca-day.is-good {
+  color: #f5efe1;
+  background: #526b43;
+}
+
+/* The forecast's place field can be squeezed to a sliver in a narrow column;
+   on a touch screen it needs to stay a finger's width. */
+@media (any-pointer: coarse) {
+  .tile-weather .wx-loc {
+    flex-wrap: wrap;
+  }
+
+  .tile-weather .wx-loc input {
+    min-width: 40px;
+  }
+}

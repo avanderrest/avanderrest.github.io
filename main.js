@@ -1499,9 +1499,16 @@ function watchVisible(el, cb) {
 
   function fromDaily(d) {
     const hours = OUT_TO - OUT_FROM;
+    // No hourly block: stand one in from the day's figures so the activity
+    // tile still has something to look at.
+    const hourly = [];
+    for (let hr = OUT_FROM; hr < OUT_TO; hr++) {
+      hourly.push({ hr, code: d.code, feel: d.appMax, prob: d.rainProb, rain: d.rainSum / hours, wind: d.wind });
+    }
     return {
       worst: d.code, wetHours: isWet(d.code) ? hours : 0,
-      hours, kiteHours: kiteHour(d.code, d.wind, d.rainProb) ? hours : 0
+      hours, kiteHours: kiteHour(d.code, d.wind, d.rainProb) ? hours : 0,
+      hourly
     };
   }
 
@@ -1553,6 +1560,9 @@ function watchVisible(el, cb) {
     const feels = hrs.map((x) => x.feel).filter((f) => typeof f === "number");
     const out = {
       code,
+      // The hours themselves, so the activity tile can find a run long enough
+      // for whatever someone wants to do, not just a good day overall.
+      hourly: hrs,
       worst: Math.max(...hrs.map((x) => x.code)),
       rainProb: Math.max(...hrs.map((x) => x.prob)),
       rainSum: hrs.reduce((s, x) => s + x.rain, 0),
@@ -1593,6 +1603,8 @@ function watchVisible(el, cb) {
       dayIndex = 0;
       place = p;
       render();
+      // The activity tile plans against the same week the calendar shows.
+      document.dispatchEvent(new CustomEvent("wx-forecast", { detail: { days, place: p } }));
       try { localStorage.setItem(STORE_KEY, JSON.stringify(p)); } catch (e) { /* ignore */ }
     } catch (e) {
       status("Couldn't reach the forecast. Try again in a moment.");
@@ -1663,6 +1675,711 @@ function watchVisible(el, cb) {
   else load(DEFAULT_PLACE);
 })();
 
+// Custom activities: the same week of weather, planned by hand. The tile leads with
+// one idea picked from the forecast, then lists activities added by the visitor.
+// Each has a name, any set of the four weathers (none means all) and a number of hours;
+// the tile looks for a continuous stretch that suits it in the calendar's forecast.
+(() => {
+  const tile = document.getElementById("activities-widget");
+  if (!tile) return;
+  const form = document.getElementById("ca-form");
+  const nameEl = document.getElementById("ca-name");
+  const typeRadios = [...form.querySelectorAll("input[name=type]")];
+  const kindBoxes = [...form.querySelectorAll("input[name=kind]")];
+  const tempBoxes = [...form.querySelectorAll("input[name=temp]")];
+  const kindsEl = form.querySelector(".ca-kinds");
+  const tempsEl = form.querySelector(".ca-temps");
+  const deadlineField = form.querySelector(".ca-deadline");
+  const deadlineEl = document.getElementById("ca-deadline");
+  const repeatField = form.querySelector(".ca-repeat");
+  const repeatEl = document.getElementById("ca-repeat");
+  const hoursEl = document.getElementById("ca-hours");
+  const timeEl = document.getElementById("ca-time");
+  const listBtn = document.getElementById("ca-list-open");
+  const listFilterEl = document.getElementById("ca-list-filter");
+  const addNewBtn = document.getElementById("ca-add-new");
+  const cancelBtn = document.getElementById("ca-cancel");
+  const deleteBtn = document.getElementById("ca-delete");
+  const saveBtn = form.querySelector(".ca-add");
+  const editBtn = document.getElementById("ca-edit-days");
+  const confirmBtn = document.getElementById("ca-confirm");
+  const plansView = document.getElementById("ca-view-plans");
+  const daysView = document.getElementById("ca-view-days");
+  const listView = document.getElementById("ca-view-list");
+  const listHeadEl = listView.querySelector(".ca-list-head");
+  const daysEl = document.getElementById("ca-days");
+  const suggestEl = document.getElementById("ca-suggestion");
+  const suggestLabel = document.getElementById("ca-suggest-label");
+  const listEl = document.getElementById("ca-list");
+  const statusEl = document.getElementById("ca-status");
+
+  const KEY = "ca-activities-v1";
+  const FILTER_KEY = "ca-list-filter-v1";
+  const FILTERS = ["both", "activity", "todo"];
+  const KINDS = { sunny: "Sunny", dry: "Dry", breezy: "Breezy", warm: "Warm" };
+  // Temperature bands use the forecast's feels-like value, so a sunny but chilly
+  // hour can suit one plan and not another.
+  const TEMPS = {
+    cold: "Below 10°", cool: "10–15°", mild: "15–20°",
+    warm: "20–25°", hot: "25°+"
+  };
+  // Old saves had no type, so they count as activities. A to-do has no weather
+  // needs at all; only its duration, time of day and optional deadline matter.
+  const typeOf = (a) => (a && (a.type || a) === "todo" ? "todo" : "activity");
+  const hoursOf = (n) => Math.max(1, Math.min(8, Math.round(Number(n) || 2)));
+  function deadlineOf(value) {
+    return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : "";
+  }
+  // Recurrence is a planning hint: one-off, every free day, or the same week
+  // again. Old to-dos had no choice and count as one-off.
+  const REPEATS = {
+    once: "One-off", daily: "Every day", weekly: "Every week", monthly: "Every month"
+  };
+  const repeatOf = (value) =>
+    value && Object.prototype.hasOwnProperty.call(REPEATS, value) ? value : "once";
+  // The calendar runs from 08:00 to 20:00. A time-of-day choice keeps the whole
+  // activity inside one of these stretches, not just its starting hour.
+  const TIMES = {
+    morning: [8, 12], lunchtime: [12, 15], afternoon: [15, 18], evening: [18, 20]
+  };
+  const TIME_LABELS = {
+    any: "Any time", morning: "Morning", lunchtime: "Lunchtime",
+    afternoon: "Afternoon", evening: "Evening"
+  };
+  // Older saves held just one preset; now an activity can hold several, or none at
+  // all, which means it suits any weather.
+  function kindsOf(value) {
+    const list = Array.isArray(value) ? value : value ? [value] : [];
+    return list.filter((k) => KINDS[k]);
+  }
+  function tempsOf(value) {
+    const list = Array.isArray(value) ? value : value ? [value] : [];
+    return list.filter((t) => TEMPS[t]);
+  }
+  // Any one chosen band is enough; none chosen means any temperature.
+  function tempGood(temps, h) {
+    const list = tempsOf(temps);
+    if (!list.length) return true;
+    const feel = typeof h.feel === "number" ? h.feel : 18;
+    return list.some((t) => {
+      if (t === "cold") return feel < 10;
+      if (t === "cool") return feel >= 10 && feel < 15;
+      if (t === "mild") return feel >= 15 && feel < 20;
+      if (t === "warm") return feel >= 20 && feel < 25;
+      return feel >= 25;
+    });
+  }
+  const timeOf = (value) => TIME_LABELS[value] ? value : "any";
+  // Ideas the calendar can suggest before anyone adds one of their own. Kites first:
+  // the forecast tile flies its kite on the same breezy, dry hours. A picnic wants
+  // lunchtime; the rest cover short errands, long days out and every time of day.
+  const IDEAS = [
+    { name: "Fly a kite", kinds: ["breezy"], temps: ["mild"], hours: 2, time: "any" },
+    { name: "Have a picnic", kinds: ["sunny"], temps: ["warm"], hours: 2, time: "lunchtime" },
+    { name: "Go for a long walk", kinds: ["dry"], temps: ["cold"], hours: 3, time: "any" },
+    { name: "Laze in the sun", kinds: ["warm"], temps: ["hot"], hours: 2, time: "any" },
+    { name: "Walk the dog", kinds: ["dry"], temps: ["warm"], hours: 1, time: "morning" },
+    { name: "Go for a bike ride", kinds: ["dry"], temps: ["cool"], hours: 3, time: "morning" },
+    { name: "Read in the park", kinds: ["dry"], temps: ["hot"], hours: 2, time: "afternoon" },
+    { name: "Have a barbecue", kinds: ["warm"], temps: ["warm"], hours: 2, time: "lunchtime" },
+    { name: "Take photos outside", kinds: ["sunny"], temps: ["cool"], hours: 2, time: "afternoon" },
+    { name: "Play tennis", kinds: ["dry"], temps: ["mild"], hours: 2, time: "any" },
+    { name: "Watch the sunset", kinds: ["sunny"], temps: ["warm"], hours: 1, time: "evening" },
+    { name: "Spend a day at the beach", kinds: ["sunny"], temps: ["warm"], hours: 4, time: "any" },
+    { name: "Winter sun stroll", kinds: ["sunny"], temps: ["cold"], hours: 2, time: "morning" },
+    { name: "Afternoon in the garden", kinds: ["sunny"], temps: ["mild"], hours: 2, time: "afternoon" },
+    { name: "Cool off in the pool", kinds: ["sunny"], temps: ["hot"], hours: 2, time: "afternoon" },
+    { name: "Brisk seaside walk", kinds: ["breezy"], temps: ["cold"], hours: 2, time: "morning" },
+    { name: "Cycle along the coast", kinds: ["breezy"], temps: ["cool"], hours: 3, time: "any" },
+    { name: "Sail a model boat", kinds: ["breezy"], temps: ["warm"], hours: 2, time: "afternoon" },
+    { name: "Windy beach afternoon", kinds: ["breezy"], temps: ["hot"], hours: 3, time: "afternoon" }
+  ];
+  // To-dos need no weather. These two keep the planner showing one of each even
+  // before anyone saves a to-do of their own.
+  const TODO_IDEAS = [
+    { name: "Tidy up", hours: 1, time: "any", type: "todo", deadline: "", repeat: "once" },
+    { name: "Do the washing up", hours: 1, time: "any", type: "todo", deadline: "", repeat: "once" }
+  ];
+
+  function esc(s) {
+    return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  }
+
+  const DAY_KEY = "ca-days-v1";
+  let dayStates = {};
+  try {
+    const saved = JSON.parse(localStorage.getItem(DAY_KEY) || "{}");
+    if (saved && typeof saved === "object" && !Array.isArray(saved)) {
+      for (const date of Object.keys(saved)) {
+        // The old three-state version called this "work"; it means ignored now.
+        dayStates[date] = saved[date] === "ignore" || saved[date] === "work" ? "ignore" : "";
+      }
+    }
+  } catch (e) { /* ignore */ }
+
+  // Plans start on weekends: Monday to Friday are ignored until switched on.
+  function dayState(date) {
+    if (Object.prototype.hasOwnProperty.call(dayStates, date)) return dayStates[date];
+    const day = new Date(date + "T12:00:00").getDay();
+    return day >= 1 && day <= 5 ? "ignore" : "";
+  }
+
+  function setDayState(date, state) {
+    dayStates[date] = state === "ignore" ? "ignore" : "";
+    try { localStorage.setItem(DAY_KEY, JSON.stringify(dayStates)); } catch (e) { /* ignore */ }
+    render();
+  }
+
+  // The chosen presets, checked hour by hour. Any one of them is enough; none
+  // selected means any weather. Codes 51 and up are rain or snow, and a clear
+  // night isn't a sunny afternoon, so plans stay in the calendar's day.
+  function goodHour(kinds, h, temps) {
+    if (!h || typeof h.code !== "number" || h.hr < 8 || h.hr >= 20) return false;
+    if (!tempGood(temps, h)) return false;
+    const list = kindsOf(kinds);
+    if (!list.length) return true;
+    const prob = h.prob || 0;
+    const wind = h.wind || 0;
+    const feel = typeof h.feel === "number" ? h.feel : 18;
+    return list.some((kind) => {
+      if (kind === "sunny") return h.code <= 2 && prob < 30;
+      if (kind === "dry") return h.code < 51 && prob < 40;
+      if (kind === "breezy") return h.code < 51 && prob < 40 && wind >= 15 && wind <= 40;
+      return kind === "warm" && h.code < 51 && prob < 50 && feel >= 20;
+    });
+  }
+
+  // Every run of hours long enough for the plan. Ignored days are out, a chosen
+  // time of day has to fit the whole run, and a to-do ignores weather entirely.
+  function slotsFor(day, a) {
+    if (!day || day.date && dayState(day.date) === "ignore") return [];
+    let hours = day.hourly || [];
+    const span = TIMES[timeOf(a.time)];
+    if (span) hours = hours.filter((h) => h.hr >= span[0] && h.hr < span[1]);
+    const todo = typeOf(a) === "todo";
+    const wanted = todo ? [] : kindsOf(a.kinds);
+    const wantedTemps = todo ? [] : tempsOf(a.temps);
+    const length = hoursOf(a.hours);
+    let run = 0;
+    const slots = [];
+    for (const h of hours) {
+      run = goodHour(wanted, h, wantedTemps) ? run + 1 : 0;
+      if (run >= length) slots.push({ from: h.hr - length + 1, to: h.hr + 1 });
+    }
+    return slots;
+  }
+
+  // The first suitable run; kept as the small public matcher used by the tests.
+  function slotFor(day, kinds, length, time, temps) {
+    return slotsFor(day, { kinds, hours: length, time, temps, type: "activity" })[0] || null;
+  }
+
+  const clock = (n) => String(n).padStart(2, "0") + ":00";
+  function dayLabel(iso, i) {
+    const d = new Date(iso + "T12:00:00");
+    const date = d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+    return (i === 0 ? "Today · " : "") + date;
+  }
+  function initial(iso) {
+    const d = new Date(iso + "T12:00:00");
+    return d.toLocaleDateString(undefined, { weekday: "narrow" });
+  }
+
+  let forecast = [];
+  let items = [];
+  // The tile has one view at a time: plans, the day editor, or the saved list.
+  // Inside the list, the form doubles as an editor for one saved activity.
+  let view = "plans";
+  let editingId = null;
+  let listFilter = "both";
+  try {
+    const saved = localStorage.getItem(FILTER_KEY) || localStorage.getItem("ca-plan-filter-v1");
+    if (FILTERS.includes(saved)) listFilter = saved;
+  } catch (e) { /* ignore */ }
+  listFilterEl.value = listFilter;
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY) || "[]");
+    if (Array.isArray(saved)) {
+      items = saved.filter((a) => a && typeof a.name === "string").slice(0, 12).map((a) => {
+        const todo = typeOf(a) === "todo";
+        return {
+          id: String(a.id || String(Date.now()) + Math.random()),
+          name: a.name.trim().slice(0, 40) || "Activity",
+          type: todo ? "todo" : "activity",
+          kinds: todo ? [] : kindsOf(Array.isArray(a.kinds) ? a.kinds : a.kind),
+          temps: todo ? [] : tempsOf(a.temps),
+          time: timeOf(a.time),
+          hours: hoursOf(a.hours),
+          deadline: todo ? deadlineOf(a.deadline) : "",
+          repeat: todo ? repeatOf(a.repeat) : "once"
+        };
+      });
+    }
+  } catch (e) { /* ignore */ }
+
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(items)); } catch (e) { /* ignore */ }
+  }
+
+  function currentType() {
+    const checked = typeRadios.find((radio) => radio.checked);
+    return checked ? checked.value : "activity";
+  }
+
+  // The date picker is bounded by the forecast week. Clearing it in the native
+  // picker means the to-do can happen whenever a free slot turns up.
+  function syncDeadline() {
+    const dates = forecast.map((d) => d.date).filter(Boolean).sort();
+    if (dates.length) {
+      deadlineEl.min = dates[0];
+      deadlineEl.max = dates[dates.length - 1];
+      if (deadlineEl.value && (deadlineEl.value < dates[0] || deadlineEl.value > dates[dates.length - 1])) {
+        deadlineEl.value = "";
+      }
+    } else {
+      deadlineEl.removeAttribute("min");
+      deadlineEl.removeAttribute("max");
+    }
+  }
+
+  function setListFilter(value) {
+    listFilter = FILTERS.includes(value) ? value : "both";
+    listFilterEl.value = listFilter;
+    try { localStorage.setItem(FILTER_KEY, listFilter); } catch (e) { /* ignore */ }
+    render();
+  }
+
+  function syncTypeFields() {
+    const todo = currentType() === "todo";
+    kindsEl.hidden = todo;
+    tempsEl.hidden = todo;
+    // A recurring to-do has no single deadline, so the date sits under Repeat
+    // and only appears for a one-off.
+    deadlineField.hidden = !todo || repeatOf(repeatEl.value) !== "once";
+    repeatField.hidden = !todo;
+    saveBtn.textContent = editingId ? "Save changes" : todo ? "Save to-do" : "Save activity";
+  }
+
+  // Ignored days yield no slot, so the first match is the first free day. A
+  // to-do's deadline only allows days up to and including that date.
+  function matchesFor(a) {
+    const deadline = typeOf(a) === "todo" ? deadlineOf(a.deadline) : "";
+    return forecast
+      .map((d, i) => ({ d, i }))
+      .filter((x) => !deadline || x.d.date <= deadline)
+      .map((x) => ({ i: x.i, slot: slotsFor(x.d, a)[0] || null }))
+      .filter((x) => x.slot);
+  }
+
+  // Several presets read as "Sunny / Warm"; none reads as "Any weather".
+  function weatherLabel(a) {
+    const kinds = kindsOf(a.kinds);
+    return kinds.length ? kinds.map((k) => KINDS[k]).join(" / ") : "Any weather";
+  }
+
+  function tempLabel(a) {
+    const list = tempsOf(a.temps);
+    return list.length ? list.map((t) => TEMPS[t]).join(" / ") : "Any temperature";
+  }
+
+  // To-dos carry no weather or temperature, so their line says what they do need:
+  // the window, the time needed, how often they repeat and any deadline.
+  function describe(a) {
+    if (typeOf(a) !== "todo") {
+      return [weatherLabel(a), tempLabel(a), TIME_LABELS[timeOf(a.time)], a.hours + "h"].join(" · ");
+    }
+    const due = deadlineOf(a.deadline);
+    const repeat = repeatOf(a.repeat);
+    return ["To-do", TIME_LABELS[timeOf(a.time)], a.hours + "h"]
+      .concat(repeat === "once" ? [] : [REPEATS[repeat]])
+      .concat(due ? ["by " + dayLabel(due, -1)] : []).join(" · ");
+  }
+
+  // Each card carries a small summary strip; it is never a control.
+  function dayChips(matches) {
+    return forecast.map((d, i) => {
+      const hit = matches.some((m) => m.i === i);
+      const state = dayState(d.date);
+      const tip = dayLabel(d.date, i) + " · " +
+        (state === "ignore" ? "ignored" : "free");
+      const cls = "ca-day" + (state ? " is-" + state : "") + (hit ? " is-good" : "");
+      return `<span class="${cls}" title="${esc(tip)}">${esc(initial(d.date))}</span>`;
+    }).join("");
+  }
+
+  // The cog's view is just these day switches and Confirm. A tap toggles ignore
+  // on or off, so any day can be turned back on again.
+  function editorDays() {
+    return forecast.map((d) => {
+      const state = dayState(d.date);
+      const label = state === "ignore" ? "Ignore" : "Free";
+      const tip = dayLabel(d.date, -1) + " · " + label + ". Tap to change.";
+      return `<li><button type="button" class="ca-day-toggle is-${state || "free"}" ` +
+        `data-date="${esc(d.date)}" title="${esc(tip)}" aria-label="${esc(tip)}">` +
+        `<span>${esc(initial(d.date))}</span><span>${label}</span></button></li>`;
+    }).join("");
+  }
+
+  // The full list uses one compact row per activity. Presets and saved entries
+  // share the shape, and every row opens in the form; presets are copied, not changed.
+  function listRow(a, preset) {
+    const key = preset ? ` data-preset="${esc(a.name)}"` : ` data-id="${esc(a.id)}"`;
+    const todo = typeOf(a) === "todo";
+    const due = todo && deadlineOf(a.deadline) ? " · by " + dayLabel(a.deadline, -1) : "";
+    const repeat = todo && repeatOf(a.repeat) !== "once" ? " · " + REPEATS[repeatOf(a.repeat)] : "";
+    const weather = todo ? "To-do" : weatherLabel(a);
+    const meta = todo
+      ? TIME_LABELS[timeOf(a.time)] + " · " + a.hours + "h" + repeat + due
+      : tempLabel(a) + " · " + TIME_LABELS[timeOf(a.time)] + " · " + a.hours + "h";
+    return `<li class="ca-row${preset ? " ca-preset" : ""}${todo ? " ca-todo-row" : ""}">
+      <span class="ca-row-name" title="${esc(a.name)}">${esc(a.name)}</span>
+      <span class="ca-row-weather">${esc(weather)}</span>
+      <span class="ca-row-meta" title="${esc(meta)}">${esc(meta).replace(/\s·\s/g, " &middot; ")}</span>
+      <button type="button" class="ca-edit-item"${key} aria-label="Edit ${esc(a.name)}">Edit</button>
+    </li>`;
+  }
+
+  // The same card serves the day's activity and to-do on the main view. When the
+  // planner found a shared day, the chosen slot is shown instead of the first one.
+  function card(a, matches, editable, plan) {
+    const chosen = plan && plan.chosen;
+    const first = chosen || matches[0];
+    const line = first
+      ? `${chosen && plan.together ? "Together" : "Best"}: ` +
+        `${dayLabel(forecast[first.i].date, first.i)} · ` +
+        `${clock(first.slot.from)}–${clock(first.slot.to)}`
+      : "No weather like that in the next week.";
+    const week = dayChips(matches);
+    const action = editable
+      ? `<button type="button" class="ca-edit-item" data-id="${esc(a.id)}" aria-label="Edit ${esc(a.name)}">Edit</button>`
+      : "";
+    const tag = plan && plan.tag ? `<span class="ca-type-tag">${esc(plan.tag)}</span>` : "";
+    const cls = ["ca-item", editable ? "" : "ca-suggest",
+      typeOf(a) === "todo" ? "ca-todo" : ""].filter(Boolean).join(" ");
+    return `<li class="${cls}">
+      <div class="ca-item-head">
+        <span class="ca-title"><span class="ca-item-name">${esc(a.name)}</span>${tag}</span>
+        ${action}
+      </div>
+      <p class="ca-line">${esc(line)}</p>
+      <p class="ca-foot">${esc(describe(a))} &middot; ${matches.length} good day${matches.length === 1 ? "" : "s"}</p>
+      <div class="ca-week" aria-hidden="true">${week}</div>
+    </li>`;
+  }
+
+  // The earliest free day that suits a candidate. Earlier entries win a tie, so
+  // built-in ideas keep their lead over anything saved later.
+  function earliest(candidates) {
+    let best = null;
+    candidates.forEach((item, rank) => {
+      const first = matchesFor(item)[0];
+      if (first && (!best || first.i < best.i)) best = { item, i: first.i, rank };
+    });
+    return best;
+  }
+
+  function pickSuggestion() {
+    const hit = earliest(IDEAS);
+    return hit ? hit.item : null;
+  }
+
+  function pickTodo() {
+    const hit = earliest(items.filter((a) => typeOf(a) === "todo").concat(TODO_IDEAS));
+    return hit ? hit.item : TODO_IDEAS[0];
+  }
+
+  function before(a, b) {
+    for (let i = 0; i < a.length; i++) {
+      if (a[i] !== b[i]) return a[i] < b[i];
+    }
+    return false;
+  }
+
+  // Find an activity and a to-do that fit on the same day without overlapping.
+  // Failing that, show each one's own best day as before rather than dropping one.
+  function pickPlan() {
+    const activities = IDEAS.concat(items.filter((a) => typeOf(a) === "activity"));
+    const todos = items.filter((a) => typeOf(a) === "todo").concat(TODO_IDEAS);
+    let best = null;
+    activities.forEach((activity, ai) => {
+      todos.forEach((todo, ti) => {
+        const deadline = deadlineOf(todo.deadline);
+        forecast.forEach((day, i) => {
+          if (deadline && day.date > deadline) return;
+          const activitySlots = slotsFor(day, activity);
+          if (!activitySlots.length) return;
+          const todoSlots = slotsFor(day, todo);
+          for (const activitySlot of activitySlots) {
+            for (const todoSlot of todoSlots) {
+              if (activitySlot.to > todoSlot.from && todoSlot.to > activitySlot.from) continue;
+              const score = [i, ai, ti, activitySlot.from, todoSlot.from];
+              if (!best || before(score, best.score)) {
+                best = {
+                  activity, todo, together: true, i,
+                  activitySlot, todoSlot, score
+                };
+              }
+            }
+          }
+        });
+      });
+    });
+    if (best) return best;
+    const activityHit = earliest(activities);
+    const todoHit = earliest(todos);
+    return {
+      activity: activityHit ? activityHit.item : IDEAS[0],
+      todo: todoHit ? todoHit.item : TODO_IDEAS[0],
+      together: false, i: null, activitySlot: null, todoSlot: null,
+      score: [forecast.length + 1, 0, 0, 0, 0]
+    };
+  }
+
+  function render() {
+    syncDeadline();
+    statusEl.hidden = forecast.length > 0;
+    plansView.hidden = view !== "plans";
+    daysView.hidden = view !== "days";
+    listView.hidden = view !== "list";
+    const cogLabel = view === "days" ? "Done editing days" : "Set ignore days";
+    editBtn.setAttribute("aria-label", cogLabel);
+    editBtn.setAttribute("title", cogLabel);
+    editBtn.classList.toggle("is-on", view === "days");
+    editBtn.setAttribute("aria-expanded", String(view === "days"));
+    const listLabel = view === "list" ? "Close activities" : "See all activities";
+    listBtn.setAttribute("aria-label", listLabel);
+    listBtn.setAttribute("title", listLabel);
+    listBtn.classList.toggle("is-on", view === "list");
+    listBtn.setAttribute("aria-expanded", String(view === "list"));
+    if (view === "days") daysEl.innerHTML = editorDays();
+    if (view !== "list") closeForm();
+    // With the form open the Show dropdown, Add new and saved rows all step
+    // aside, leaving the form as its own clean screen.
+    listEl.hidden = view === "list" && !form.hidden;
+    listHeadEl.hidden = listEl.hidden;
+    suggestLabel.hidden = !forecast.length;
+    // Both kinds of built-in idea stay visible in the list; saved entries follow
+    // them. The dropdown in this view narrows the rows, never the plan cards.
+    const presets = IDEAS.concat(TODO_IDEAS);
+    listEl.innerHTML = presets.concat(items)
+      .filter((a) => listFilter === "both" || typeOf(a) === listFilter)
+      .map((a) => listRow(a, presets.indexOf(a) !== -1)).join("");
+    if (!forecast.length) {
+      suggestEl.innerHTML = "";
+      return;
+    }
+    // Keep both cards in place even when every day is ignored: they say so and
+    // keep the week visible instead of emptying the tile.
+    const plan = pickPlan();
+    const together = plan.together;
+    suggestEl.innerHTML =
+      card(plan.activity, matchesFor(plan.activity), false, {
+        tag: "Activity", together,
+        chosen: together ? { i: plan.i, slot: plan.activitySlot } : null
+      }) +
+      card(plan.todo, matchesFor(plan.todo), false, {
+        tag: "To-do", together,
+        chosen: together ? { i: plan.i, slot: plan.todoSlot } : null
+      });
+  }
+
+  function addItem(name, kinds, hours, time, temps, type, deadline, repeat) {
+    const clean = String(name || "").trim().slice(0, 40);
+    const todo = typeOf(type) === "todo";
+    const repeatKey = todo ? repeatOf(repeat) : "once";
+    if (!clean || items.length >= 12) return false;
+    items.push({
+      id: String(Date.now()) + "-" + Math.floor(Math.random() * 100000),
+      name: clean,
+      type: todo ? "todo" : "activity",
+      kinds: todo ? [] : kindsOf(kinds),
+      temps: todo ? [] : tempsOf(temps),
+      time: timeOf(time),
+      hours: hoursOf(hours),
+      deadline: todo && repeatKey === "once" ? deadlineOf(deadline) : "",
+      repeat: repeatKey
+    });
+    save();
+    render();
+    return true;
+  }
+
+  // Editing fills the same form, then writes back to the entry being edited.
+  function updateItem(id, name, kinds, hours, time, temps, type, deadline, repeat) {
+    const item = items.find((a) => a.id === id);
+    const clean = String(name || "").trim().slice(0, 40);
+    const todo = typeOf(type) === "todo";
+    const repeatKey = todo ? repeatOf(repeat) : "once";
+    if (!item || !clean) return false;
+    item.name = clean;
+    item.type = todo ? "todo" : "activity";
+    item.kinds = todo ? [] : kindsOf(kinds);
+    item.temps = todo ? [] : tempsOf(temps);
+    item.time = timeOf(time);
+    item.hours = hoursOf(hours);
+    item.deadline = todo && repeatKey === "once" ? deadlineOf(deadline) : "";
+    item.repeat = repeatKey;
+    save();
+    render();
+    return true;
+  }
+
+  function removeItem(id) {
+    items = items.filter((a) => a.id !== id);
+    save();
+    render();
+  }
+
+  function showView(next, focus) {
+    view = next;
+    render();
+    const target = typeof focus === "function" ? focus() : focus;
+    if (target) target.focus();
+  }
+
+  function closeForm() {
+    form.hidden = true;
+    addNewBtn.hidden = false;
+    listEl.hidden = false;
+    listHeadEl.hidden = false;
+    editingId = null;
+    deleteBtn.hidden = true;
+    nameEl.value = "";
+    for (const radio of typeRadios) radio.checked = radio.value === "activity";
+    for (const box of kindBoxes) box.checked = false;
+    for (const box of tempBoxes) box.checked = false;
+    deadlineEl.value = "";
+    repeatEl.value = "once";
+    hoursEl.value = "2";
+    timeEl.value = "any";
+    syncTypeFields();
+    syncDeadline();
+  }
+
+  // With an item, the form edits it and offers Delete; without one it adds a new
+  // activity or to-do. While it is open the saved rows step out of the way.
+  function openForm(item) {
+    editingId = item && item.id ? item.id : null;
+    const todo = typeOf(item) === "todo";
+    nameEl.value = item ? item.name : "";
+    for (const radio of typeRadios) radio.checked = radio.value === (todo ? "todo" : "activity");
+    for (const box of kindBoxes) box.checked = item && !todo ? item.kinds.includes(box.value) : false;
+    for (const box of tempBoxes) box.checked = item && !todo ? (item.temps || []).includes(box.value) : false;
+    deadlineEl.value = todo ? deadlineOf(item.deadline) : "";
+    repeatEl.value = todo ? repeatOf(item.repeat) : "once";
+    hoursEl.value = item ? item.hours : "2";
+    timeEl.value = item ? item.time : "any";
+    deleteBtn.hidden = !editingId;
+    form.hidden = false;
+    addNewBtn.hidden = true;
+    listEl.hidden = true;
+    listHeadEl.hidden = true;
+    syncTypeFields();
+    syncDeadline();
+    nameEl.focus();
+  }
+
+  function cycleDay(date, container) {
+    const state = dayState(date);
+    setDayState(date, state === "ignore" ? "" : "ignore");
+    // The day list was rebuilt by render(); hand focus back to the same date.
+    const again = container && container.querySelector('.ca-day-toggle[data-date="' + date + '"]');
+    if (again) again.focus();
+  }
+
+  listBtn.addEventListener("click", () => {
+    if (view === "list") showView("plans", listBtn);
+    else showView("list", addNewBtn);
+  });
+  addNewBtn.addEventListener("click", () => openForm(null));
+  listFilterEl.addEventListener("change", () => setListFilter(listFilterEl.value));
+  for (const radio of typeRadios) radio.addEventListener("change", syncTypeFields);
+  repeatEl.addEventListener("change", syncTypeFields);
+  cancelBtn.addEventListener("click", () => { closeForm(); addNewBtn.focus(); });
+
+  editBtn.addEventListener("click", () => {
+    if (view === "days") showView("plans", editBtn);
+    else showView("days", () => daysEl.querySelector(".ca-day-toggle"));
+  });
+  confirmBtn.addEventListener("click", () => showView("plans", editBtn));
+
+  form.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const kinds = kindBoxes.filter((box) => box.checked).map((box) => box.value);
+    const temps = tempBoxes.filter((box) => box.checked).map((box) => box.value);
+    const type = currentType();
+    const ok = editingId
+      ? updateItem(editingId, nameEl.value, kinds, hoursEl.value, timeEl.value, temps, type, deadlineEl.value, repeatEl.value)
+      : addItem(nameEl.value, kinds, hoursEl.value, timeEl.value, temps, type, deadlineEl.value, repeatEl.value);
+    if (ok) {
+      closeForm();
+      addNewBtn.focus();
+    }
+  });
+
+  deleteBtn.addEventListener("click", () => {
+    if (editingId) removeItem(editingId);
+    closeForm();
+    addNewBtn.focus();
+  });
+
+  tile.addEventListener("click", (ev) => {
+    const day = ev.target.closest(".ca-day-toggle[data-date]");
+    if (view === "days" && day) { cycleDay(day.dataset.date, daysEl); return; }
+    const edit = ev.target.closest(".ca-edit-item");
+    if (view === "list" && edit) {
+      if (edit.dataset.id) {
+        const item = items.find((a) => a.id === edit.dataset.id);
+        if (item) openForm(item);
+      } else if (edit.dataset.preset) {
+        const idea = IDEAS.find((x) => x.name === edit.dataset.preset);
+        if (idea) openForm(idea);
+      }
+    }
+  });
+
+  document.addEventListener("wx-forecast", (ev) => {
+    const detail = ev.detail || {};
+    forecast = Array.isArray(detail.days) ? detail.days : [];
+    render();
+  });
+
+  // The forecast can arrive before this tile's listener is attached.
+  if (window.__weather && window.__weather.days && window.__weather.days.length) {
+    forecast = window.__weather.days;
+  }
+  render();
+
+  // Debug handle, like the weather tile has: feed a week in by hand to check the matching.
+  window.__activities = {
+    get ideas() { return IDEAS.map((idea) => Object.assign({}, idea)); },
+    get todoIdeas() { return TODO_IDEAS.map((idea) => Object.assign({}, idea)); },
+    get list() { return items.slice(); },
+    get days() { return forecast; },
+    get suggestion() { return pickSuggestion(); },
+    get todoSuggestion() { return pickTodo(); },
+    get plan() { return pickPlan(); },
+    get listFilter() { return listFilter; },
+    get view() { return view; },
+    get editing() { return view === "days"; },
+    get editingId() { return editingId; },
+    feed(days) { forecast = Array.isArray(days) ? days : []; render(); },
+    setListFilter,
+    add: addItem,
+    update: updateItem,
+    remove: removeItem,
+    dayState,
+    setDayState,
+    slotFor,
+    slotsFor,
+    matchesFor,
+    goodHour,
+    kindsOf,
+    tempsOf,
+    typeOf
+  };
+})();
+
 // Animation tile: the cropped clip loops over the still on its own. It is muted, so
 // browsers autoplay it; play() again after a blocked first try or when the tab returns.
 // With reduced motion, the still stays put and the clip never starts.
@@ -1721,9 +2438,9 @@ function watchVisible(el, cb) {
   window.addEventListener("load", later);
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(later);
 
-  // The forecast is the one tile whose content changes height after the first layout.
-  const weather = wall.querySelector(".tile-weather");
-  if (weather && "ResizeObserver" in window) {
-    new ResizeObserver(later).observe(weather);
+  // The forecast and the activity planner change height after the first layout.
+  if ("ResizeObserver" in window) {
+    const changing = wall.querySelectorAll(".tile-weather, .tile-activities");
+    for (const tile of changing) new ResizeObserver(later).observe(tile);
   }
 })();

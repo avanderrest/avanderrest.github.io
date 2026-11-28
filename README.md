@@ -52,8 +52,8 @@ agree. The 22 game folders:
 
 Plus `photo-splats/`, the photo gallery, which the wall shows as a tile of its own.
 
-The wall itself carries 10 game tiles, 24 photo tiles and 6 interactive tiles (bokeh, pond,
-the weather and so on) whose markup lives in `wall/partials/`.
+The wall itself carries 10 game tiles, 24 photo tiles and 8 interactive tiles (bokeh, pond,
+the weather, the activity planner and so on) whose markup lives in `wall/partials/`.
 
 `image-studio` is the one project that isn't split in two: its styles are classic scripts
 in `js/`.
