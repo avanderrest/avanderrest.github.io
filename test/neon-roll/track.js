@@ -33,13 +33,42 @@ return (async () => {
   const problems = [];
   const o = { y: 0, dy: 0, ddy: 0 };
   const at = (seg, X) => { seg.f(X, o); return { y: o.y, dy: o.dy }; };
-  let gaps = 0, joins = 0, lips = 0, crests = 0, gentle = 0, arcs = 0, worstMean = 0, lowest = Infinity, highest = -Infinity, tightest = Infinity, tightestAt = '', longest = 0;
+  let gaps = 0, upperGaps = 0, joins = 0, lips = 0, crests = 0, gentle = 0, arcs = 0, worstMean = 0, lowest = Infinity, highest = -Infinity, tightest = Infinity, tightestAt = '', longest = 0, upperSlope = 0, upperBend = 0;
 
   for (let seed = 1; seed <= 20; seed++) {
     N.start('ladders', { seed: seed * 7717, noChase: true });   // the only mode with gaps; every other piece too
     const T = N.track;
     T.extend(5000 * C.PX_PER_M);
     const segs = T.segs;
+    for (let X = 40; X < 8000; X += 20) {
+      upperSlope = Math.max(upperSlope, Math.abs(T.upperY(X + 8) - T.upperY(X - 8)) / 16);
+      upperBend = Math.max(upperBend, Math.abs(T.upperY(X - 20) - 2 * T.upperY(X) + T.upperY(X + 20)));
+    }
+    for (const gap of T.upperGaps) {
+      upperGaps++;
+      const center = (gap.x0 + gap.x1) / 2;
+      const shape = T.upperShape(center, o);
+      if (gap.kind === 'crest' && Math.abs(shape.dy) > 0.5) {
+        problems.push(`seed ${seed}: a gold-rail crest gap is on a slope of ${shape.dy.toFixed(2)}`);
+      } else if (gap.kind === 'down' && shape.dy > -0.3) {
+        problems.push(`seed ${seed}: a gold-rail downslope gap is on a slope of ${shape.dy.toFixed(2)}`);
+      } else if (gap.kind !== 'crest' && gap.kind !== 'down') {
+        problems.push(`seed ${seed}: gold-rail gap has unknown placement ${gap.kind}`);
+      }
+      if (gap.x1 - gap.x0 < 180 || gap.x1 - gap.x0 > 400) {
+        problems.push(`seed ${seed}: gold-rail gap has unexpected width ${Math.round(gap.x1 - gap.x0)}px`);
+      }
+      let overlapsLanding = false;
+      for (let X = gap.x0 - 120; X <= gap.x1 + 120; X += 40) {
+        const seg = T.ground(X, o);
+        if (seg && (seg.kind === 'steep' || seg.kind === 'ease'
+          || (o.dy <= -0.4 && o.dy >= -2.2))) {
+          overlapsLanding = true;
+          break;
+        }
+      }
+      if (overlapsLanding) problems.push(`seed ${seed}: gold-rail gap overlaps a lower-track landing target at x=${Math.round(center)}`);
+    }
     // level on average: waves around 0, never a long slide down (or up)
     // no drift: the first kilometre and the last sit at the same height on average,
     // and the waves stay within bounds in between
@@ -127,8 +156,10 @@ return (async () => {
   N.freeze(false);
   N.setMode('endless');
 
+  if (upperSlope > 1.15) problems.push(`gold rail is still too steep (max slope ${upperSlope.toFixed(2)})`);
+
   return JSON.stringify({
     pass: problems.length === 0,
-    detail: `${problems.slice(0, 6).join('; ') || 'ok'}${problems.length > 6 ? ` (+${problems.length - 6} more)` : ''} | ${joins} smooth joins, ${crests} symmetric crests (${gentle} too gentle to throw a cruising ball, only a faster one), ${arcs} landings all downhill, ${gaps} gaps, height ${lowest.toFixed(0)}..${highest.toFixed(0)}px (drift at most ${worstMean.toFixed(0)}px over 5 km), longest ${Math.round(longest)}px; tightest clears the edge by ${tightest.toFixed(0)}px at ${tightestAt}`,
+    detail: `${problems.slice(0, 6).join('; ') || 'ok'}${problems.length > 6 ? ` (+${problems.length - 6} more)` : ''} | ${joins} smooth joins, ${crests} symmetric crests (${gentle} too gentle to throw a cruising ball, only a faster one), ${arcs} landings all downhill, ${gaps} gaps, ${upperGaps} gold-rail gaps away from landing targets, height ${lowest.toFixed(0)}..${highest.toFixed(0)}px (drift at most ${worstMean.toFixed(0)}px over 5 km), longest ${Math.round(longest)}px; gold rail slope ${upperSlope.toFixed(2)}, bend ${upperBend.toFixed(1)}px/20px; tightest clears the edge by ${tightest.toFixed(0)}px at ${tightestAt}`,
   });
 })();

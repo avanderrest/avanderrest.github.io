@@ -21,16 +21,17 @@
   <header class="topbar">
     <a class="home" href="../index.html" title="Back to the wall">&larr;</a>
     <h1>Neon Roll</h1>
-    <div class="modes" role="group" aria-label="Mode">
-      <button class="mode on" data-mode="endless" aria-pressed="true">Endless</button>
-      <button class="mode" data-mode="airtime" aria-pressed="false">Air Time</button>
-      <button class="mode" data-mode="sprint" aria-pressed="false">Sprint</button>
-      <button class="mode" data-mode="ladders" aria-pressed="false">Snakes &amp; Ladders</button>
-      <button class="mode" data-mode="race" aria-pressed="false">Race</button>
+    <div class="modes" role="group" aria-label="Air Time opponents">
+      <span class="mode-label">Air Time</span>
+      <button class="mode on" data-opponents="0" aria-pressed="true">Single player</button>
+      <button class="mode" data-opponents="1" aria-pressed="false">1 opponent</button>
+      <button class="mode" data-opponents="2" aria-pressed="false">2 opponents</button>
+      <button class="mode" data-opponents="3" aria-pressed="false">3 opponents</button>
     </div>
     <div class="spacer"></div>
     <button class="tiny" id="btn-pause" title="Pause (P)" aria-label="Pause (P)">&#10074;&#10074;</button>
     <button class="tiny" id="btn-restart" title="Restart (R)" aria-label="Restart (R)">&#8635;</button>
+    <button class="tiny" id="btn-quit" title="Save records and quit this run" hidden>Quit</button>
     <button class="tiny" id="btn-balls">Balls</button>
     <button class="tiny" id="btn-sound" aria-pressed="false">Sound: off</button>
     <button class="tiny" id="btn-help" aria-label="How to play"><span class="long">How to play</span><span class="short" aria-hidden="true">?</span></button>
@@ -40,7 +41,7 @@
     <canvas id="screen" aria-label="A glowing ball rolling over hills of neon tube suspended in the dark"></canvas>
 
     <div class="panel" id="panel">
-      <p class="kicker" id="panel-kicker">Endless</p>
+      <p class="kicker" id="panel-kicker">Air Time</p>
       <h2 id="panel-title">Neon Roll</h2>
       <p class="blurb" id="panel-blurb"></p>
       <dl class="stats" id="panel-stats"></dl>
@@ -69,22 +70,13 @@
         <li><b>Two Perfects in a row</b> and the ball <em>glides</em>: it falls gently while you're not holding, so you can
           float out further and time your dive onto the next downslope. A landing short of Perfect ends it.</li>
         <li><b>Three Perfects in a row</b> set the ball on fire: a burst of speed and double shards.</li>
-        <li><kbd>P</kbd> pauses. <b>Restart</b> any time with <kbd>R</kbd> or &#8635;. If you stop getting anywhere, the game offers it.</li>
-        <li><b>Gaps</b> (in Snakes &amp; Ladders). Steep kickers throw you over breaks in the tube. Don't hold
-          over a gap &mdash; diving there drops you short.</li>
+        <li><kbd>P</kbd> pauses. Your records save as you play; choose <b>Quit</b> when you want to end a run, then come back later to beat them.</li>
       </ul>
-      <h3>Modes</h3>
-      <ul>
-        <li><b>Endless</b> &mdash; the blackout rolls in behind you and keeps getting faster.</li>
-        <li><b>Air Time</b> &mdash; two minutes; your score is how long you spend in the air.</li>
-        <li><b>Sprint</b> &mdash; the same 1500&nbsp;m every time. Race your best.</li>
-        <li><b>Snakes &amp; Ladders</b> &mdash; 2000&nbsp;m over kickers and breaks. Come down a Perfect on a
-          <span style="color:#7dff4a">lime pad</span> and you leap 150&nbsp;m ahead; land on a
-          <span style="color:#ff465a">red pad</span>, or fall in a gap, and you slide 80&nbsp;m back. Race your best time.</li>
-        <li><b>Race</b> &mdash; two players on one track, first to 1500&nbsp;m. <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>
-          (or the left half of the screen) roll the cyan ball, the arrow keys (or the right half) the orange one. Whoever is
-          behind cruises a little faster, so it stays close; get far enough apart and the screen splits in two.</li>
-      </ul>
+      <h3>Air Time</h3>
+      <p>There is no finish time. Keep rolling and chase three records: greatest height, greatest distance, and most air time.
+        Choose single player or add up to three computer opponents from the top bar.</p>
+      <p>The gold line is another track surface. If you reach either side, you can roll along its waves
+        and launch from curves just like the normal line. It changes colour along the course like the lower line, and its gaps sit on crests or down ramps away from common Perfect landing spots. Gaps release you; the underside clings a little longer around curves and shows the CEILING GLIDE label.</p>
       <p>Shards you pick up are kept between runs and buy new balls.</p>
       <div class="card-foot"><button class="tiny close">Close</button></div>
     </div>

@@ -11,15 +11,15 @@
    4. Endless: a ball the blackout draws level with is caught, the results card
       comes up, the best is saved, and a press restarts only once the card has
       been up long enough not to eat the press that ended the run.
-   5. Air Time: a fixed two minutes, however much of it is spent in the air, and
-      the seconds in the air are counted.
-   6. R restarts a run from anywhere, fresh.
-   7. The ball always rolls on: dropped dead still at the foot of a climb, it
+   5. Air Time: an open-ended run with live, persistent records and a Quit button.
+   6. The gold rail rolls the same way on its top and underside.
+   7. R restarts a run from anywhere, fresh.
+   8. The ball always rolls on: dropped dead still at the foot of a climb, it
       climbs out by itself.
-   8. Should a run ever stop covering ground anyway, a restart is offered,
+   9. Should a run ever stop covering ground anyway, a restart is offered,
       and taken away again once it moves on.
-   9. P pauses and P resumes.
-  10. The landing ring (where you land if you let go now) never jumps on a press
+  10. P pauses and P resumes.
+  11. The landing ring (where you land if you let go now) never jumps on a press
       or a release, and slides back towards the diamond while you hold. */
 return (async () => {
   const N = window.__neonRoll;
@@ -118,19 +118,136 @@ return (async () => {
   }
   N.freeze(false);
 
-  // 5. air time: two minutes on the clock whatever the ball does, scored on seconds in the air
+  // 5. air time: open-ended, with separate live distance, height and air-time records
   N.freeze(true);
   N.start('airtime');
   N.hold(false);
   let t5 = 0;
   while (S().phase === 'run' && t5 < 200) { N.step(0.25); t5 += 0.25; }
-  if (S().overReason !== 'time') problems.push(`air time did not run out (phase ${S().phase}, reason ${S().overReason})`);
-  else if (Math.abs(t5 - 120) > 1) problems.push(`air time lasted ${t5}s, not two minutes`);
-  else if (!(S().airSec > 5)) problems.push(`air time counted only ${S().airSec.toFixed(1)}s in the air`);
-  else notes.push(`air time: two minutes, ${S().airSec.toFixed(1)}s of it in the air`);
+  if (S().phase !== 'run') problems.push(`air time ended unexpectedly (phase ${S().phase}, reason ${S().overReason})`);
+  else if (typeof S().maxHeight !== 'number' || typeof S().dist !== 'number') problems.push('air time did not expose height and distance records');
+  else notes.push(`air time open-ended: ${S().airSec.toFixed(1)}s air, ${S().maxHeight.toFixed(1)}m height, ${Math.floor(S().dist)}m distance`);
+  document.getElementById('btn-quit').click();
+  const runSave = JSON.parse(localStorage.getItem('neon-roll-save-v1') || 'null');
+  if (S().phase !== 'over' || S().overReason !== 'quit') problems.push('Quit did not end the run on request');
+  if (!runSave || !(runSave.best.airtime.dist > 0) || !(runSave.best.airtime.height > 0) || !(runSave.best.airtime.air > 0)) {
+    problems.push('Quit did not preserve the live Air Time records');
+  }
+  if (document.getElementById('panel-title').textContent !== 'Run saved') problems.push('Quit did not show a saved-run result');
   N.freeze(false);
 
-  // 9. P pauses and P resumes
+  // 6. The gold rail catches from underneath, not from its top.
+  const checkRailContact = (side) => {
+    N.start('airtime', { seed: 792 });
+    N.freeze(true);
+    const b = S().ball;
+    let railY = null, x = 0, found = false;
+    for (; x < 20000; x += 20) {
+      railY = N.track.upperAt(x);
+      if (railY == null) continue;
+      const curvature = (N.track.upperY(x + 8) - 2 * railY + N.track.upperY(x - 8)) / 64;
+      if (side * curvature >= 0 && N.track.upperAt(x + 80) != null) { found = true; break; }
+    }
+    if (!found) {
+      problems.push(`gold rail has no available point for side ${side} contact`);
+      return;
+    }
+    b.on = false;
+    b.x = x;
+    b.y = railY + side * N.constants.R;
+    b.vx = 1000;
+    b.vy = 0;
+    b.offx = 12;
+    b.offy = 12;
+    S().upperCooldown = 0;
+    N.step(N.constants.STEP);
+    if (!S().upperOn || S().upperSide !== side || b.offx !== 0 || b.offy !== 0) {
+      problems.push(`gold rail side ${side} did not attach cleanly (side ${S().upperSide}, offset ${b.offx},${b.offy})`);
+      return;
+    }
+    b.s = 2800;
+    N.step(N.constants.STEP);
+    if (!S().upperOn) problems.push(`gold rail side ${side} did not stay attached while rolling`);
+    else if (Math.abs(b.s - 2800) < 1) problems.push(`gold rail side ${side} did not use rolling speed physics`);
+    const gap = N.track.upperGaps.find((part) => part.x0 > b.x + 50);
+    if (!gap) problems.push(`gold rail side ${side} had no upcoming gap to test`);
+    else {
+      b.x = gap.x0 - 0.02;
+      b.y = N.track.upperY(b.x) + side * N.constants.R;
+      b.s = 10;
+      b.vx = 10;
+      b.vy = 0;
+      S().upperOn = true;
+      S().upperSide = side;
+      S().upperCooldown = 0;
+      N.step(N.constants.STEP);
+      if (S().upperOn) problems.push(`gold rail side ${side} failed to release at a gap`);
+    }
+  };
+  checkRailContact(1);
+  checkRailContact(-1);
+  N.start('airtime', { seed: 792 });
+  N.freeze(true);
+  S().held = false;
+  S().streak = 0;
+  let stickyX = null, stickyShape = null, stickySpeed = 0;
+  for (let x = 0; x < 20000; x += 20) {
+    if (N.track.upperAt(x) == null || N.track.upperAt(x + 80) == null) continue;
+    const shape = N.track.upperShape(x, {});
+    const c = 1 / Math.sqrt(1 + shape.dy * shape.dy);
+    const undersideCurvature = -shape.ddy * c * c * c;
+    if (undersideCurvature >= 0) continue;
+    const speedSq = N.constants.AIR_G * c / -undersideCurvature * 1.08;
+    if (speedSq > 2800 * 2800) continue;
+    stickyX = x;
+    stickyShape = shape;
+    stickySpeed = Math.sqrt(speedSq);
+    break;
+  }
+  if (stickyX == null) problems.push('no curved gold-rail section for ceiling-stickiness test');
+  else {
+    const b = S().ball;
+    const c = 1 / Math.sqrt(1 + stickyShape.dy * stickyShape.dy);
+    b.on = false;
+    b.x = stickyX;
+    b.y = stickyShape.y - N.constants.R;
+    b.s = stickySpeed;
+    b.vx = stickySpeed * c;
+    b.vy = stickySpeed * stickyShape.dy * c;
+    b.offx = 0;
+    b.offy = 0;
+    S().upperOn = true;
+    S().upperSide = -1;
+    S().upperCooldown = 0;
+    S().landT = S().t - 1;
+    N.step(N.constants.STEP);
+    if (!S().upperOn) problems.push('ceiling glide released at a curve the added stickiness should hold');
+  }
+  N.start('airtime', { seed: 792 });
+  N.freeze(true);
+  const bGuide = S().ball;
+  let guideX = 0, guideY = null, guideFound = false;
+  for (; guideX < 20000; guideX += 20) {
+    guideY = N.track.upperAt(guideX);
+    const slope = (N.track.upperY(guideX + 8) - N.track.upperY(guideX - 8)) / 16;
+    const crossesGap = N.track.upperGaps.some((gap) => gap.x0 <= guideX + 200 && gap.x1 >= guideX);
+    if (guideY != null && Math.abs(slope) < 0.12 && !crossesGap) { guideFound = true; break; }
+  }
+  if (!guideFound) problems.push('no clear gold-rail section for guide prediction');
+  else {
+    bGuide.on = false;
+    bGuide.x = guideX;
+    bGuide.y = guideY + N.constants.R + 20;
+    bGuide.vx = 1000;
+    bGuide.vy = -500;
+    S().upperCooldown = 0;
+    const target = N.predictLanding(false);
+    if (!target || !target.upper) problems.push('landing guide did not target the gold rail from above');
+    else if (Math.abs(target.y - N.track.upperAt(target.x)) > 0.1) problems.push('gold-rail guide circle was not on the top line');
+  }
+  N.freeze(false);
+
+  // 10. P pauses and P resumes
   N.start('endless', { seed: 5 });
   const pk = () => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyP', key: 'p', bubbles: true, cancelable: true })); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyP', key: 'p', bubbles: true })); };
   pk();

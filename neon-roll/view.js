@@ -13,17 +13,26 @@ import { expose } from '../lib/debug.js';
   const save = freshSave();
   const nr = createRoll({ save, on: onEvent, pickSeed });
   const {
-    mulberry32, hsl, skinRGB, makeTrack, newBall, resetWorld, startRun, finish, tick, rollStep, takeOff, leaveGround, flyStep, touchDown, judge, ignite, fell, PX_PER_M, STEP, G, AIR_G, CRUISE, FLOW_SPEED, FLOW_MAX, FLOW_POP, BASE_POP, CRUISE_PULL, CRUISE_EASE, CLIMB_ASSIST, CRUISE_FLOOR, HOLD_G, DIVE_G, DRAG, ROLL, MAX_SPEED, R, PERFECT_DEG, GOOD_DEG, GLIDE_STREAK, GLIDE_G, SETTLE, HOP_AIR, GOOD_KEEP, SLAM_MIN, LIP_KINK, LIP_CURVE, BOOST_MARGIN, LAND_SLOPE, LAND_RUN, RAMP_Q, RIPPLE, RIPPLE_SLOPE, BIG_HILL, BIG_SLOPE, SWELL_MIN, SWELL_HOLD, BIG_WAVE, LAUNCH_KEEP, REACH_FIT, PERFECT_KICK, FEVER_STREAK, FEVER_TIME, FEVER_KICK, FEVER_PUSH, BIG_AIR, START_SPEED, CHASE_START, CHASE_RAMP, CHASE_MAX, CHASE_LAG, CHASE_OPEN, AIRTIME_LENGTH, AIR_FALL, SPRINT_M, SPRINT_SEED, SPRINT_FALL, LADDERS_M, LADDER_M, SNAKE_M, RACE_M, rubberBand, NO_PROGRESS, PROGRESS_PX, RESPAWN_SPEED, FALL_DEPTH, ZONE_M, LEAD_FROM, MODES, ZONES, SKINS, LIME, RED, FIRE, WHITE, clamp, lerp, rgba, mix, O, Q, cruise, airG, selectMode,
+    mulberry32, hsl, skinRGB, makeTrack, newBall, resetWorld, startRun, finish, tick, rollStep, takeOff, leaveGround, flyStep, touchDown, judge, ignite, fell, PX_PER_M, STEP, G, AIR_G, CRUISE, FLOW_SPEED, FLOW_MAX, FLOW_POP, BASE_POP, CRUISE_PULL, CRUISE_EASE, CLIMB_ASSIST, CRUISE_FLOOR, HOLD_G, DIVE_G, DRAG, ROLL, MAX_SPEED, R, PERFECT_DEG, GOOD_DEG, GLIDE_STREAK, GLIDE_G, SETTLE, HOP_AIR, GOOD_KEEP, SLAM_MIN, LIP_KINK, LIP_CURVE, BOOST_MARGIN, LAND_SLOPE, LAND_RUN, RAMP_Q, RIPPLE, RIPPLE_SLOPE, BIG_HILL, BIG_SLOPE, SWELL_MIN, SWELL_HOLD, BIG_WAVE, LAUNCH_KEEP, REACH_FIT, PERFECT_KICK, FEVER_STREAK, FEVER_TIME, FEVER_KICK, FEVER_PUSH, BIG_AIR, START_SPEED, CHASE_START, CHASE_RAMP, CHASE_MAX, CHASE_LAG, CHASE_OPEN, SPRINT_M, SPRINT_SEED, SPRINT_FALL, LADDERS_M, LADDER_M, SNAKE_M, RACE_M, rubberBand, NO_PROGRESS, PROGRESS_PX, RESPAWN_SPEED, FALL_DEPTH, ZONE_M, LEAD_FROM, MODES, ZONES, SKINS, LIME, RED, FIRE, WHITE, clamp, lerp, rgba, mix, O, Q, cruise, airG, selectMode,
   } = nr;
   /* Race: a second sim on the same seed is the second player. Everything that draws one
      player reads S (its state), NR (its sim), cam (its camera), TRAIL and SKIN; as(p, fn)
      swaps them to p's for the length of fn, so the one-player drawing serves both. */
   const save2 = { shards: 0, skin: 'sun', owned: ['sun'], best: { race: {} } };
   const nr2 = createRoll({ save: save2, on: onEvent2, pickSeed });
+  const save3 = { shards: 0, skin: 'lime', owned: ['lime'], best: { airtime: { air: 0 } } };
+  const nr3 = createRoll({ save: save3, on: onEvent3, pickSeed });
+  const save4 = { shards: 0, skin: 'rose', owned: ['rose'], best: { airtime: { air: 0 } } };
+  const nr4 = createRoll({ save: save4, on: onEvent4, pickSeed });
   const cam = { x: 0, y: 0, s: 1 }, cam2 = { x: 0, y: 0, s: 1 };
+  const cam3 = { x: 0, y: 0, s: 1 }, cam4 = { x: 0, y: 0, s: 1 };
   const fx = { parts: [], texts: [], trail: [], shake: 0, flash: 0 };
   const P1 = { nr, S: nr.S, cam, trail: fx.trail, skin: () => save.skin, name: 'Cyan' };
   const P2 = { nr: nr2, S: nr2.S, cam: cam2, trail: [], skin: () => (save.skin === 'sun' ? 'cyan' : 'sun'), name: 'Orange' };
+  const P3 = { nr: nr3, S: nr3.S, cam: cam3, trail: [], skin: () => 'lime', name: 'Lime' };
+  const P4 = { nr: nr4, S: nr4.S, cam: cam4, trail: [], skin: () => 'rose', name: 'Pink' };
+  let opponentCount = 0;
+  const airtimePlayers = () => [P1, ...[P2, P3, P4].slice(0, opponentCount)];
   let S = nr.S, NR = nr, CAM = cam, TRAIL = fx.trail, SKIN = P1.skin;
   // withCam false: the player's ball and marks, drawn with the camera already in use
   function as(p, fn, withCam = true) {
@@ -35,6 +44,7 @@ import { expose } from '../lib/debug.js';
   const racing = () => P1.S.mode === 'race';
   const race = { split: false, winner: null };
   Object.assign(save, loadSave());
+  opponentCount = save.opponentCount || 0;
 
   function onEvent(ev, d) {
     switch (ev) {
@@ -46,16 +56,23 @@ import { expose } from '../lib/debug.js';
       case 'trail-reset': P1.trail.length = 0; break;
       case 'reset':
         fx.parts.length = 0; fx.texts.length = 0; P1.trail.length = 0; P2.trail.length = 0;
+        P3.trail.length = 0; P4.trail.length = 0;
         // a race: the second ball gets the same track
         if (P1.S.mode === 'race') { nr2.S.mode = 'race'; nr2.S.phase = 'menu'; nr2.resetWorld(d); race.winner = null; race.split = false; }
+        if (P1.S.mode === 'airtime') syncAirTimeOpponents(d);
         snapCamera();
         if (P1.S.mode !== 'sprint') writeSeed(d);
         break;
       case 'run':
         panel.hidden = true;
+        $('btn-quit').hidden = false;
         if (racing()) { nr2.S.phase = 'menu'; nr2.startRun(); }
+        else if (P1.S.mode === 'airtime') for (const p of airtimePlayers().slice(1)) p.nr.startRun();
         break;
-      case 'finish': if (racing()) raceOver(); else showPanel(); break;
+      case 'finish':
+        $('btn-quit').hidden = true;
+        if (racing()) raceOver(); else showPanel();
+        break;
       case 'save': persist(); break;
     }
   }
@@ -71,6 +88,20 @@ import { expose } from '../lib/debug.js';
       case 'finish': raceOver(); break;
     }
   }
+  function onEvent3(ev, d) {
+    if (ev === 'sfx') Snd.sfx(d);
+  }
+  function onEvent4(ev, d) {
+    if (ev === 'sfx') Snd.sfx(d);
+  }
+  function syncAirTimeOpponents(seed) {
+    for (const p of [P2, P3, P4]) {
+      p.S.mode = 'airtime';
+      p.S.phase = 'menu';
+      p.nr.resetWorld(seed);
+      p.trail.length = 0;
+    }
+  }
   // the first ball over the line wins; the other stops where it is
   function raceOver() {
     if (race.winner) return;
@@ -83,8 +114,8 @@ import { expose } from '../lib/debug.js';
   // ---------- save ----------
   function freshSave() {
     return {
-      v: 1, shards: 0, owned: ['cyan'], skin: 'cyan', sound: false, mode: 'endless',
-      best: { endless: { score: 0, dist: 0 }, airtime: { air: 0 }, sprint: { time: 0 }, ladders: { time: 0 }, race: {} },
+      v: 1, shards: 0, owned: ['cyan'], skin: 'cyan', sound: false, mode: 'airtime', opponentCount: 0,
+      best: { endless: { score: 0, dist: 0 }, airtime: { dist: 0, height: 0, air: 0 }, sprint: { time: 0 }, ladders: { time: 0 }, race: {} },
     };
   }
 
@@ -95,10 +126,12 @@ import { expose } from '../lib/debug.js';
       if (s && s.v === 1) {
         Object.assign(d, s);
         d.best = Object.assign(freshSave().best, s.best);
+        d.best.airtime = Object.assign({ dist: 0, height: 0, air: 0 }, s.best && s.best.airtime);
         if (!Array.isArray(d.owned) || !d.owned.includes('cyan')) d.owned = ['cyan'].concat(d.owned || []);
         if (d.mode === 'gaps') d.mode = 'ladders';          // the Gaps mode became Snakes & Ladders
         delete d.best.gaps;
-        if (!MODES[d.mode]) d.mode = 'endless';
+        if (!MODES[d.mode] || d.mode !== 'airtime') d.mode = 'airtime';
+        d.opponentCount = clamp(Number(d.opponentCount) || 0, 0, 3);
       }
     } catch (e) { /* private window or corrupt: start fresh */ }
     return d;
@@ -131,13 +164,9 @@ import { expose } from '../lib/debug.js';
 
 
   function setMode(mode) {
-    if (!selectMode(mode)) return;
-    save.mode = mode; persist();
-    document.querySelectorAll('.mode').forEach((b) => {
-      const on = b.dataset.mode === mode;
-      b.classList.toggle('on', on);
-      b.setAttribute('aria-pressed', on);
-    });
+    if (!selectMode(mode || 'airtime')) return;
+    save.mode = mode || 'airtime';
+    persist();
     showPanel();
   }
 
@@ -164,7 +193,9 @@ import { expose } from '../lib/debug.js';
       $('panel-title').textContent = 'Neon Roll';
       $('panel-blurb').textContent = MODES[m].blurb;
       if (m === 'endless' && best.score) { row('best score', best.score); row('furthest', `${best.dist} m`); }
-      if (m === 'airtime' && best.air) row('most air', `${best.air.toFixed(1)}s`);
+      if (m === 'airtime' && best.dist) row('best distance', `${Math.floor(best.dist)} m`);
+      if (m === 'airtime' && best.height) row('best height', `${best.height.toFixed(1)} m`);
+      if (m === 'airtime' && best.air) row('best air time', `${best.air.toFixed(1)} s`);
       if (m === 'ladders' && best.time) row('best time', fmtTime(best.time));
       if (m === 'sprint' && best.time) row('best time', fmtTime(best.time));
       row('shards', save.shards);
@@ -176,7 +207,7 @@ import { expose } from '../lib/debug.js';
       hint.textContent = 'Hold, or P, to carry on';
       hint.classList.remove('wait');
     } else {
-      const titles = { caught: 'The blackout caught you', void: 'Lost in the void', time: 'Out of time', finish: 'Finished' };
+      const titles = { caught: 'The blackout caught you', void: 'Lost in the void', finish: 'Finished', quit: 'Run saved' };
       $('panel-title').textContent = titles[S.overReason] || 'Run over';
       $('panel-blurb').textContent = '';
       const nb = S.newBest, dist = Math.floor(S.dist);
@@ -185,9 +216,9 @@ import { expose } from '../lib/debug.js';
         row('distance', `${dist} m`, nb.dist);
         if (!nb.score) row('best', best.score);
       } else if (m === 'airtime') {
-        row('in the air', `${S.airSec.toFixed(1)}s` + (nb.air ? ' &middot; best!' : ''), nb.air);
-        if (!nb.air && best.air) row('best', `${best.air.toFixed(1)}s`);
-        row('distance', `${dist} m`);
+        row('distance', `${dist} m` + (nb.dist ? ' &middot; best!' : ''), nb.dist);
+        row('height', `${S.maxHeight.toFixed(1)} m` + (nb.height ? ' &middot; best!' : ''), nb.height);
+        row('air time', `${S.airSec.toFixed(1)} s` + (nb.air ? ' &middot; best!' : ''), nb.air);
       } else if (m === 'ladders') {
         row('time', fmtTime(S.clock) + (nb.time ? ' &middot; best!' : ''), nb.time);
         row('ladders · snakes', `${S.ladders} · ${S.snakes}`);
@@ -279,7 +310,7 @@ import { expose } from '../lib/debug.js';
         for (let i = 0; i < 3; i++) {
           fx.parts.push({
             x: b.x + b.offx + (Math.random() - 0.5) * R, y: b.y + b.offy + (Math.random() - 0.5) * R,
-            vx: -(b.on ? b.s : b.vx) * 0.15 + (Math.random() - 0.5) * 60, vy: 60 + Math.random() * 90,
+            vx: -(b.on || S.upperOn ? b.s : b.vx) * 0.15 + (Math.random() - 0.5) * 60, vy: 60 + Math.random() * 90,
             life: 0, max: 0.25 + Math.random() * 0.3, col: Math.random() < 0.5 ? FIRE : [255, 230, 90], size: 3 + Math.random() * 4, g: -200,
           });
         }
@@ -304,7 +335,7 @@ import { expose } from '../lib/debug.js';
     if (!isFinite(low)) low = b.y - 200;
     let top = Math.max(b.y, low) + 190, bottom = Math.min(low, b.y) - 130;
     // in the air, keep where the ball will come down in shot, or the landing ring is no use
-    const L = S.phase === 'run' && !b.on ? NR.predictLanding(false) : null;   // the let-go landing is the far one
+    const L = S.phase === 'run' && !b.on && !S.upperOn ? NR.predictLanding(false) : null;   // the let-go landing is the far one
     if (L) { top = Math.max(top, L.y + 190); bottom = Math.min(bottom, L.y - 130); }
     let s = clamp(H / ((top - bottom) * 1.1), base * 0.3, base);
     let cx = b.x + (W / s) * 0.18;
@@ -500,9 +531,51 @@ import { expose } from '../lib/debug.js';
     ctx.stroke();
   }
 
+  function drawUpperLine(col) {
+    if (S.mode !== 'airtime') return;
+    const T = S.track, X0 = CAM.x - (W / 2 + 50) / CAM.s, X1 = CAM.x + (W / 2 + 50) / CAM.s;
+    const step = 1.5 / CAM.s;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    const k = clamp(CAM.s, 0.45, 1.2);
+
+    let run = null;
+    const runs = [];
+    for (let X = X0; X <= X1 + step; X += step) {
+      const y = T.upperAt(X);
+      if (y == null) { if (run) runs.push(run); run = null; continue; }
+      if (!run) { run = []; runs.push(run); }
+      run.push(sx(X), sy(y));
+    }
+    for (const [w, a] of [[18, 0.06], [9, 0.16], [4, 0.55], [1.5, 1]]) {
+      ctx.strokeStyle = rgba(col, a);
+      ctx.lineWidth = w * k;
+      ctx.beginPath();
+      for (const r of runs) {
+        ctx.moveTo(r[0], r[1]);
+        for (let i = 2; i < r.length; i += 2) ctx.lineTo(r[i], r[i + 1]);
+      }
+      ctx.stroke();
+    }
+    for (const gap of T.upperGaps) {
+      if (gap.x1 < X0 || gap.x0 > X1) continue;
+      for (const x of [gap.x0, gap.x1]) {
+        const y = T.upperY(x);
+        ctx.fillStyle = 'rgba(255,255,255,0.95)';
+        ctx.beginPath();
+        ctx.arc(sx(x), sy(y), 7 * k, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
   function drawTrack(z) {
     const { runs, caps } = trackRuns();
     const col = z.tube;
+    drawUpperLine(col);
     // a faint curtain of light hanging under the tube
     for (const r of runs) {
       if (r.length < 4) continue;
@@ -655,12 +728,12 @@ import { expose } from '../lib/debug.js';
   const gradeCol = (g) => (g === 'perfect' ? LIME : g === 'good' ? [255, 190, 60] : RED);
   function drawLanding(now) {
     const b = S.ball;
-    if (S.phase !== 'run' || b.on || b.air < 0.12) return;
+    if (S.phase !== 'run' || b.on || S.upperOn || b.air < 0.12) return;
     const L = NR.predictLanding(false);
     if (!L) return;
     const D = NR.predictLanding(true);
     if (D) {
-      const dx = sx(D.x), dy = sy(D.y), dr = 6, dc = gradeCol(D.grade);
+      const dx = sx(D.x), dy = sy(D.y), dr = 6, dc = D.upper ? [255, 230, 90] : gradeCol(D.grade);
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       ctx.fillStyle = rgba(dc, 0.55); ctx.strokeStyle = rgba(dc, 0.9); ctx.lineWidth = 1.5;
@@ -668,7 +741,7 @@ import { expose } from '../lib/debug.js';
       ctx.fill(); ctx.stroke();
       ctx.restore();
     }
-    const col = gradeCol(L.grade);
+    const col = L.upper ? [255, 230, 90] : gradeCol(L.grade);
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     // the path, as a fading dotted line
@@ -709,7 +782,7 @@ import { expose } from '../lib/debug.js';
     ctx.beginPath(); ctx.arc(x, y, r * 4.5, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
 
-    if (NR.gliding() && !b.on && S.phase === 'run') {
+    if (NR.gliding() && !b.on && !S.upperOn && S.phase === 'run') {
       // wings: two soft sweeps either side, beating slowly, folded while diving
       const spread = S.held ? 0.35 : 1, beat = Math.sin(now * 0.008) * 0.25;
       ctx.save();
@@ -787,8 +860,9 @@ import { expose } from '../lib/debug.js';
     else if (S.mode === 'ladders') line2 = fmtTime(S.clock) + `  / ${LADDERS_M} m`;
     else line2 = `${S.perfects} perfect`;
     glowText(line2, 16, 16 + big + 22, 14, pink);
-    const kmh = Math.round(Math.abs(b.on ? b.s : Math.hypot(b.vx, b.vy)) / PX_PER_M * 3.6);
+    const kmh = Math.round(Math.abs((b.on || S.upperOn) ? b.s : Math.hypot(b.vx, b.vy)) / PX_PER_M * 3.6);
     glowText(`${kmh} km/h`, 16, 16 + big + 42, 12, [200, 190, 255], 'left', 0.8);
+    if (S.upperOn && S.upperSide < 0) glowText('CEILING GLIDE', W - 16, 16 + big, 14, [255, 230, 90], 'right');
 
     // streak pips, or the fever bar while burning
     const px = 16, py = 16 + big + 58;
@@ -810,9 +884,9 @@ import { expose } from '../lib/debug.js';
     glowText(`◆ ${S.runShards}`, W - 16, 16 + 22, 20, skinRGB(SKIN(), S.t), 'right');
 
     if (S.mode === 'airtime') {
-      const low = S.clock < 5;
-      glowText(S.clock.toFixed(1), W / 2, 16 + 34, 34, low ? RED : cyan, 'center');
-      glowText(`in the air ${S.airSec.toFixed(1)}s`, W / 2, 16 + 52, 12, b.on ? [200, 190, 255] : LIME, 'center', 0.9);
+      glowText(`${Math.floor(S.dist)} m`, W / 2, 16 + 34, 34, cyan, 'center');
+      glowText(`height ${S.maxHeight.toFixed(1)} m`, W / 2, 16 + 52, 12, b.on ? [200, 190, 255] : LIME, 'center', 0.9);
+      glowText(`air ${S.airSec.toFixed(1)} s`, W / 2, 16 + 68, 12, b.on ? [200, 190, 255] : LIME, 'center', 0.9);
     }
     if (S.mode === 'endless' && !S.noChase && S.phase === 'run') {
       const near = Math.max(0, (b.x - S.chaseX) / PX_PER_M);
@@ -844,7 +918,8 @@ import { expose } from '../lib/debug.js';
     if (!racing()) drawShards(now);
     for (const p of players) as(p, () => drawLanding(now), false);
     // the other ball too, wherever it happens to be in shot
-    for (const p of racing() ? [P1, P2] : [P1]) as(p, () => drawBall(now), false);
+    const shown = racing() ? [P1, P2] : S.mode === 'airtime' ? airtimePlayers() : [P1];
+    for (const p of shown) as(p, () => drawBall(now), false);
     drawParts();
     drawChaser(now);
     drawTexts();
@@ -1073,6 +1148,18 @@ import { expose } from '../lib/debug.js';
 
   // ---------- chrome ----------
   $('btn-restart').addEventListener('click', () => { $('btn-restart').blur(); restart(); });
+  $('btn-quit').addEventListener('pointerdown', (e) => e.stopPropagation());
+  $('btn-quit').addEventListener('click', () => {
+    $('btn-quit').blur();
+    if (S.phase !== 'run' && S.phase !== 'paused') return;
+    releaseAll();
+    if (S.phase === 'paused') S.phase = 'run';
+    for (const p of airtimePlayers().slice(1)) {
+      p.S.phase = 'over';
+      p.S.overReason = 'quit';
+    }
+    finish('quit');
+  });
 
   $('btn-pause').addEventListener('click', () => {
     $('btn-pause').blur();
@@ -1093,7 +1180,18 @@ import { expose } from '../lib/debug.js';
   const stageRestart = $('btn-stage-restart');
   stageRestart.addEventListener('pointerdown', (e) => e.stopPropagation());
   stageRestart.addEventListener('click', () => { stageRestart.blur(); restart(); });
-  document.querySelectorAll('.mode').forEach((b) => b.addEventListener('click', () => { setMode(b.dataset.mode); b.blur(); }));
+  document.querySelectorAll('.mode').forEach((b) => b.addEventListener('click', () => {
+    opponentCount = clamp(Number(b.dataset.opponents) || 0, 0, 3);
+    save.opponentCount = opponentCount;
+    persist();
+    document.querySelectorAll('.mode').forEach((other) => {
+      const on = other === b;
+      other.classList.toggle('on', on);
+      other.setAttribute('aria-pressed', on);
+    });
+    setMode('airtime');
+    b.blur();
+  }));
 
   const btnSound = $('btn-sound');
   function syncSound() {
@@ -1160,7 +1258,9 @@ import { expose } from '../lib/debug.js';
       if (S.phase === 'run') {
         acc += dt;
         while (acc >= STEP) {
-          if (racing()) raceStep(); else tick(STEP);
+          if (racing()) raceStep();
+          else if (S.mode === 'airtime') airtimeStep();
+          else tick(STEP);
           acc -= STEP;
           if (S.phase !== 'run') { acc = 0; break; }
         }
@@ -1184,7 +1284,7 @@ import { expose } from '../lib/debug.js';
       }
     }
     const b = S.ball;
-    Snd.update(b, Math.abs(b.on ? b.s : Math.hypot(b.vx, b.vy)), S.phase);
+    Snd.update(b, Math.abs((b.on || S.upperOn) ? b.s : Math.hypot(b.vx, b.vy)), S.phase);
     render(now);
     requestAnimationFrame(frame);
   }
@@ -1196,6 +1296,25 @@ import { expose } from '../lib/debug.js';
     P2.S.buff = rubberBand(-gap);
     if (P1.S.phase === 'run') nr.tick(STEP);
     if (P2.S.phase === 'run') nr2.tick(STEP);
+  }
+
+  function airtimeStep() {
+    if (S.phase === 'run') tick(STEP);
+    for (const p of airtimePlayers().slice(1)) {
+      if (p.S.phase !== 'run') continue;
+      const b = p.S.ball;
+      let hold = false;
+      if (b.on || p.S.upperOn) {
+        const surface = p.S.upperOn ? p.S.track.upperSurface(b.x, O) : p.S.track.ground(b.x, O);
+        hold = b.s >= 0 ? surface && O.dy < 0 : surface && O.dy > 0;
+      } else if (!b.on && b.air > 0.35) {
+        const dive = p.nr.predictLanding(true), glide = p.nr.predictLanding(false);
+        const rank = { perfect: 3, good: 2, slam: 1 };
+        hold = !!dive && (!glide || (rank[dive.grade] || 0) > (rank[glide.grade] || 0));
+      }
+      p.S.held = hold;
+      p.nr.tick(STEP);
+    }
   }
 
   // ---------- debug handle ----------
@@ -1221,7 +1340,7 @@ import { expose } from '../lib/debug.js';
     // advance the simulation by whole physics steps, without drawing
     step(sec) {
       let n = Math.round(sec / STEP);
-      while (n-- > 0 && S.phase === 'run') { if (racing()) raceStep(); else tick(STEP); }
+      while (n-- > 0 && S.phase === 'run') { if (racing()) raceStep(); else if (S.mode === 'airtime') airtimeStep(); else tick(STEP); }
       updateCamera(sec);
     },
     hold(v) { S.held = !!v; },
@@ -1243,6 +1362,11 @@ import { expose } from '../lib/debug.js';
 
   // ---------- boot ----------
   new ResizeObserver(resize).observe(stage);
+  document.querySelectorAll('.mode').forEach((b) => {
+    const on = Number(b.dataset.opponents) === opponentCount;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on);
+  });
   setMode(save.mode);
   resize();
   syncSound();                             // the context itself waits for the first press

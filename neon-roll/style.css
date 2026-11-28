@@ -89,6 +89,15 @@ body {
   background: rgba(0, 0, 0, 0.3);
 }
 
+.mode-label {
+  align-self: center;
+  padding: 4px 8px 4px 10px;
+  color: var(--cyan);
+  font: 700 0.72rem var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
 .mode,
 .tiny {
   font: inherit;

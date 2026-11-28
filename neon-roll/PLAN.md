@@ -14,8 +14,16 @@ Good feels like: a chain of Perfects where the ball barely touches down between 
 
 ## Rules that are deliberate
 
-- Five modes: Endless (outrun the blackout), Air Time (two minutes, score is time aloft),
-  Sprint (one fixed 1500 m course, race your best), Snakes & Ladders, and Race.
+- Neon Roll is now open-ended Air Time: there is no finish clock or required endpoint.
+  It keeps separate records for maximum height, maximum distance, and most time in the air. The player can choose
+  single player or one, two, or three opponents. Records save continuously; the player
+  chooses when to quit a run.
+- A smooth gold glide rail follows the track's slow height drift, 17–35 m above it, in
+  repeating waves. It uses the same rolling, curve-launch, and gap-release physics as the
+  normal line; if the ball reaches either side, it can ride along that line. The underside
+  holds through slightly sharper curves before releasing. Gaps sit on wave crests or
+  descending slopes, away from likely landing targets on the lower line. The rail shares
+  the lower track's course-wide color progression.
 - **Snakes & Ladders** (the Gaps mode until 2026-10-14, Amber's idea): 2000 m to a finish
   line over kickers and breaks. Pads glow on landing hills and some big hills' far sides:
   a Perfect on a lime pad (a ladder) leaps 150 m ahead; landing on a red pad (a snake), or
