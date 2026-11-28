@@ -11,8 +11,12 @@ const T = window.__train;
 const { THREE, camera, controls, renderer } = T.three;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const problems = [], notes = [];
+const windowFrame = document.getElementById('tt-window'), buildPanel = document.getElementById('tt-builder');
+if (!windowFrame || !buildPanel) {
+  return JSON.stringify({ pass: false, detail: 'a view overlay is missing from the page' });
+}
 const press = (v) => document.querySelector(`.tt-view[data-view="${v}"]`).click();
-const frameHidden = () => document.getElementById('tt-window').hidden;
+const frameHidden = () => windowFrame.hidden;
 
 function colours() {
   T.draw();
@@ -39,10 +43,12 @@ function seat(i) {
 
 T.setView('table'); T.draw();
 const home = camera.position.clone();
+if (buildPanel.hidden) problems.push('builder hidden in Table view');
 
 for (const [name, i] of [['driver', 0], ['passenger', 1]]) {
   press(name);
   if (T.view !== name) { problems.push(`the ${name} button left the view on ${T.view}`); continue; }
+  if (!buildPanel.hidden) problems.push(`${name}: builder is still shown`);
   if (controls.enabled) problems.push(`${name}: the table can still be turned`);
   if (frameHidden() !== (name !== 'passenger')) problems.push(`${name}: window frame ${frameHidden() ? 'missing' : 'showing'}`);
   const a = seat(i), at = T.cars[i].position.clone();
@@ -70,6 +76,7 @@ for (const [name, i] of [['driver', 0], ['passenger', 1]]) {
 press('table'); T.draw();
 const back = camera.position.distanceTo(home);
 if (T.view !== 'table' || !controls.enabled || !frameHidden()) problems.push('Table did not put the table view back');
+if (buildPanel.hidden) problems.push('builder stayed hidden after returning to Table');
 if (back > 1) problems.push(`back on Table the camera is ${back.toFixed(1)} from where it was`);
 
 T.brake(true); await wait(900); T.brake(false);

@@ -26,6 +26,21 @@ export default function () {
 
   const other = createTrain({ seed: 78, saved: kept }), fresh = createTrain({ seed: 78 });
   if (JSON.stringify(other.save()) !== JSON.stringify(fresh.save())) problems.push("seed 78 took seed 77's save");
+  const legacy = { v: 1, seed: 77, piece: kept.piece, d: kept.d, odo: kept.odo };
+  const migrated = createTrain({ seed: 77, saved: legacy });
+  if (migrated.S.piece !== legacy.piece || migrated.S.d !== legacy.d || migrated.S.odo !== legacy.odo) {
+    problems.push('a v1 save did not carry its train position into the new format');
+  }
+  const oldBranchBase = a.layout.basePieces.find((piece) => piece.kind === 'straight' && piece.len >= 16);
+  const oldV2 = {
+    v: 2, seed: 77, piece: 0, d: 0, odo: 0, laps: 0, ended: false,
+    branches: [{ id: 1, baseId: oldBranchBase.id, d: 8, side: -1, length: 16, active: true }],
+    scenery: a.layout.scenery,
+  };
+  const migratedV2 = createTrain({ seed: 77, saved: oldV2 });
+  if (migratedV2.layout.branches[0]?.path?.length !== 1 || migratedV2.layout.branches[0].path[0].turn !== 0) {
+    problems.push('a v2 siding did not migrate to a straight v3 path');
+  }
   for (const broken of [{ ...kept, piece: 999 }, { ...kept, d: -4 }, { ...kept, v: 0 }, { ...kept, odo: 'far' }]) {
     const c = createTrain({ seed: 77, saved: broken });
     if (JSON.stringify(c.save()) !== JSON.stringify(createTrain({ seed: 77 }).save())) problems.push(`a damaged save was used: ${JSON.stringify(broken)}`);
@@ -34,6 +49,6 @@ export default function () {
   return {
     pass: !problems.length,
     detail: (problems.length ? problems.join(' | ') + ' -- ' : '') +
-      `saved on piece ${kept.piece} at ${kept.d}, ${kept.odo} run (${a.layout.length.toFixed(0)} a lap); restored identical, ${drift.toExponential(1)} apart 12s on; another seed and four damaged saves ignored`,
+      `saved on piece ${kept.piece} at ${kept.d}, ${kept.odo} run (${a.layout.length.toFixed(0)} a lap); restored identical, ${drift.toExponential(1)} apart 12s on; v1/v2 migrated, another seed and four damaged saves ignored`,
   };
 }

@@ -7,7 +7,7 @@
 
      makeLoco(), makeCarriage(colour)   then roll(model, distance) turns the wheels
      makeTrack(layout, poseOn)          roadbed, sleepers and rails for every piece
-     makeTable(layout)                  the mat, the table under it and the floor
+     makeGround()                       the grass plane under the layout
      makeScenery(item)                  a tree, bush, rock or house from the layout's list
      makePuff()                         one puff of steam */
 
@@ -18,7 +18,7 @@ export const PAL = {
   loco: '#3f8062', locoDark: '#2c2b33', wheel: '#c9503c', brass: '#e3b34d', cream: '#f3ead6',
   carriages: ['#d9694a', '#e8b94a'], glass: '#3b4b5e', under: '#4a4652',
   bed: '#d9cba9', sleeper: '#8b5d3f', rail: '#8d95a1',
-  mat: '#94c47d', wood: '#c99b64', woodDark: '#a87b4b', floor: '#e9d3bd',
+  grass: '#94c47d', sky: '#c5dced',
   leaf: ['#4f9a5b', '#3f8752', '#69ab5e'], trunk: '#7b5437', rock: '#a9a5a1',
   wall: '#f4e6c9', roof: '#c9573f', door: '#7b5437',
   steam: '#ffffff', lamp: '#fff3c4',
@@ -154,24 +154,33 @@ export function makeTrack(layout, poseOn) {
     ties.setMatrixAt(i, m4);
   });
   g.add(bed, ties, rails);
+  for (const p of layout.pieces) {
+    if (p.switchId != null) {
+      const at = poseOn(p, p.len), branch = layout.branches.find((b) => b.id === p.switchId);
+      const x = at.x - Math.sin(p.h) * 0.9, z = at.z + Math.cos(p.h) * 0.9;
+      const active = !!layout.switches[p.switchId];
+      const base = box(0.65, 0.12, 0.65, PAL.cream, x, 0.22, z);
+      const pivot = box(0.24, 0.24, 0.24, PAL.wheel, x, 0.42, z);
+      const lever = box(1, 0.14, 0.16, PAL.brass, x, 0.52, z);
+      lever.rotation.y = -p.h + (active ? branch.side * Math.PI / 6 : 0);
+      for (const part of [base, pivot, lever]) part.userData = { switchId: p.switchId, active };
+      g.add(base, pivot, lever);
+    }
+    if (p.branchId != null && p.kind === 'straight' && p.next.length === 0) {
+      const at = poseOn(p, p.len), stop = box(0.2, 0.5, 1.6, PAL.wheel, at.x, 0.3, at.z);
+      stop.rotation.y = -p.h;
+      g.add(stop);
+    }
+  }
   g.userData = { runs: runs.length, sleepers: sleepers.length };
   return g;
 }
 
-// ---------- the table ----------
-export function makeTable(layout) {
-  const { hx, hz } = layout.table;
-  const g = new THREE.Group();
-  g.add(
-    box(hx * 2, 0.12, hz * 2, PAL.mat, 0, -0.06, 0),                       // the play mat, top at y = 0
-    box(hx * 2 + 3, 0.9, hz * 2 + 3, PAL.wood, 0, -0.57, 0),               // the table top
-    box(hx * 2 + 2, 0.5, hz * 2 + 2, PAL.woodDark, 0, -1.27, 0),           //   and its apron
-  );
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) g.add(box(1.3, 14, 1.3, PAL.woodDark, sx * (hx + 0.2), -8.5, sz * (hz + 0.2)));
-  const floor = new THREE.Mesh(new THREE.CylinderGeometry(1500, 1500, 0.2, 48), mat(PAL.floor));
-  floor.position.y = -15.6;
-  g.add(floor);
-  return g;
+// ---------- the ground ----------
+export function makeGround() {
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000), mat(PAL.grass));
+  ground.rotation.x = -Math.PI / 2;
+  return ground;
 }
 
 // ---------- scenery ----------

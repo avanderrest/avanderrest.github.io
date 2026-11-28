@@ -5,7 +5,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="description"
-    content="Toy Train — a cosy 3D toy train to drive round a tabletop layout: open the throttle, hold the brake, sound the whistle." />
+    content="Toy Train — a cosy 3D toy train to drive round a grass-side layout: open the throttle, hold the brake, sound the whistle." />
   <meta name="theme-color" content="#f6ead9" />
   <title>Toy Train</title>
   <link rel="icon"
@@ -31,7 +31,7 @@
   </header>
 
   <main class="stage" id="stage">
-    <canvas id="screen" aria-label="A toy steam train on a loop of track laid out on a table"></canvas>
+    <canvas id="screen" aria-label="A toy steam train on a loop of track laid out on grass"></canvas>
 
     <div class="tt-window" id="tt-window" hidden><div></div></div>
 
@@ -40,6 +40,14 @@
       <button class="tt-view" data-view="driver" aria-pressed="false">Driver</button>
       <button class="tt-view" data-view="passenger" aria-pressed="false">Passenger</button>
     </div>
+
+    <aside class="tt-builder" id="tt-builder" aria-label="Layout tools">
+      <h2>Build</h2>
+      <button class="tt-tool" type="button" data-tool="track" aria-pressed="false">Add track</button>
+      <button class="tt-tool" type="button" data-tool="tree" aria-pressed="false">Add tree</button>
+      <button class="tt-tool" type="button" data-tool="delete" aria-pressed="false">Delete</button>
+      <p id="tt-builder-status" role="status" aria-live="polite">Choose a tool, or click a switch lever to change its route.</p>
+    </aside>
 
     <p class="tt-hud" aria-live="off"><span id="tt-speed">0 mph</span><span id="tt-laps">Lap 1</span></p>
     <p class="tt-oops" id="tt-oops" hidden>This needs WebGL, and the browser would not start it. Try another browser, or switch
@@ -64,11 +72,16 @@
         <li><b>Brake.</b> Hold the button, or <kbd>Space</kbd>. It stops the train even with the throttle open, and
           the train pulls away again when you let go.</li>
         <li><b>Whistle.</b> The button, or <kbd>H</kbd>.</li>
-        <li><b>Look around.</b> Drag the table to turn it; pinch or scroll to come closer.</li>
+        <li><b>Look around.</b> Drag the layout to turn it; middle-mouse drag also turns it, and pinch or scroll zooms.</li>
+        <li><b>Build.</b> Choose <b>Add track</b> and drag from a straight to lay a siding, or from a siding's end to
+          extend it. Move left or right as you drag to turn the track. Track appears as you drag; pull back to remove
+          pieces and release to keep them. The train pauses
+          while placing track. Press <kbd>R</kbd> to flip sides. Click a switch lever to change the route; the train
+          stops at a siding's end. <b>Add tree</b> plants on clear grass, and <b>Delete</b> removes a branch or scenery.</li>
         <li><b>Ride it.</b> <b>Driver</b> puts you on the engine, looking down the boiler at the line ahead, and <b>Passenger</b>
           gives you a window seat in the first carriage. Drag to look round from your seat. <kbd>V</kbd> steps
           through the views.</li>
-        <li><b>New layout</b> lays a different loop. The address holds the layout's seed, so the link is the table you
+        <li><b>New layout</b> lays a different loop. The address holds the layout's seed, so the link is the layout you
           are looking at.</li>
       </ul>
       <div class="card-foot"><button class="tiny close">Close</button></div>

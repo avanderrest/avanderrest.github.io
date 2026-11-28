@@ -21,7 +21,12 @@ for (let i = 0; i < 400; i++) {
   gl.readPixels(Math.floor((i % 20 + 0.5) / 20 * w), Math.floor((Math.floor(i / 20) + 0.5) / 20 * h), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
   colours.add((px[0] >> 3) + ',' + (px[1] >> 3) + ',' + (px[2] >> 3));
 }
-if (colours.size < 12) problems.push(`only ${colours.size} colours on the canvas`);
+if (colours.size < 8) problems.push(`only ${colours.size} colours on the canvas`);
+const grassPlanes = [];
+T.three.scene.traverse((o) => { if (o.isMesh && o.geometry.type === 'PlaneGeometry') grassPlanes.push(o); });
+if (grassPlanes.length !== 1 ||
+    grassPlanes[0].material.color.g <= grassPlanes[0].material.color.r ||
+    grassPlanes[0].material.color.g <= grassPlanes[0].material.color.b) problems.push('green grass plane is missing');
 
 // every vehicle on screen is where the sim has it
 const off = () => {
@@ -66,6 +71,6 @@ T.brake(true); await wait(900); T.brake(false);
 return JSON.stringify({
   pass: !problems.length,
   detail: (problems.length ? problems.join(' | ') + ' -- ' : '') +
-    `${colours.size} colours on a ${w}x${h} canvas; ${T.cars.length} vehicles on their marks; track ${track.map((m) => m.count).join('/')} instances over ${pieces} pieces; ` +
+    `${colours.size} colours on a ${w}x${h} canvas with a green grass plane; ${T.cars.length} vehicles on their marks; track ${track.map((m) => m.count).join('/')} instances over ${pieces} pieces; ` +
     `slider: ${speedOpen.toFixed(2)} after 1.8s and ${ran.toFixed(1)} run, ${steam} puffs; braked to ${speedBraked}, away again at ${speedAgain.toFixed(2)}`,
 });

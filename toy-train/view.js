@@ -1,6 +1,6 @@
 /* Toy Train: the screen.
 
-   A three.js scene of the table (models.js builds every mesh), an orbiting camera, the
+   A three.js scene of the layout on grass (models.js builds every mesh), an orbiting camera, the
    throttle, brake and whistle, steam and sound, and the save. The rules are sim.js; this
    file only asks it where the vehicles are and puts their models there. */
 
@@ -35,7 +35,7 @@ const LOOK = 0.005;                             // radians of looking round per 
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('screen'), stage = $('stage'), slider = $('throttle');
-const save = store('toy-train-save-v1');
+const save = store('toy-train-save-v3', { was: [{ key: 'toy-train-save-v2' }, { key: 'toy-train-save-v1' }] });
 const audio = createAudio('toy-train-sound');
 
 // ---------- the scene ----------
@@ -43,8 +43,8 @@ let renderer = null;
 try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true }); } catch (e) { $('tt-oops').hidden = false; }
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(models.PAL.floor);
-scene.fog = new THREE.Fog(models.PAL.floor, 90, 230);
+scene.background = new THREE.Color(models.PAL.sky);
+scene.fog = new THREE.Fog(models.PAL.sky, 90, 230);
 const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 4000);
 scene.add(new THREE.HemisphereLight('#fff6e6', '#d9b99a', 1.5));
 const sun = new THREE.DirectionalLight('#fff1d6', 2.2);
@@ -60,9 +60,10 @@ if (renderer) {
 
 const controls = new OrbitControls(camera, canvas);
 controls.enablePan = false;
+controls.mouseButtons.MIDDLE = THREE.MOUSE.ROTATE;
 controls.enableDamping = true;
 controls.minPolarAngle = 0.15;
-controls.maxPolarAngle = 1.36;                  // never under the table
+controls.maxPolarAngle = 1.36;                  // stay above the grass plane
 controls.target.set(0, 0.6, 0);
 let zoomed = false;                             // once she has zoomed, a resize leaves the distance alone
 let view = 'table';
@@ -72,13 +73,15 @@ canvas.addEventListener('touchstart', (e) => { if (view === 'table' && e.touches
 // ---------- one layout ----------
 let sim = null, world = null, cars = [], loco = null, fit = 60;
 let inside = 1;                                 // which side of the train faces the middle of the loop
-let tableCam = null;                            // where the table camera was, to go back to after a ride
+let tableCam = null;                            // where the layout camera was, to go back to after a ride
+let buildTool = null, branchSide = 1, trackDrag = null, switchTargets = [];
+const buildRay = new THREE.Raycaster(), buildNdc = new THREE.Vector2();
+const grassPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), buildHit = new THREE.Vector3();
+const trackPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -models.RAIL_TOP);
 const puffs = [];
 let puffAt = 0, idle = 0;
 
-function build(seed) {
-  const saved = save.load();
-  sim = createTrain({ seed, saved, on: onEvent });
+function paintWorld(resetCamera = false, refitCamera = true) {
   if (world) {
     scene.remove(world);
     // geometry is per mesh and materials are shared, except for a puff, which is the other way round
@@ -89,7 +92,10 @@ function build(seed) {
   }
   world = new THREE.Group();
   const L = sim.layout;
-  world.add(models.makeTable(L), models.makeTrack(L, poseOn));
+  const track = models.makeTrack(L, poseOn);
+  switchTargets = [];
+  track.traverse((o) => { if (o.userData.switchId != null) switchTargets.push(o); });
+  world.add(models.makeGround(), track);
   for (const item of L.scenery) world.add(models.makeScenery(item));
   cars = sim.cars().map((c, i) => (c.kind === 'loco' ? models.makeLoco() : models.makeCarriage(models.PAL.carriages[(i - 1) % models.PAL.carriages.length])));
   loco = cars[0];
@@ -99,33 +105,40 @@ function build(seed) {
   for (let i = 0; i < PUFFS; i++) { const p = models.makePuff(); p.userData = { puff: true, life: 0 }; puffs.push(p); world.add(p); }
   scene.add(world);
 
-  // the sun's shadow has to cover this table, and the camera to frame it
+  // the sun's shadow has to cover the layout, and the camera to frame it
   const r = Math.hypot(L.table.hx, L.table.hz) + 3;
   sun.position.set(L.table.hx * 0.7, 34, L.table.hz * 0.9 + 6);
   Object.assign(sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: 1, far: 120 });
   sun.shadow.camera.updateProjectionMatrix();
   inside = Math.sign(L.pieces.reduce((s, p) => s + (p.turn || 0), 0)) || 1;
-  zoomed = false;
-  tableCam = null;
+  if (resetCamera) { zoomed = false; tableCam = null; }
   seatCars();
-  frame(true);
-  setThrottle(0);
+  frame(resetCamera, refitCamera);
   place();
+}
+
+function build(seed) {
+  const saved = save.load();
+  sim = createTrain({ seed, saved, on: onEvent });
+  setBuildTool(null);
+  paintWorld(true);
+  setThrottle(0);
   hud(true);
 }
 
-// Stand the camera far enough back that the whole table is in view at this window shape.
-function frame(reset) {
+// Stand the camera far enough back that the whole layout is in view at this window shape.
+function frame(reset, refitCamera = true) {
   const w = stage.clientWidth || 1, h = stage.clientHeight || 1;
   if (renderer) renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   if (!sim || view !== 'table') return;       // riding the train, the camera is the train's business
+  if (!refitCamera) return;                   // keep drag coordinates stable while preview pieces change
   const { hx, hz } = sim.layout.table;
   const off = camera.position.clone().sub(controls.target);
-  // on an upright screen the table is looked at along its length
+  // on an upright screen the layout is looked at along its length
   if (reset) off.setFromSphericalCoords(1, VIEW_POLAR, VIEW_AZIMUTH + (camera.aspect < 0.8 ? Math.PI / 2 : 0));
-  // the nearest distance, looking from this side, at which all four corners of the table
+  // the nearest distance, looking from this side, at which all four corners of the layout
   // are on screen with room below for the controls
   const fits = (dist) => {
     camera.position.copy(controls.target).addScaledVector(off.normalize(), dist);
@@ -143,7 +156,7 @@ function frame(reset) {
   fit = hi;
   controls.minDistance = 7;
   controls.maxDistance = fit * 1.35;
-  scene.fog.near = fit * 1.8; scene.fog.far = fit * 4.5;     // the fog is for the floor, never the table
+  scene.fog.near = fit * 1.8; scene.fog.far = fit * 4.5;     // blend the grass plane into the background
   camera.position.copy(controls.target).addScaledVector(off.normalize(), reset || !zoomed ? fit : Math.min(here, controls.maxDistance));
   controls.update();
 }
@@ -204,7 +217,7 @@ function draw(now = performance.now()) {
   place();
   steam(dt);
   hud(false);
-  if (view === 'table') controls.update(); else ride();
+  if (view === 'table') { if (controls.enabled) controls.update(); } else ride();
   if (renderer) renderer.render(scene, camera);
 }
 
@@ -232,11 +245,13 @@ function setView(v) {
   if (!VIEWS.includes(v) || v === view) return;
   if (view === 'table') tableCam = camera.position.clone();
   view = v;
+  if (v !== 'table') { cancelTrackDrag(); setBuildTool(null); }
   look.yaw = look.pitch = 0;
-  controls.enabled = v === 'table';
+  controls.enabled = v === 'table' && !buildTool;
   camera.fov = v === 'table' ? FOV : POV_FOV;
   camera.updateProjectionMatrix();
   $('tt-window').hidden = v !== 'passenger';
+  $('tt-builder').hidden = v !== 'table';
   seatCars();
   for (const b of document.querySelectorAll('.tt-view')) {
     b.classList.toggle('on', b.dataset.view === v);
@@ -245,6 +260,187 @@ function setView(v) {
   if (v === 'table') { if (tableCam) camera.position.copy(tableCam); frame(!tableCam); }
 }
 for (const b of document.querySelectorAll('.tt-view')) b.addEventListener('click', () => setView(b.dataset.view));
+
+function setBuildTool(tool) {
+  buildTool = tool;
+  controls.enabled = view === 'table' && !buildTool;
+  stage.classList.toggle('is-building', !!buildTool);
+  stage.classList.remove('is-switch-hover');
+  for (const b of document.querySelectorAll('.tt-tool')) {
+    const active = b.dataset.tool === buildTool;
+    b.classList.toggle('on', active);
+    b.setAttribute('aria-pressed', String(active));
+  }
+  const help = {
+    track: 'Track appears as you drag from a straight or siding end. Pull back to remove pieces; release to keep. Press R to flip sides.',
+    tree: 'Click clear grass to plant a tree.',
+    delete: 'Click a branch or scenery to remove it.',
+  };
+  $('tt-builder-status').textContent = help[buildTool] || 'Choose a tool, or click a switch lever to change its route.';
+}
+
+for (const b of document.querySelectorAll('.tt-tool')) {
+  b.addEventListener('click', () => setBuildTool(buildTool === b.dataset.tool ? null : b.dataset.tool));
+}
+
+function rayFromPointer(e) {
+  const rect = canvas.getBoundingClientRect();
+  buildNdc.set((e.clientX - rect.left) / rect.width * 2 - 1, -((e.clientY - rect.top) / rect.height * 2 - 1));
+  buildRay.setFromCamera(buildNdc, camera);
+  return rect;
+}
+
+function pointOnPlane(e, plane) {
+  rayFromPointer(e);
+  if (!buildRay.ray.intersectPlane(plane, buildHit)) return null;
+  return { x: buildHit.x, z: buildHit.z };
+}
+
+function groundFromPointer(e) { return pointOnPlane(e, grassPlane); }
+function trackFromPointer(e) { return pointOnPlane(e, trackPlane); }
+
+function toggleSwitch(id) {
+  const branch = sim.layout.branches.find((item) => item.id === id);
+  if (!branch) return false;
+  const point = poseOn(sim.layout.basePieces[branch.baseId], branch.d);
+  const result = sim.switchAt(point.x, point.z);
+  if (!result) return false;
+  paintWorld();
+  keep();
+  $('tt-builder-status').textContent = result.active ? 'Switch set to the siding.' : 'Switch set to the main loop.';
+  return true;
+}
+
+function placeTrackDrag(e) {
+  if (!trackDrag || trackDrag.pointerId !== e.pointerId) return false;
+  const point = trackFromPointer(e);
+  if (point) {
+    const preview = sim.updateTrackDrag(point.x, point.z, branchSide);
+    if (preview.changed) paintWorld(false, false);
+    $('tt-builder-status').textContent = !preview.ok
+      ? 'Track preview could not be updated.'
+      : preview.maximum
+        ? 'Maximum siding length reached. Release to keep it, or pull back.'
+        : preview.length
+          ? `Track preview: ${preview.length} units. Move left or right to turn; pull back to remove pieces.`
+          : preview.type === 'extended'
+            ? 'Drag outward from the siding end to extend it.'
+            : 'Drag away from the straight to place track.';
+  }
+  return true;
+}
+
+function cancelTrackDrag() {
+  if (!trackDrag) return;
+  const result = sim.finishTrackDrag(false);
+  trackDrag = null;
+  stage.classList.remove('is-dragging-track');
+  if (result.changed) paintWorld(false, false);
+}
+
+function finishTrackDrag(e, canceled = false) {
+  if (!trackDrag || trackDrag.pointerId !== e.pointerId) return;
+  if (canceled) {
+    cancelTrackDrag();
+    $('tt-builder-status').textContent = 'Track placement canceled.';
+    return;
+  }
+  const end = trackFromPointer(e);
+  if (!end) {
+    cancelTrackDrag();
+    $('tt-builder-status').textContent = 'Drag from a straight or siding end to lay track.';
+    return;
+  }
+  const preview = sim.updateTrackDrag(end.x, end.z, branchSide);
+  if (!preview.ok) {
+    cancelTrackDrag();
+    $('tt-builder-status').textContent = 'Track preview could not be updated.';
+    return;
+  }
+  if (preview.changed) paintWorld(false, false);
+  const result = sim.finishTrackDrag(true);
+  trackDrag = null;
+  stage.classList.remove('is-dragging-track');
+  if (!result.ok) {
+    $('tt-builder-status').textContent = result.reason === 'maximum-length'
+      ? 'This siding is as long as it can be.'
+      : result.reason === 'drag-too-short'
+        ? 'No track placed. Drag farther from the track.'
+        : 'Track placement failed.';
+    return;
+  }
+  frame(false);
+  keep();
+  $('tt-builder-status').textContent = result.type === 'extended'
+    ? 'Track extended from the siding end.' : 'Siding added. Click its switch lever to change the route.';
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  if (view !== 'table' || e.button !== 0) return;
+  rayFromPointer(e);
+  const switchHit = buildRay.intersectObjects(switchTargets, false)[0];
+  if (buildTool !== 'delete' && switchHit && toggleSwitch(switchHit.object.userData.switchId)) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    return;
+  }
+  if (!buildTool) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  if (buildTool === 'track') {
+    const point = trackFromPointer(e);
+    if (!point) return;
+    const result = sim.beginTrackDrag(point.x, point.z);
+    if (!result.ok) {
+      $('tt-builder-status').textContent = result.reason === 'maximum-length'
+        ? 'This siding is as long as it can be.'
+        : 'Start the drag on a straight or at the end of a siding.';
+      return;
+    }
+    trackDrag = { pointerId: e.pointerId, start: point };
+    if (e.isTrusted) canvas.setPointerCapture(e.pointerId);
+    stage.classList.add('is-dragging-track');
+    $('tt-builder-status').textContent = 'Drag to lay track. Pull back to remove pieces; release to keep it.';
+    return;
+  }
+  const point = groundFromPointer(e);
+  if (!point) return;
+
+  if (buildTool === 'tree') {
+    if (!sim.addTreeAt(point.x, point.z)) {
+      $('tt-builder-status').textContent = 'Choose clear grass away from the track and other scenery.';
+      return;
+    }
+    paintWorld();
+    keep();
+    $('tt-builder-status').textContent = 'Tree planted.';
+  } else if (buildTool === 'delete') {
+    const result = sim.deleteAt(point.x, point.z);
+    if (!result.ok) {
+      $('tt-builder-status').textContent = result.reason === 'train-on-branch'
+        ? 'Stop the train on the main loop before deleting its siding.' : 'Click a branch or scenery to delete it.';
+      return;
+    }
+    paintWorld();
+    keep();
+    $('tt-builder-status').textContent = `${result.type === 'branch' ? 'Siding' : 'Scenery'} deleted.`;
+  }
+}, true);
+
+window.addEventListener('pointermove', (e) => {
+  if (placeTrackDrag(e)) return;
+  if (view !== 'table' || buildTool === 'delete' || !switchTargets.length) {
+    stage.classList.remove('is-switch-hover');
+    return;
+  }
+  rayFromPointer(e);
+  stage.classList.toggle('is-switch-hover', buildRay.intersectObjects(switchTargets, false).length > 0);
+});
+window.addEventListener('pointerup', (e) => finishTrackDrag(e));
+window.addEventListener('pointercancel', (e) => finishTrackDrag(e, true));
+canvas.addEventListener('pointerleave', () => {
+  if (!trackDrag) stage.classList.remove('is-switch-hover');
+});
 
 let lookId = null, lookX = 0, lookY = 0;
 canvas.addEventListener('pointerdown', (e) => {
@@ -275,6 +471,7 @@ function onEvent(event, data) {
   if (event === 'chuff') { idle = 0; puff(1); sfx.chuff(data.speed); }
   else if (event === 'whistle') { puff(1.5); sfx.whistle(); }
   else if (event === 'lap') { sfx.lap(); keep(); }
+  else if (event === 'end') { slider.value = '0'; $('tt-builder-status').textContent = 'The train stopped at the end of the siding.'; keep(); }
   else if (event === 'stop') keep();
 }
 
@@ -287,7 +484,7 @@ function setThrottle(v) {
   sim.setThrottle(v);
   slider.value = String(Math.round(sim.S.throttle * 100));
 }
-slider.addEventListener('input', () => sim.setThrottle(slider.value / 100));
+slider.addEventListener('input', () => { sim.setThrottle(slider.value / 100); slider.value = String(Math.round(sim.S.throttle * 100)); });
 
 const brakeBtn = $('btn-brake');
 function brake(on) { sim.setBrake(on ? 1 : 0); brakeBtn.classList.toggle('down', on); }
@@ -299,6 +496,12 @@ $('btn-whistle').addEventListener('click', () => sim.whistle());
 window.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || !$('help').hidden) { if (e.key === 'Escape') $('help').hidden = true; return; }
   const k = e.key.toLowerCase();
+  if (k === 'r' && buildTool === 'track' && view === 'table') {
+    branchSide *= -1;
+    $('tt-builder-status').textContent = `New siding curves ${branchSide > 0 ? 'left' : 'right'} from the track.`;
+    e.preventDefault();
+    return;
+  }
   if (k === 'w' || k === 'arrowup') setThrottle(sim.S.throttle + KEY_STEP);
   else if (k === 's' || k === 'arrowdown') setThrottle(sim.S.throttle - KEY_STEP);
   else if (k === ' ') brake(true);
@@ -308,7 +511,7 @@ window.addEventListener('keydown', (e) => {
   e.preventDefault();
 });
 window.addEventListener('keyup', (e) => { if (e.key === ' ') { brake(false); e.preventDefault(); } });   // or Space would also click a focused button
-window.addEventListener('blur', () => brake(false));
+window.addEventListener('blur', () => { brake(false); cancelTrackDrag(); });
 
 // ---------- the topbar ----------
 function newLayout(seed = newSeed()) {
@@ -334,7 +537,7 @@ $('help').addEventListener('click', (e) => { if (e.target === $('help') || e.tar
 // ---------- go ----------
 const first = save.load();
 build(seedForPage(first && first.seed != null ? first.seed : newSeed()));
-const loop = fixedLoop({ step: (dt) => sim.step(dt), render: () => draw() }).start();
+const loop = fixedLoop({ step: (dt) => { if (!trackDrag) sim.step(dt); }, render: () => draw() }).start();
 
 expose('__train', {
   get sim() { return sim; },
