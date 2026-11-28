@@ -136,7 +136,33 @@ return (async () => {
   if (document.getElementById('panel-title').textContent !== 'Run saved') problems.push('Quit did not show a saved-run result');
   N.freeze(false);
 
-  // 6. The gold rail catches from underneath, not from its top.
+  // 6. Higher rails appear as the player reaches new heights and remain rideable.
+  N.start('airtime', { seed: 792 });
+  N.freeze(true);
+  const highBall = S().ball, highX = 1200, highGround = N.ground(highX);
+  highBall.on = false;
+  highBall.x = highX;
+  highBall.y = highGround.y + N.constants.UPPER_FIRST_UNLOCK + 100;
+  highBall.vx = 900;
+  highBall.vy = 0;
+  highBall.air = 0.5;
+  N.step(N.constants.STEP);
+  if (S().upperLines < 2) problems.push('jumping above the gold rail did not add another line');
+  else {
+    const highRailY = N.track.upperAt(highBall.x, 1);
+    if (highRailY == null) problems.push('the newly added line was missing at the player');
+    else {
+      highBall.y = highRailY + N.constants.R;
+      highBall.vx = 900;
+      highBall.vy = 0;
+      S().upperCooldown = 0;
+      N.step(N.constants.STEP);
+      if (!S().upperOn || S().upperIndex !== 1) problems.push('the newly added line could not catch the player');
+    }
+  }
+  N.freeze(false);
+
+  // 7. The gold rail catches from underneath, not from its top.
   const checkRailContact = (side) => {
     N.start('airtime', { seed: 792 });
     N.freeze(true);

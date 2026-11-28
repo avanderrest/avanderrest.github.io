@@ -48,6 +48,8 @@ export function createRoll({ save, on = () => {}, pickSeed = () => (Math.random(
   const UPPER_BASE = 1040;
   const UPPER_AMPLITUDE = 360;
   const UPPER_WAVE = 2400;
+  const UPPER_FIRST_UNLOCK = UPPER_MAX + 200;
+  const UPPER_LAYER_SPACING = 900;
   const DRAG = 0.00014;                     // quadratic air drag (per px)
   const ROLL = 14;                          // px/s² rolling resistance
   const MAX_SPEED = 3400;                   // px/s, a safety cap
@@ -217,20 +219,20 @@ export function createRoll({ save, on = () => {}, pickSeed = () => (Math.random(
       const offset = UPPER_BASE + UPPER_AMPLITUDE * Math.sin(u * Math.PI * 2);
       return trackY + Math.min(offset, UPPER_MAX);
     }
-    function upperAt(X) {
+    function upperAt(X, line = 0) {
       for (const gap of upperGaps) if (X >= gap.x0 && X <= gap.x1) return null;
-      return upperY(X);
+      return upperY(X) + line * UPPER_LAYER_SPACING;
     }
-    function upperShape(X, o) {
-      const d = 8, y = upperY(X);
+    function upperShape(X, o, line = 0) {
+      const d = 8, y = upperY(X) + line * UPPER_LAYER_SPACING;
       o.y = y;
       o.dy = (upperY(X + d) - upperY(X - d)) / (2 * d);
-      o.ddy = (upperY(X + d) - 2 * y + upperY(X - d)) / (d * d);
+      o.ddy = (upperY(X + d) - 2 * upperY(X) + upperY(X - d)) / (d * d);
       return o;
     }
-    function upperSurface(X, o) {
+    function upperSurface(X, o, line = 0) {
       for (const gap of upperGaps) if (X >= gap.x0 && X <= gap.x1) return null;
-      return upperShape(X, o);
+      return upperShape(X, o, line);
     }
     const pads = [];                        // Snakes & Ladders: { x0, x1, kind: 'ladder' | 'snake', used }
     const padRnd = mulberry32(seed ^ 0x9ad5);  // pads have their own dice, so the hills are the old Gaps mode's
@@ -583,7 +585,7 @@ export function createRoll({ save, on = () => {}, pickSeed = () => (Math.random(
     clock: 0, penalty: 0, chaseX: 0, falls: 0, gaps: 0, slams: 0, maxAir: 0, maxHeight: 0, ladders: 0, snakes: 0,
     overT: 0, overReason: '', newBest: {}, paused: false, lastLip: null, landT: -1, bestX: 0, noProgT: 0, flow: 0,
     buff: 1,                                // Race: the rubber band's nudge to cruising speed
-    upperOn: false, upperCooldown: 0, upperSide: 0, saveBestT: 0,
+    upperOn: false, upperCooldown: 0, upperSide: 0, upperIndex: 0, upperLines: 1, saveBestT: 0,
   };
   const O = { y: 0, dy: 0, ddy: 0 };        // scratch for physics
   const Q = { y: 0, dy: 0, ddy: 0 };        // scratch for the camera and drawing
@@ -602,7 +604,7 @@ export function createRoll({ save, on = () => {}, pickSeed = () => (Math.random(
       held: false, noProgT: 0, flow: 0, landT: -1, t: 0, dist: 0, bonus: 0, runShards: 0, streak: 0, perfects: 0, fever: 0,
       clock: 0, airSec: 0, penalty: 0, falls: 0, gaps: 0, slams: 0, maxAir: 0, maxHeight: 0, ladders: 0, snakes: 0,
       chaseX: S.ball.x - CHASE_OPEN, overT: 0, overReason: '', newBest: {}, buff: 1,
-      upperOn: false, upperCooldown: 0, upperSide: 0, saveBestT: 0,
+      upperOn: false, upperCooldown: 0, upperSide: 0, upperIndex: 0, upperLines: 1, saveBestT: 0,
     });
     S.bestX = S.ball.x;
     S.seed = seed;
@@ -695,6 +697,9 @@ export function createRoll({ save, on = () => {}, pickSeed = () => (Math.random(
     if (T.ground(b.x, O)) {
       const height = Math.max(0, b.y - O.y) / PX_PER_M;
       S.maxHeight = Math.max(S.maxHeight, height);
+    }
+    if (S.mode === 'airtime') {
+      while (S.maxHeight * PX_PER_M >= UPPER_FIRST_UNLOCK + (S.upperLines - 1) * UPPER_LAYER_SPACING) S.upperLines++;
     }
     // the ball always rolls on, but should a run ever stop covering new ground, offer a restart
     if (b.x > S.bestX + PROGRESS_PX) { S.bestX = b.x; S.noProgT = 0; } else S.noProgT += dt;
@@ -792,13 +797,13 @@ export function createRoll({ save, on = () => {}, pickSeed = () => (Math.random(
 
   function upperRollStep(dt) {
     const b = S.ball, T = S.track, side = S.upperSide;
-    if (!T.upperSurface(b.x, O)) T.upperShape(b.x, O);
+    if (!T.upperSurface(b.x, O, S.upperIndex)) T.upperShape(b.x, O, S.upperIndex);
     const m = O.dy, c = 1 / Math.sqrt(1 + m * m);
     const curv = side * O.ddy * c * c * c;
     const releaseThreshold = airG(S.held) * c * (side < 0 ? CEILING_STICKINESS : 1);
     if (curv < 0 && S.t - S.landT > SETTLE && b.s * b.s * -curv > releaseThreshold) {
       const nx = b.x + b.s * c * dt;
-      T.upperShape(nx, Q);
+      T.upperShape(nx, Q, S.upperIndex);
       b.x = nx;
       b.y = Q.y + side * R;
       b.ang -= b.s * dt / R;
@@ -809,10 +814,10 @@ export function createRoll({ save, on = () => {}, pickSeed = () => (Math.random(
     const { c: tangentX, sn } = rollSpeedStep(dt, m);
     const nx = b.x + b.s * tangentX * dt;
     b.ang -= b.s * dt / R;
-    if (!T.upperSurface(nx, Q)) T.upperShape(nx, Q);
+    if (!T.upperSurface(nx, Q, S.upperIndex)) T.upperShape(nx, Q, S.upperIndex);
     b.x = nx;
     b.y = Q.y + side * R;
-    if (T.upperAt(nx) == null) {
+    if (T.upperAt(nx, S.upperIndex) == null) {
       takeOff(b.s, Q.dy, true, side);
       S.upperCooldown = UPPER_COOLDOWN;
       return;
@@ -839,7 +844,7 @@ export function createRoll({ save, on = () => {}, pickSeed = () => (Math.random(
 
   function leaveGround() {
     const b = S.ball;
-    b.on = false; S.upperOn = false; S.upperSide = 0; b.air = 0;
+    b.on = false; S.upperOn = false; S.upperSide = 0; S.upperIndex = 0; b.air = 0;
     b.spin = -Math.hypot(b.vx, b.vy) * Math.sign(b.vx || 1) / R;
   }
 
@@ -854,14 +859,23 @@ export function createRoll({ save, on = () => {}, pickSeed = () => (Math.random(
     b.ang += b.spin * dt;
     b.air += dt;
     if (S.phase !== 'run') { b.x = nx; b.y = ny; return; }   // falling away behind the results card
-    const upperY = T.upperAt(nx);
-    const upperSurface = upperY == null ? null : T.upperSurface(nx, Q);
-    const upperDistance = upperSurface ? Math.abs(ny - upperY) / Math.sqrt(1 + Q.dy * Q.dy) : Infinity;
-    if (S.mode === 'airtime' && upperSurface && S.upperCooldown <= 0 && upperDistance <= R * 1.35) {
-      const previousUpper = T.upperAt(b.x);
+    let upperTarget = null;
+    for (let line = 0; line < S.upperLines; line++) {
+      const upperY = T.upperAt(nx, line);
+      if (upperY == null || !T.upperSurface(nx, Q, line)) continue;
+      const distance = Math.abs(ny - upperY) / Math.sqrt(1 + Q.dy * Q.dy);
+      if (distance <= R * 1.35 && (!upperTarget || distance < upperTarget.distance)) {
+        upperTarget = { line, y: upperY, distance };
+      }
+    }
+    if (S.mode === 'airtime' && upperTarget && S.upperCooldown <= 0) {
+      const upperY = upperTarget.y;
+      T.upperSurface(nx, Q, upperTarget.line);
+      const previousUpper = T.upperAt(b.x, upperTarget.line);
       S.upperSide = previousUpper == null ? (ny >= upperY ? 1 : -1) : b.y >= previousUpper ? 1 : -1;
       const c = 1 / Math.sqrt(1 + Q.dy * Q.dy), sn = Q.dy * c;
       S.upperOn = true;
+      S.upperIndex = upperTarget.line;
       S.landT = S.t;
       b.y = upperY + S.upperSide * R;
       b.s = clamp(b.vx * c + b.vy * sn, -MAX_SPEED, MAX_SPEED);
@@ -1030,14 +1044,21 @@ export function createRoll({ save, on = () => {}, pickSeed = () => (Math.random(
       const sp = Math.hypot(vx, vy), vx0 = vx, vy0 = vy;
       vx -= vx * DRAG * sp * dt; vy -= (g + vy * DRAG * sp) * dt;
       const nx = x + (vx0 + vx) / 2 * dt, ny = y + (vy0 + vy) / 2 * dt;
-      const upperY = T.upperAt(nx);
-      const upper = upperY == null ? null : T.upperSurface(nx, Q);
-      const upperDistance = upper ? Math.abs(ny - upperY) / Math.sqrt(1 + Q.dy * Q.dy) : Infinity;
-      if (S.mode === 'airtime' && upper && upperCooldown <= 0 && upperDistance <= R * 1.35) {
+      let upperTarget = null;
+      for (let line = 0; line < S.upperLines; line++) {
+        const upperY = T.upperAt(nx, line);
+        if (upperY == null || !T.upperSurface(nx, Q, line)) continue;
+        const distance = Math.abs(ny - upperY) / Math.sqrt(1 + Q.dy * Q.dy);
+        if (distance <= R * 1.35 && (!upperTarget || distance < upperTarget.distance)) {
+          upperTarget = { line, y: upperY, distance };
+        }
+      }
+      if (S.mode === 'airtime' && upperTarget && upperCooldown <= 0) {
+        T.upperSurface(nx, Q, upperTarget.line);
         const c = 1 / Math.sqrt(1 + Q.dy * Q.dy), speed = Math.hypot(vx, vy) || 1;
         const mis = Math.acos(clamp((vx * c + vy * Q.dy * c) / speed, -1, 1)) * 180 / Math.PI;
         path.push(nx, ny);
-        return { x: nx, y: upperY, dy: Q.dy, grade: mis <= PERFECT_DEG ? 'perfect' : mis <= GOOD_DEG ? 'good' : 'slam', path, upper: true };
+        return { x: nx, y: upperTarget.y, dy: Q.dy, grade: mis <= PERFECT_DEG ? 'perfect' : mis <= GOOD_DEG ? 'good' : 'slam', path, upper: true, upperIndex: upperTarget.line };
       }
       const from = T.at(x), seg = T.at(nx);
       if (!seg) return null;
@@ -1060,7 +1081,7 @@ export function createRoll({ save, on = () => {}, pickSeed = () => (Math.random(
      followed the button leapt to the dive spot on a press and back on a release.) */
 
   return {
-    mulberry32, hsl, skinRGB, makeTrack, newBall, resetWorld, startRun, finish, tick, rollStep, takeOff, leaveGround, flyStep, touchDown, judge, ignite, fell, predictLanding, PX_PER_M, STEP, G, AIR_G, CRUISE, FLOW_SPEED, FLOW_MAX, FLOW_POP, BASE_POP, CRUISE_PULL, CRUISE_EASE, CLIMB_ASSIST, CRUISE_FLOOR, HOLD_G, DIVE_G, DRAG, ROLL, MAX_SPEED, R, PERFECT_DEG, GOOD_DEG, GLIDE_STREAK, GLIDE_G, SETTLE, HOP_AIR, GOOD_KEEP, SLAM_MIN, LIP_KINK, LIP_CURVE, BOOST_MARGIN, LAND_SLOPE, LAND_RUN, RAMP_Q, RIPPLE, RIPPLE_SLOPE, BIG_HILL, BIG_SLOPE, SWELL_MIN, SWELL_HOLD, BIG_WAVE, LAUNCH_KEEP, REACH_FIT, PERFECT_KICK, FEVER_STREAK, FEVER_TIME, FEVER_KICK, FEVER_PUSH, BIG_AIR, START_SPEED, CHASE_START, CHASE_RAMP, CHASE_MAX, CHASE_LAG, CHASE_OPEN, SPRINT_M, SPRINT_SEED, SPRINT_FALL, LADDERS_M, LADDER_M, SNAKE_M, padAt, warp, RACE_M, RACE_FULL, RACE_LEAD, RACE_CHASE, rubberBand, NO_PROGRESS, PROGRESS_PX, RESPAWN_SPEED, FALL_DEPTH, ZONE_M, LEAD_FROM, MODES, ZONES, SKINS, LIME, RED, FIRE, WHITE, clamp, lerp, rgba, mix, S, O, Q, cruise, gliding, airG,
+    mulberry32, hsl, skinRGB, makeTrack, newBall, resetWorld, startRun, finish, tick, rollStep, takeOff, leaveGround, flyStep, touchDown, judge, ignite, fell, predictLanding, PX_PER_M, STEP, G, AIR_G, CRUISE, FLOW_SPEED, FLOW_MAX, FLOW_POP, BASE_POP, CRUISE_PULL, CRUISE_EASE, CLIMB_ASSIST, CRUISE_FLOOR, HOLD_G, DIVE_G, DRAG, ROLL, MAX_SPEED, R, PERFECT_DEG, GOOD_DEG, GLIDE_STREAK, GLIDE_G, SETTLE, HOP_AIR, GOOD_KEEP, SLAM_MIN, LIP_KINK, LIP_CURVE, BOOST_MARGIN, LAND_SLOPE, LAND_RUN, RAMP_Q, RIPPLE, RIPPLE_SLOPE, BIG_HILL, BIG_SLOPE, SWELL_MIN, SWELL_HOLD, BIG_WAVE, LAUNCH_KEEP, REACH_FIT, PERFECT_KICK, FEVER_STREAK, FEVER_TIME, FEVER_KICK, FEVER_PUSH, BIG_AIR, START_SPEED, CHASE_START, CHASE_RAMP, CHASE_MAX, CHASE_LAG, CHASE_OPEN, SPRINT_M, SPRINT_SEED, SPRINT_FALL, LADDERS_M, LADDER_M, SNAKE_M, padAt, warp, RACE_M, RACE_FULL, RACE_LEAD, RACE_CHASE, rubberBand, NO_PROGRESS, PROGRESS_PX, RESPAWN_SPEED, FALL_DEPTH, ZONE_M, LEAD_FROM, UPPER_FIRST_UNLOCK, UPPER_LAYER_SPACING, MODES, ZONES, SKINS, LIME, RED, FIRE, WHITE, clamp, lerp, rgba, mix, S, O, Q, cruise, gliding, airG,
     selectMode,
   };
 }

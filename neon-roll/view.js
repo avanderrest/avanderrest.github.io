@@ -13,7 +13,7 @@ import { expose } from '../lib/debug.js';
   const save = freshSave();
   const nr = createRoll({ save, on: onEvent, pickSeed });
   const {
-    mulberry32, hsl, skinRGB, makeTrack, newBall, resetWorld, startRun, finish, tick, rollStep, takeOff, leaveGround, flyStep, touchDown, judge, ignite, fell, PX_PER_M, STEP, G, AIR_G, CRUISE, FLOW_SPEED, FLOW_MAX, FLOW_POP, BASE_POP, CRUISE_PULL, CRUISE_EASE, CLIMB_ASSIST, CRUISE_FLOOR, HOLD_G, DIVE_G, DRAG, ROLL, MAX_SPEED, R, PERFECT_DEG, GOOD_DEG, GLIDE_STREAK, GLIDE_G, SETTLE, HOP_AIR, GOOD_KEEP, SLAM_MIN, LIP_KINK, LIP_CURVE, BOOST_MARGIN, LAND_SLOPE, LAND_RUN, RAMP_Q, RIPPLE, RIPPLE_SLOPE, BIG_HILL, BIG_SLOPE, SWELL_MIN, SWELL_HOLD, BIG_WAVE, LAUNCH_KEEP, REACH_FIT, PERFECT_KICK, FEVER_STREAK, FEVER_TIME, FEVER_KICK, FEVER_PUSH, BIG_AIR, START_SPEED, CHASE_START, CHASE_RAMP, CHASE_MAX, CHASE_LAG, CHASE_OPEN, SPRINT_M, SPRINT_SEED, SPRINT_FALL, LADDERS_M, LADDER_M, SNAKE_M, RACE_M, rubberBand, NO_PROGRESS, PROGRESS_PX, RESPAWN_SPEED, FALL_DEPTH, ZONE_M, LEAD_FROM, MODES, ZONES, SKINS, LIME, RED, FIRE, WHITE, clamp, lerp, rgba, mix, O, Q, cruise, airG, selectMode,
+    mulberry32, hsl, skinRGB, makeTrack, newBall, resetWorld, startRun, finish, tick, rollStep, takeOff, leaveGround, flyStep, touchDown, judge, ignite, fell, PX_PER_M, STEP, G, AIR_G, CRUISE, FLOW_SPEED, FLOW_MAX, FLOW_POP, BASE_POP, CRUISE_PULL, CRUISE_EASE, CLIMB_ASSIST, CRUISE_FLOOR, HOLD_G, DIVE_G, DRAG, ROLL, MAX_SPEED, R, PERFECT_DEG, GOOD_DEG, GLIDE_STREAK, GLIDE_G, SETTLE, HOP_AIR, GOOD_KEEP, SLAM_MIN, LIP_KINK, LIP_CURVE, BOOST_MARGIN, LAND_SLOPE, LAND_RUN, RAMP_Q, RIPPLE, RIPPLE_SLOPE, BIG_HILL, BIG_SLOPE, SWELL_MIN, SWELL_HOLD, BIG_WAVE, LAUNCH_KEEP, REACH_FIT, PERFECT_KICK, FEVER_STREAK, FEVER_TIME, FEVER_KICK, FEVER_PUSH, BIG_AIR, START_SPEED, CHASE_START, CHASE_RAMP, CHASE_MAX, CHASE_LAG, CHASE_OPEN, SPRINT_M, SPRINT_SEED, SPRINT_FALL, LADDERS_M, LADDER_M, SNAKE_M, RACE_M, rubberBand, NO_PROGRESS, PROGRESS_PX, RESPAWN_SPEED, FALL_DEPTH, ZONE_M, LEAD_FROM, UPPER_FIRST_UNLOCK, UPPER_LAYER_SPACING, MODES, ZONES, SKINS, LIME, RED, FIRE, WHITE, clamp, lerp, rgba, mix, O, Q, cruise, airG, selectMode,
   } = nr;
   /* Race: a second sim on the same seed is the second player. Everything that draws one
      player reads S (its state), NR (its sim), cam (its camera), TRAIL and SKIN; as(p, fn)
@@ -541,32 +541,35 @@ import { expose } from '../lib/debug.js';
     ctx.lineCap = 'round';
     const k = clamp(CAM.s, 0.45, 1.2);
 
-    let run = null;
-    const runs = [];
-    for (let X = X0; X <= X1 + step; X += step) {
-      const y = T.upperAt(X);
-      if (y == null) { if (run) runs.push(run); run = null; continue; }
-      if (!run) { run = []; runs.push(run); }
-      run.push(sx(X), sy(y));
-    }
-    for (const [w, a] of [[18, 0.06], [9, 0.16], [4, 0.55], [1.5, 1]]) {
-      ctx.strokeStyle = rgba(col, a);
-      ctx.lineWidth = w * k;
-      ctx.beginPath();
-      for (const r of runs) {
-        ctx.moveTo(r[0], r[1]);
-        for (let i = 2; i < r.length; i += 2) ctx.lineTo(r[i], r[i + 1]);
+    for (let line = 0; line < S.upperLines; line++) {
+      let run = null;
+      const runs = [];
+      for (let X = X0; X <= X1 + step; X += step) {
+        const y = T.upperAt(X, line);
+        if (y == null) { if (run) runs.push(run); run = null; continue; }
+        if (!run) { run = []; runs.push(run); }
+        run.push(sx(X), sy(y));
       }
-      ctx.stroke();
-    }
-    for (const gap of T.upperGaps) {
-      if (gap.x1 < X0 || gap.x0 > X1) continue;
-      for (const x of [gap.x0, gap.x1]) {
-        const y = T.upperY(x);
-        ctx.fillStyle = 'rgba(255,255,255,0.95)';
+      const fade = 1 / (1 + line * 0.2);
+      for (const [w, a] of [[18, 0.06], [9, 0.16], [4, 0.55], [1.5, 1]]) {
+        ctx.strokeStyle = rgba(col, a * fade);
+        ctx.lineWidth = w * k;
         ctx.beginPath();
-        ctx.arc(sx(x), sy(y), 7 * k, 0, Math.PI * 2);
-        ctx.fill();
+        for (const r of runs) {
+          ctx.moveTo(r[0], r[1]);
+          for (let i = 2; i < r.length; i += 2) ctx.lineTo(r[i], r[i + 1]);
+        }
+        ctx.stroke();
+      }
+      for (const gap of T.upperGaps) {
+        if (gap.x1 < X0 || gap.x0 > X1) continue;
+        for (const x of [gap.x0, gap.x1]) {
+          const y = T.upperY(x) + line * UPPER_LAYER_SPACING;
+          ctx.fillStyle = 'rgba(255,255,255,0.95)';
+          ctx.beginPath();
+          ctx.arc(sx(x), sy(y), 7 * k, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
     }
     ctx.restore();
@@ -1305,7 +1308,7 @@ import { expose } from '../lib/debug.js';
       const b = p.S.ball;
       let hold = false;
       if (b.on || p.S.upperOn) {
-        const surface = p.S.upperOn ? p.S.track.upperSurface(b.x, O) : p.S.track.ground(b.x, O);
+        const surface = p.S.upperOn ? p.S.track.upperSurface(b.x, O, p.S.upperIndex) : p.S.track.ground(b.x, O);
         hold = b.s >= 0 ? surface && O.dy < 0 : surface && O.dy > 0;
       } else if (!b.on && b.air > 0.35) {
         const dive = p.nr.predictLanding(true), glide = p.nr.predictLanding(false);
@@ -1328,7 +1331,7 @@ import { expose } from '../lib/debug.js';
     get save() { return save; },
     get cam() { return cam; },
     get view() { return { W, H, DPR }; },
-    constants: { PX_PER_M, STEP, G, AIR_G, GLIDE_G, GLIDE_STREAK, LIP_CURVE, CRUISE, FLOW_SPEED, FLOW_MAX, HOLD_G, DIVE_G, DRAG, R, SPRINT_M, FEVER_STREAK, PERFECT_DEG, GOOD_DEG, GOOD_KEEP, SLAM_MIN, LIP_KINK },
+    constants: { PX_PER_M, STEP, G, AIR_G, GLIDE_G, GLIDE_STREAK, LIP_CURVE, CRUISE, FLOW_SPEED, FLOW_MAX, HOLD_G, DIVE_G, DRAG, R, SPRINT_M, FEVER_STREAK, PERFECT_DEG, GOOD_DEG, GOOD_KEEP, SLAM_MIN, LIP_KINK, UPPER_FIRST_UNLOCK, UPPER_LAYER_SPACING },
     setMode,
     // start a run in a mode; opts.seed pins the track, opts.noChase keeps the blackout away
     start(mode, opts = {}) {
