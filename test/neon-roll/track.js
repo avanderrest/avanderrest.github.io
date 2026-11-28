@@ -69,6 +69,12 @@ return (async () => {
       }
       if (overlapsLanding) problems.push(`seed ${seed}: gold-rail gap overlaps a lower-track landing target at x=${Math.round(center)}`);
     }
+    const upperGapCenters = T.upperGaps.map((gap) => (gap.x0 + gap.x1) / 2).sort((a, b) => a - b);
+    for (let i = 1; i < upperGapCenters.length; i++) {
+      if (upperGapCenters[i] - upperGapCenters[i - 1] < C.UPPER_GAP_MIN_SPACING) {
+        problems.push(`seed ${seed}: gold-rail gaps are too close for a full ceiling glide`);
+      }
+    }
     // level on average: waves around 0, never a long slide down (or up)
     // no drift: the first kilometre and the last sit at the same height on average,
     // and the waves stay within bounds in between

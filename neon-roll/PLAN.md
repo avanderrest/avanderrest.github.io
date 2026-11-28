@@ -21,8 +21,9 @@ Good feels like: a chain of Perfects where the ball barely touches down between 
 - A smooth gold glide rail follows the track's slow height drift, 17–35 m above it, in
   repeating waves. It uses the same rolling, curve-launch, and gap-release physics as the
   normal line; if the ball reaches either side, it can ride along that line. The underside
-  holds through slightly sharper curves before releasing. Gaps sit on wave crests or
-  descending slopes, away from likely landing targets on the lower line. The rail shares
+  holds for half a wave, then its extra grip fades back to normal over the next wave.
+  Gaps are at least two waves apart, and sit on wave crests or descending slopes, away
+  from likely landing targets on the lower line. The rail shares
   the lower track's course-wide color progression. In Air Time, reaching new height
   thresholds reveals more rideable copies above it, using the same waves and gaps.
 - **Snakes & Ladders** (the Gaps mode until 2026-10-14, Amber's idea): 2000 m to a finish

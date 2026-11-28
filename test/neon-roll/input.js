@@ -216,38 +216,54 @@ return (async () => {
   N.freeze(true);
   S().held = false;
   S().streak = 0;
-  let stickyX = null, stickyShape = null, stickySpeed = 0;
+  let stickyX = null, stickyShape = null, stickyC = 0, stickyCurvature = 0;
   for (let x = 0; x < 20000; x += 20) {
     if (N.track.upperAt(x) == null || N.track.upperAt(x + 80) == null) continue;
     const shape = N.track.upperShape(x, {});
     const c = 1 / Math.sqrt(1 + shape.dy * shape.dy);
     const undersideCurvature = -shape.ddy * c * c * c;
     if (undersideCurvature >= 0) continue;
-    const speedSq = N.constants.AIR_G * c / -undersideCurvature * 1.08;
-    if (speedSq > 2800 * 2800) continue;
+    const gripNeededAt2800 = 2800 * 2800 / (N.constants.AIR_G * c / -undersideCurvature);
+    if (gripNeededAt2800 < N.constants.CEILING_STICKINESS * 0.85
+      || gripNeededAt2800 > N.constants.CEILING_STICKINESS * 0.95) continue;
     stickyX = x;
     stickyShape = shape;
-    stickySpeed = Math.sqrt(speedSq);
+    stickyC = c;
+    stickyCurvature = undersideCurvature;
     break;
   }
   if (stickyX == null) problems.push('no curved gold-rail section for ceiling-stickiness test');
   else {
-    const b = S().ball;
-    const c = 1 / Math.sqrt(1 + stickyShape.dy * stickyShape.dy);
-    b.on = false;
-    b.x = stickyX;
-    b.y = stickyShape.y - N.constants.R;
-    b.s = stickySpeed;
-    b.vx = stickySpeed * c;
-    b.vy = stickySpeed * stickyShape.dy * c;
-    b.offx = 0;
-    b.offy = 0;
-    S().upperOn = true;
-    S().upperSide = -1;
-    S().upperCooldown = 0;
-    S().landT = S().t - 1;
-    N.step(N.constants.STEP);
-    if (!S().upperOn) problems.push('ceiling glide released at a curve the added stickiness should hold');
+    const ceilingStays = (factor, distance) => {
+      N.start('airtime', { seed: 792 });
+      N.freeze(true);
+      const b = S().ball;
+      const speed = Math.sqrt(N.constants.AIR_G * stickyC / -stickyCurvature * factor);
+      b.on = false;
+      b.x = stickyX;
+      b.y = stickyShape.y - N.constants.R;
+      b.s = speed;
+      b.vx = speed * stickyC;
+      b.vy = speed * stickyShape.dy * stickyC;
+      b.offx = 0;
+      b.offy = 0;
+      S().upperOn = true;
+      S().upperSide = -1;
+      S().upperCooldown = 0;
+      S().ceilingGlideDistance = distance;
+      S().landT = S().t - 1;
+      N.step(N.constants.STEP);
+      return S().upperOn;
+    };
+    const strongGrip = N.constants.CEILING_STICKINESS;
+    if (!ceilingStays(strongGrip * 0.9, 0)) problems.push('ceiling glide released before its extra grip began');
+    else if (S().ceilingGlideDistance <= 0) problems.push('ceiling glide distance did not accumulate');
+    const fadeMidpoint = N.constants.CEILING_GLIDE_HOLD + N.constants.CEILING_GLIDE_FADE / 2;
+    const fadeEnd = N.constants.CEILING_GLIDE_HOLD + N.constants.CEILING_GLIDE_FADE;
+    if (!ceilingStays(strongGrip * 0.9, N.constants.CEILING_GLIDE_HOLD)) problems.push('ceiling glide lost its extra grip before the half-wave hold ended');
+    if (ceilingStays(strongGrip * 0.9, fadeMidpoint)) problems.push('ceiling glide grip did not weaken halfway through its fade');
+    if (!ceilingStays(strongGrip * 0.4, fadeMidpoint)) problems.push('ceiling glide did not retain some grip during its fade');
+    if (ceilingStays(strongGrip * 0.4, fadeEnd)) problems.push('ceiling glide grip did not return to normal after its fade');
   }
   N.start('airtime', { seed: 792 });
   N.freeze(true);

@@ -43,11 +43,14 @@ export function createRoll({ save, on = () => {}, pickSeed = () => (Math.random(
   const HOLD_G = 1.6;                       // gravity multiplier while held on the track
   const DIVE_G = 2.6;                       // ... and while held in the air
   const UPPER_COOLDOWN = 0.6;               // prevent an immediate reattach after leaving the rail
-  const CEILING_STICKINESS = 1.15;          // the underside tolerates slightly sharper curves before release
+  const CEILING_STICKINESS = 20;            // temporary grip keeps the underside attached
   const UPPER_MAX = 35 * PX_PER_M;
   const UPPER_BASE = 1040;
   const UPPER_AMPLITUDE = 360;
   const UPPER_WAVE = 2400;
+  const UPPER_GAP_MIN_SPACING = UPPER_WAVE * 2;
+  const CEILING_GLIDE_HOLD = UPPER_WAVE / 2;
+  const CEILING_GLIDE_FADE = UPPER_WAVE;
   const UPPER_FIRST_UNLOCK = UPPER_MAX + 200;
   const UPPER_LAYER_SPACING = 900;
   const DRAG = 0.00014;                     // quadratic air drag (per px)
@@ -523,7 +526,7 @@ export function createRoll({ save, on = () => {}, pickSeed = () => (Math.random(
         for (let cycle = nearCycle - 2; cycle <= nearCycle + 5; cycle++) {
           for (const phase of pendingUpperGap.phases) {
             const center = (cycle + phase) * UPPER_WAVE - upperPhase;
-            if (center < lastUpperGapCenter + 1500 || center + pendingUpperGap.width / 2 > limit) continue;
+            if (center < lastUpperGapCenter + UPPER_GAP_MIN_SPACING || center + pendingUpperGap.width / 2 > limit) continue;
             candidates.push({ center, phase });
           }
         }
@@ -546,7 +549,7 @@ export function createRoll({ save, on = () => {}, pickSeed = () => (Math.random(
         }
 
         pendingUpperGap = null;
-        upperGapPlanX += 1500 + upperRnd() * 700;
+        upperGapPlanX += UPPER_GAP_MIN_SPACING + upperRnd() * UPPER_WAVE;
       }
     }
 
@@ -585,7 +588,7 @@ export function createRoll({ save, on = () => {}, pickSeed = () => (Math.random(
     clock: 0, penalty: 0, chaseX: 0, falls: 0, gaps: 0, slams: 0, maxAir: 0, maxHeight: 0, ladders: 0, snakes: 0,
     overT: 0, overReason: '', newBest: {}, paused: false, lastLip: null, landT: -1, bestX: 0, noProgT: 0, flow: 0,
     buff: 1,                                // Race: the rubber band's nudge to cruising speed
-    upperOn: false, upperCooldown: 0, upperSide: 0, upperIndex: 0, upperLines: 1, saveBestT: 0,
+    upperOn: false, upperCooldown: 0, upperSide: 0, upperIndex: 0, upperLines: 1, ceilingGlideDistance: 0, saveBestT: 0,
   };
   const O = { y: 0, dy: 0, ddy: 0 };        // scratch for physics
   const Q = { y: 0, dy: 0, ddy: 0 };        // scratch for the camera and drawing
@@ -604,7 +607,7 @@ export function createRoll({ save, on = () => {}, pickSeed = () => (Math.random(
       held: false, noProgT: 0, flow: 0, landT: -1, t: 0, dist: 0, bonus: 0, runShards: 0, streak: 0, perfects: 0, fever: 0,
       clock: 0, airSec: 0, penalty: 0, falls: 0, gaps: 0, slams: 0, maxAir: 0, maxHeight: 0, ladders: 0, snakes: 0,
       chaseX: S.ball.x - CHASE_OPEN, overT: 0, overReason: '', newBest: {}, buff: 1,
-      upperOn: false, upperCooldown: 0, upperSide: 0, upperIndex: 0, upperLines: 1, saveBestT: 0,
+      upperOn: false, upperCooldown: 0, upperSide: 0, upperIndex: 0, upperLines: 1, ceilingGlideDistance: 0, saveBestT: 0,
     });
     S.bestX = S.ball.x;
     S.seed = seed;
@@ -800,7 +803,9 @@ export function createRoll({ save, on = () => {}, pickSeed = () => (Math.random(
     if (!T.upperSurface(b.x, O, S.upperIndex)) T.upperShape(b.x, O, S.upperIndex);
     const m = O.dy, c = 1 / Math.sqrt(1 + m * m);
     const curv = side * O.ddy * c * c * c;
-    const releaseThreshold = airG(S.held) * c * (side < 0 ? CEILING_STICKINESS : 1);
+    const fade = clamp((S.ceilingGlideDistance - CEILING_GLIDE_HOLD) / CEILING_GLIDE_FADE, 0, 1);
+    const stickiness = side < 0 ? lerp(CEILING_STICKINESS, 1, fade) : 1;
+    const releaseThreshold = airG(S.held) * c * stickiness;
     if (curv < 0 && S.t - S.landT > SETTLE && b.s * b.s * -curv > releaseThreshold) {
       const nx = b.x + b.s * c * dt;
       T.upperShape(nx, Q, S.upperIndex);
@@ -813,6 +818,7 @@ export function createRoll({ save, on = () => {}, pickSeed = () => (Math.random(
     }
     const { c: tangentX, sn } = rollSpeedStep(dt, m);
     const nx = b.x + b.s * tangentX * dt;
+    const distance = Math.abs(nx - b.x);
     b.ang -= b.s * dt / R;
     if (!T.upperSurface(nx, Q, S.upperIndex)) T.upperShape(nx, Q, S.upperIndex);
     b.x = nx;
@@ -822,6 +828,7 @@ export function createRoll({ save, on = () => {}, pickSeed = () => (Math.random(
       S.upperCooldown = UPPER_COOLDOWN;
       return;
     }
+    if (side < 0) S.ceilingGlideDistance += distance;
     b.vx = b.s * tangentX;
     b.vy = b.s * sn;
     b.spin = -b.s / R;
@@ -844,7 +851,7 @@ export function createRoll({ save, on = () => {}, pickSeed = () => (Math.random(
 
   function leaveGround() {
     const b = S.ball;
-    b.on = false; S.upperOn = false; S.upperSide = 0; S.upperIndex = 0; b.air = 0;
+    b.on = false; S.upperOn = false; S.upperSide = 0; S.upperIndex = 0; S.ceilingGlideDistance = 0; b.air = 0;
     b.spin = -Math.hypot(b.vx, b.vy) * Math.sign(b.vx || 1) / R;
   }
 
@@ -876,6 +883,7 @@ export function createRoll({ save, on = () => {}, pickSeed = () => (Math.random(
       const c = 1 / Math.sqrt(1 + Q.dy * Q.dy), sn = Q.dy * c;
       S.upperOn = true;
       S.upperIndex = upperTarget.line;
+      S.ceilingGlideDistance = 0;
       S.landT = S.t;
       b.y = upperY + S.upperSide * R;
       b.s = clamp(b.vx * c + b.vy * sn, -MAX_SPEED, MAX_SPEED);
@@ -1081,7 +1089,7 @@ export function createRoll({ save, on = () => {}, pickSeed = () => (Math.random(
      followed the button leapt to the dive spot on a press and back on a release.) */
 
   return {
-    mulberry32, hsl, skinRGB, makeTrack, newBall, resetWorld, startRun, finish, tick, rollStep, takeOff, leaveGround, flyStep, touchDown, judge, ignite, fell, predictLanding, PX_PER_M, STEP, G, AIR_G, CRUISE, FLOW_SPEED, FLOW_MAX, FLOW_POP, BASE_POP, CRUISE_PULL, CRUISE_EASE, CLIMB_ASSIST, CRUISE_FLOOR, HOLD_G, DIVE_G, DRAG, ROLL, MAX_SPEED, R, PERFECT_DEG, GOOD_DEG, GLIDE_STREAK, GLIDE_G, SETTLE, HOP_AIR, GOOD_KEEP, SLAM_MIN, LIP_KINK, LIP_CURVE, BOOST_MARGIN, LAND_SLOPE, LAND_RUN, RAMP_Q, RIPPLE, RIPPLE_SLOPE, BIG_HILL, BIG_SLOPE, SWELL_MIN, SWELL_HOLD, BIG_WAVE, LAUNCH_KEEP, REACH_FIT, PERFECT_KICK, FEVER_STREAK, FEVER_TIME, FEVER_KICK, FEVER_PUSH, BIG_AIR, START_SPEED, CHASE_START, CHASE_RAMP, CHASE_MAX, CHASE_LAG, CHASE_OPEN, SPRINT_M, SPRINT_SEED, SPRINT_FALL, LADDERS_M, LADDER_M, SNAKE_M, padAt, warp, RACE_M, RACE_FULL, RACE_LEAD, RACE_CHASE, rubberBand, NO_PROGRESS, PROGRESS_PX, RESPAWN_SPEED, FALL_DEPTH, ZONE_M, LEAD_FROM, UPPER_FIRST_UNLOCK, UPPER_LAYER_SPACING, MODES, ZONES, SKINS, LIME, RED, FIRE, WHITE, clamp, lerp, rgba, mix, S, O, Q, cruise, gliding, airG,
+    mulberry32, hsl, skinRGB, makeTrack, newBall, resetWorld, startRun, finish, tick, rollStep, takeOff, leaveGround, flyStep, touchDown, judge, ignite, fell, predictLanding, PX_PER_M, STEP, G, AIR_G, CRUISE, FLOW_SPEED, FLOW_MAX, FLOW_POP, BASE_POP, CRUISE_PULL, CRUISE_EASE, CLIMB_ASSIST, CRUISE_FLOOR, HOLD_G, DIVE_G, DRAG, ROLL, MAX_SPEED, R, PERFECT_DEG, GOOD_DEG, GLIDE_STREAK, GLIDE_G, SETTLE, HOP_AIR, GOOD_KEEP, SLAM_MIN, LIP_KINK, LIP_CURVE, BOOST_MARGIN, LAND_SLOPE, LAND_RUN, RAMP_Q, RIPPLE, RIPPLE_SLOPE, BIG_HILL, BIG_SLOPE, SWELL_MIN, SWELL_HOLD, BIG_WAVE, LAUNCH_KEEP, REACH_FIT, PERFECT_KICK, FEVER_STREAK, FEVER_TIME, FEVER_KICK, FEVER_PUSH, BIG_AIR, START_SPEED, CHASE_START, CHASE_RAMP, CHASE_MAX, CHASE_LAG, CHASE_OPEN, SPRINT_M, SPRINT_SEED, SPRINT_FALL, LADDERS_M, LADDER_M, SNAKE_M, padAt, warp, RACE_M, RACE_FULL, RACE_LEAD, RACE_CHASE, rubberBand, NO_PROGRESS, PROGRESS_PX, RESPAWN_SPEED, FALL_DEPTH, ZONE_M, LEAD_FROM, UPPER_WAVE, UPPER_GAP_MIN_SPACING, CEILING_STICKINESS, CEILING_GLIDE_HOLD, CEILING_GLIDE_FADE, UPPER_FIRST_UNLOCK, UPPER_LAYER_SPACING, MODES, ZONES, SKINS, LIME, RED, FIRE, WHITE, clamp, lerp, rgba, mix, S, O, Q, cruise, gliding, airG,
     selectMode,
   };
 }
