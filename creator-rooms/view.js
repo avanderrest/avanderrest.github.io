@@ -8,7 +8,7 @@
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
-import { createCastle, decodeAll, GRID, CELL } from './sim.js';
+import { createCastle, decodeAll, GRID, CELL, STOREY, FLOORS, UPPER, STAIR_FOOT, STAIR_TURN, STAIR_TOP } from './sim.js';
 import { PIECES, PALETTE, NPCS, NPC_TYPES, ROYALS, footprint, DIRS, edgeInfo, seats, workspots } from './pieces.js';
 import * as models from './models.js';
 import { store, setting } from '../lib/save.js';
@@ -27,6 +27,7 @@ const STICK_R = 50;                            // px the knob can travel
 const STEP_EVERY = 1.15;                       // world units between footsteps
 const SAVE_EVERY = 2;                          // seconds between saves while walking
 const PHASE_SECONDS = { day: 5 * 60, night: 3 * 60 };  // the automatic day/night cycle
+const LIGHT_FADE = 30;                        // seconds for the sky and lamps to cross between phases
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('screen'), stage = $('stage');
@@ -90,9 +91,21 @@ const world = new THREE.Group();                // sim coordinates: 0..48 on x a
 world.position.set(-HALF, 0, -HALF);
 scene.add(world);
 world.add(models.baseplate());
-let castle = null, builtVersion = -1;
+let castle = null, upperCastle = null, builtVersion = -1;
 const hero = models.figure();
 world.add(hero);
+
+// A small pool of warm lights follows the nearest standing torches at night in walk mode.
+// Keeping the pool fixed avoids rebuilding shaders every time the castle changes; the
+// cutaway decides which walls are still up, so a cut-down torch does not light the room.
+const TORCH_LIGHTS = 4;
+const torchLights = Array.from({ length: TORCH_LIGHTS }, () => {
+  const light = new THREE.PointLight('#ffb55e', 0, 8.5, 2);
+  light.castShadow = false;
+  light.visible = false;
+  world.add(light);
+  return light;
+});
 
 const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true;
@@ -136,6 +149,7 @@ const ui = {
   hover: null,                   // the cell under the pointer or last tapped: { x, z }
   edge: null,                    // the wall under the pointer: { axis, gx, gz, r }
   walls: 'cut',                  // build mode: 'cut' | 'full'
+  floor: 0,                      // build mode: 0 ground, 1 second storey, 2 third storey
   view: 'third',                 // walk mode: 'third' | 'first'
   yaw: 0, pitch: -0.18,          // walk mode look
   keys: new Set(), stick: { x: 0, y: 0 },
@@ -166,7 +180,8 @@ function npcState(n) {
   if (!s) {
     s = {
       x: (n.x + 0.5) * CELL, z: (n.z + 0.5) * CELL,
-      cell: [n.x, n.z], yaw: -(n.r & 3) * Math.PI / 2,
+      cell: [n.x, n.z], floor: n.y || 0, liftFrom: (n.y || 0) * UPPER, liftTo: (n.y || 0) * UPPER,
+      yaw: -(n.r & 3) * Math.PI / 2,
       mode: 'idle', timer: 0.6 + Math.random() * 1.4, talkCool: 0,
       partner: null, meet: null, heldBy: null, intent: null,
       fromCell: null, path: null, leg: 0, from: null, to: null, travel: 0, duration: 0,
@@ -179,9 +194,10 @@ function npcState(n) {
   return s;
 }
 function npcActors() {
-  if (!castle) return [];
-  return castle.group.children.filter((o) => o.userData && o.userData.npc)
-    .map((obj) => ({ obj, npc: obj.userData.npc, s: npcState(obj.userData.npc) }));
+  if (!castle || !castle.groups) return [];
+  return castle.groups.flatMap((group) => group.children
+    .filter((o) => o.userData && o.userData.npc)
+    .map((obj) => ({ obj, npc: obj.userData.npc, s: npcState(obj.userData.npc) })));
 }
 const npcYaw = (dx, dz) => -Math.atan2(dx, -dz);        // the model faces -z
 function faceNpc(s, dx, dz, dt) {
@@ -193,7 +209,14 @@ function faceNpc(s, dx, dz, dt) {
 function poseNpc(a) {
   const u = a.obj.userData, s = a.s;
   if (!u || !u.body) return;
-  a.obj.position.set(s.x, models.FLOOR_T, s.z);
+  const floor = Math.max(0, Math.min(FLOORS - 1, s.floor || 0));
+  const want = castle && castle.groups ? castle.groups[floor] : null;
+  if (want && a.obj.parent !== want) want.add(a.obj);   // a climber changes storey with the flight
+  const base = (a.obj.parent && a.obj.parent.position.y) || 0;
+  let lift = floor * UPPER;
+  if (s.mode === 'walk' && s.liftFrom != null)
+    lift = s.liftFrom + (s.liftTo - s.liftFrom) * Math.max(0, Math.min(1, s.travel / (s.duration || 1)));
+  a.obj.position.set(s.x, models.FLOOR_T + lift - base, s.z);
   a.obj.rotation.y = s.yaw;
   a.obj.visible = s.mode !== 'away';                 // gone home for the night
   const swing = s.mode === 'walk' ? Math.sin(s.time * 9) * 0.55 : 0;
@@ -201,9 +224,9 @@ function poseNpc(a) {
     : Math.sin(s.time * 2) * 0.012 + s.sleep * Math.sin(s.time * 1.3) * 0.008;
   const chatting = s.mode === 'talk';
   const job = s.mode === 'work' || (s.mode === 'sit' && s.job) ? s.job : null;
-  u.body.position.set(0, -0.22 * s.sit + bob, 0.03 * s.sit);   // hips meet the chair seat
-  u.body.rotation.set(0, 0, 0);
-  if (u.head) u.head.rotation.set(0.45 * s.sleep, 0, chatting ? Math.sin(s.time * 6) * 0.1 : 0);
+  u.body.position.set(0, -0.22 * s.sit - 0.14 * s.sleep + bob, 0.03 * s.sit);
+  u.body.rotation.set(-1.15 * s.sleep, 0, 0);   // sleepers recline; a bed also lowers the hips
+  if (u.head) u.head.rotation.set(0.15 * s.sleep, 0, chatting ? Math.sin(s.time * 6) * 0.1 : 0);
   u.legs.forEach((leg, i) => { leg.rotation.x = 0.85 * s.sit + (i ? -swing : swing); });
   u.arms.forEach((arm, i) => {
     arm.rotation.x = chatting ? Math.sin(s.time * 7 + i * 2) * 0.18 : (i ? -swing * 0.8 : swing * 0.8);
@@ -231,39 +254,51 @@ function poseNpc(a) {
 }
 function syncNpcActors() { npcActors().forEach(poseNpc); }
 
-// A cell-to-cell graph: only inside one room or through an Arch (or an open secret door).
-function npcNeighbours(x, z) {
-  const L = sim.layout(), out = [];
+// A cell-to-cell graph across every floor: inside one room, through an Arch (or an open
+// secret door), and up or down a stair through the landing it lends to the floor above.
+function npcNeighbours(floor, x, z) {
+  const L = sim.layout(floor), out = [];
+  if (!L || L.owner[z * GRID + x] < 0) return out;
   for (const [dx, dz] of DIRS) {
     const nx = x + dx, nz = z + dz;
-    if (!L || nx < 0 || nz < 0 || nx >= GRID || nz >= GRID || L.owner[nz * GRID + nx] < 0) continue;
-    const k = sim.between(x, z, nx, nz);
-    if (k === 'open' || k === 'door') out.push([nx, nz]);
+    if (!inGrid(nx, nz) || L.owner[nz * GRID + nx] < 0) continue;
+    const k = sim.between(x, z, nx, nz, floor);
+    if (k === 'open' || k === 'door') out.push([floor, nx, nz]);
   }
+  const wx = (x + 0.5) * CELL, wz = (z + 0.5) * CELL;
+  if (floor + 1 < FLOORS && sim.stairsAt(wx, wz, floor) >= 0) out.push([floor + 1, x, z]);
+  // A cell holding both a new stair and the landing below it offers both flights. One
+  // leads up to the next storey, the other down to the floor the landing was lent from.
+  if (floor > 0 && (sim.landingStair(wx, wz, floor) >= 0 ||
+      (L.landings.has(z * GRID + x) && sim.stairsAt(wx, wz, floor - 1) >= 0)))
+    out.push([floor - 1, x, z]);
   return out;
 }
-// The cells a person can actually walk through to reach another cell: inside one room, or
-// from cell to cell through an Arch (or an opened secret door). A route is found before anyone
-// sets off to sit or to say hello, so neither a chair nor a chat needs a wall crossed.
+const inGrid = (x, z) => x >= 0 && z >= 0 && x < GRID && z < GRID;
+// The nodes a person can actually walk through to reach another cell. A route is found
+// before anyone sets off, so a chair, a chat or a bed on another floor is still reachable.
 function npcCells(from, to) {
-  const [fx, fz] = from, [tx, tz] = to;
-  const key = (x, z) => z * GRID + x;
-  if (!sim.layout() || fx < 0 || fz < 0 || fx >= GRID || fz >= GRID ||
-      tx < 0 || tz < 0 || tx >= GRID || tz >= GRID) return null;
-  if (fx === tx && fz === tz) return [[fx, fz]];
-  const prev = new Map([[key(fx, fz), -1]]), queue = [from];
+  const [ff, fx, fz] = from, [tf, tx, tz] = to;
+  const key = ([f, x, z]) => `${f}:${x},${z}`;
+  if (ff < 0 || ff >= FLOORS || tf < 0 || tf >= FLOORS ||
+      !inGrid(fx, fz) || !inGrid(tx, tz) || !sim.layout(ff) || !sim.layout(tf)) return null;
+  if (ff === tf && fx === tx && fz === tz) return [[ff, fx, fz]];
+  const prev = new Map([[key(from), -1]]), queue = [from];
   while (queue.length) {
-    const [x, z] = queue.shift();
-    for (const [nx, nz] of npcNeighbours(x, z)) {
-      const k = key(nx, nz);
+    const node = queue.shift();
+    for (const next of npcNeighbours(...node)) {
+      const k = key(next);
       if (prev.has(k)) continue;
-      prev.set(k, key(x, z));
-      if (nx === tx && nz === tz) {
+      prev.set(k, key(node));
+      if (k === key(to)) {
         const path = [];
-        for (let at = k; at !== -1; at = prev.get(at)) path.push([at % GRID, Math.floor(at / GRID)]);
+        for (let at = k; at !== -1; at = prev.get(at)) {
+          const [f, x, z] = at.split(/[:,]/).map(Number);
+          path.push([f, x, z]);
+        }
         return path.reverse();
       }
-      queue.push([nx, nz]);
+      queue.push(next);
     }
   }
   return null;
@@ -274,38 +309,50 @@ function npcPointInCell(x, z, cx, cz) {
   return [Math.max(cx * CELL + m, Math.min((cx + 1) * CELL - m, x)),
     Math.max(cz * CELL + m, Math.min((cz + 1) * CELL - m, z))];
 }
-// A route is a list of cell centres, preceded by the current cell's centre if the person is
-// sitting or standing off-centre, and followed by an approach point if one was given.
+// A route is a list of floor-tagged cell centres, preceded by the current cell's centre if
+// the person is sitting or standing off-centre, and followed by an approach point if given.
 function npcWaypoints(s, cells, last) {
-  const pts = [], centre = [(s.cell[0] + 0.5) * CELL, (s.cell[1] + 0.5) * CELL];
-  if (Math.hypot(s.x - centre[0], s.z - centre[1]) > 0.05) pts.push(centre);
-  for (const [x, z] of cells.slice(1)) pts.push([(x + 0.5) * CELL, (z + 0.5) * CELL]);
+  const pts = [], start = cells[0], centre = [(start[1] + 0.5) * CELL, (start[2] + 0.5) * CELL];
+  if (Math.hypot(s.x - centre[0], s.z - centre[1]) > 0.05)
+    pts.push({ x: centre[0], z: centre[1], floor: start[0] });
+  for (let i = 1; i < cells.length; i++) {
+    const [floor, x, z] = cells[i], [lastFloor, lx, lz] = cells[i - 1];
+    // Through a doorway, aim at the opening itself: a stair Arch is not in the wall's middle.
+    if (floor === lastFloor && Math.abs(x - lx) + Math.abs(z - lz) === 1) {
+      const [cx, cz] = sim.crossingAt(lx, lz, x, z, floor);
+      pts.push({ x: cx, z: cz, floor });
+    }
+    pts.push({ x: (x + 0.5) * CELL, z: (z + 0.5) * CELL, floor, climb: floor !== lastFloor });
+  }
   if (last) {
-    const goal = cells[cells.length - 1];
-    pts.push(npcPointInCell(last[0], last[1], goal[0], goal[1]));
+    const goal = cells[cells.length - 1], p = npcPointInCell(last[0], last[1], goal[1], goal[2]);
+    pts.push({ x: p[0], z: p[1], floor: goal[0] });
   }
   return pts;
 }
 function beginNpcRoute(a, cells, last, intent, extra = {}) {
   const path = npcWaypoints(a.s, cells, last);
   if (!path.length) return false;
+  const goal = cells[cells.length - 1], startFloor = cells[0][0];
   Object.assign(a.s, {
-    mode: 'walk', fromCell: a.s.cell.slice(), cell: cells[cells.length - 1].slice(),
-    path, leg: 0, intent, seat: null, seatGoal: null, meet: null, sitDir: null,
-    work: null, workGoal: null, job: null, ...extra,
+    mode: 'walk', fromCell: a.s.cell.slice(), cell: [goal[1], goal[2]],
+    floor: startFloor, path, leg: 0, intent, seat: null, seatGoal: null, meet: null, sitDir: null,
+    work: null, workGoal: null, job: null, liftFrom: startFloor * UPPER, liftTo: startFloor * UPPER,
+    ...extra,
   });
   beginNpcLeg(a.s, path[0]);
-  faceNpc(a.s, path[0][0] - a.s.x, path[0][1] - a.s.z, 1);
+  faceNpc(a.s, path[0].x - a.s.x, path[0].z - a.s.z, 1);
   return true;
 }
 // The chairs in the room the person is standing in. A bench or chair can only hold one
 // person at a time, and every seat belongs to a single piece, so reaching one never needs a
 // doorway.
-function npcSeats(x, z, actors, a) {
-  const L = sim.layout(), owner = L.owner[z * GRID + x];
+function npcSeats(a, actors) {
+  const floor = a.s.floor, [x, z] = a.s.cell, L = sim.layout(floor);
+  const owner = L.owner[z * GRID + x];
   const p = owner >= 0 ? sim.pieces[owner] : null;
-  if (!p || PIECES[p.t].edge) return [];
-  return seats(p.t, p.x, p.z, p.r, CELL, L).filter((seat) => {
+  if (!p || (p.y || 0) !== floor || PIECES[p.t].edge) return [];
+  return seats(p.t, p.x, p.z, p.r, CELL, L).map((seat) => ({ ...seat, floor })).filter((seat) => {
     const [sx, sz] = sim.cellOf(seat.x, seat.z);
     return L.owner[sz * GRID + sx] === owner &&
       !actors.some((o) => o !== a && (o.s.seat || o.s.seatGoal) &&
@@ -315,23 +362,30 @@ function npcSeats(x, z, actors, a) {
 // A person leaving a chair must first step back to the middle of their own cell; a straight
 // diagonal from a seat to a neighbouring room would cut the corner of a wall.
 function beginNpcLeg(s, to) {
-  s.from = [s.x, s.z]; s.to = to; s.travel = 0;
-  s.duration = Math.max(0.15, Math.hypot(to[0] - s.x, to[1] - s.z) / NPC_SPEED);
+  const fromFloor = s.floor, toFloor = to.floor == null ? fromFloor : to.floor;
+  s.from = [s.x, s.z]; s.to = [to.x, to.z]; s.travel = 0;
+  s.liftFrom = fromFloor * UPPER; s.liftTo = toFloor * UPPER;
+  s.floor = toFloor;
+  // A floor change is the stair flight, so it takes longer than the short hop across a cell.
+  s.duration = fromFloor === toFloor
+    ? Math.max(0.15, Math.hypot(to.x - s.x, to.z - s.z) / NPC_SPEED)
+    : 2.6 + Math.abs(toFloor - fromFloor) * 0.6;
 }
 function startNpcWalk(a, actors) {
-  const [cx, cz] = sim.cellOf(a.s.x, a.s.z);
-  const options = npcNeighbours(cx, cz).filter(([x, z]) =>
-    !actors.some((o) => o !== a && o.s.cell[0] === x && o.s.cell[1] === z));
+  const [cx, cz] = sim.cellOf(a.s.x, a.s.z), floor = a.s.floor;
+  const options = npcNeighbours(floor, cx, cz).filter(([f, x, z]) => f === floor &&
+    !actors.some((o) => o !== a && o.s.floor === f && o.s.cell[0] === x && o.s.cell[1] === z));
   if (!options.length) { a.s.timer = 1 + Math.random(); return false; }
-  const [x, z] = options[Math.floor(Math.random() * options.length)];
-  return beginNpcRoute(a, [[cx, cz], [x, z]], null, 'wander');
+  const [, x, z] = options[Math.floor(Math.random() * options.length)];
+  return beginNpcRoute(a, [[floor, cx, cz], [floor, x, z]], null, 'wander');
 }
 // Walk to the cell with the free chair, then to the spot beside it; only then sit down.
 function startNpcSit(a, actors, job = null) {
-  const [cx, cz] = sim.cellOf(a.s.x, a.s.z), options = npcSeats(cx, cz, actors, a);
+  const [cx, cz] = sim.cellOf(a.s.x, a.s.z), options = npcSeats(a, actors);
   if (!options.length) return false;
   const seat = options[Math.floor(Math.random() * options.length)];
-  const [sx, sz] = sim.cellOf(seat.x, seat.z), cells = npcCells([cx, cz], [sx, sz]);
+  const [sx, sz] = sim.cellOf(seat.x, seat.z);
+  const cells = npcCells([a.s.floor, cx, cz], [seat.floor, sx, sz]);
   if (!cells) return false;
   const beside = [seat.x + seat.face[0] * 0.45, seat.z + seat.face[1] * 0.45];
   if (!beginNpcRoute(a, cells, beside, 'sit', { seatGoal: seat, job })) { beginNpcSeat(a, seat, job); return true; }
@@ -339,21 +393,24 @@ function startNpcSit(a, actors, job = null) {
 }
 function beginNpcSeat(a, seat, job = null) {
   Object.assign(a.s, { mode: 'sit', timer: 4 + Math.random() * 3, seat,
-    cell: sim.cellOf(seat.x, seat.z), sitDir: seat.face, seatGoal: null, intent: null,
-    job, jobKind: job });
+    cell: sim.cellOf(seat.x, seat.z), floor: seat.floor,
+    liftFrom: seat.floor * UPPER, liftTo: seat.floor * UPPER,
+    sitDir: seat.face, seatGoal: null, intent: null, job, jobKind: job });
   faceNpc(a.s, seat.face[0], seat.face[1], 1);
 }
 // Work spots anywhere on the plate this role can walk to. A chef needs a kitchen, a royal
 // a throne and a merchant a hall; the guard and villager can make do with any room.
 function findNpcWork(kind, actors, a) {
-  const from = sim.cellOf(a.s.x, a.s.z), L = sim.layout(), out = [];
+  const from = [a.s.floor, ...sim.cellOf(a.s.x, a.s.z)], out = [];
   sim.pieces.forEach((p) => {
-    if (PIECES[p.t].edge) return;
-    for (const spot of workspots(p.t, p.x, p.z, p.r, CELL, L)) {
-      if (spot.kind !== kind) continue;
+    const floor = p.y || 0;
+    if (PIECES[p.t].edge || !sim.layout(floor)) return;
+    for (const raw of workspots(p.t, p.x, p.z, p.r, CELL, sim.layout(floor))) {
+      if (raw.kind !== kind) continue;
+      const spot = { ...raw, floor };
       if (actors.some((o) => o !== a && (o.s.workGoal || o.s.work) &&
           (o.s.workGoal || o.s.work).key === spot.key)) continue;
-      const [sx, sz] = sim.cellOf(spot.x, spot.z), cells = npcCells(from, [sx, sz]);
+      const [sx, sz] = sim.cellOf(spot.x, spot.z), cells = npcCells(from, [floor, sx, sz]);
       if (cells) out.push({ spot, cells });
     }
   });
@@ -369,11 +426,14 @@ function startNpcJob(a, actors) {
   return beginNpcRoute(a, cells, beside, 'job', { workGoal: spot });
 }
 function beginNpcJob(a, spot) {
+  const floor = spot.floor == null ? a.s.floor : spot.floor;
   Object.assign(a.s, {
     mode: spot.sit ? 'sit' : 'work', job: spot.kind, jobKind: spot.kind,
     timer: 6 + Math.random() * 4, work: spot,
     seat: spot.sit ? spot : null, sitDir: spot.sit ? spot.face : null,
-    cell: sim.cellOf(spot.x, spot.z), workGoal: null, seatGoal: null, intent: null,
+    cell: sim.cellOf(spot.x, spot.z), floor,
+    liftFrom: floor * UPPER, liftTo: floor * UPPER,
+    workGoal: null, seatGoal: null, intent: null,
     jobCool: 10 + Math.random() * 8,
   });
   faceNpc(a.s, spot.face[0], spot.face[1], 1);
@@ -381,7 +441,7 @@ function beginNpcJob(a, spot) {
 // One person sets off to stand beside the other; the other stays put until the chat starts.
 function startNpcApproach(a, b) {
   const [ax, az] = sim.cellOf(a.s.x, a.s.z), [bx, bz] = sim.cellOf(b.s.x, b.s.z);
-  const cells = npcCells([ax, az], [bx, bz]);
+  const cells = npcCells([a.s.floor, ax, az], [b.s.floor, bx, bz]);
   if (!cells) return false;
   let dx = a.s.x - b.s.x, dz = a.s.z - b.s.z;
   if (Math.abs(dx) + Math.abs(dz) < 1e-4) { dx = 1; dz = 0; }
@@ -427,29 +487,49 @@ function outsidePoint(d) {
   return [(d.x + 0.5) * CELL + d.dx * 2.4, (d.z + 0.5) * CELL + d.dz * 2.4];
 }
 function startNpcLeave(a) {
-  const from = sim.cellOf(a.s.x, a.s.z);
-  const doors = outsideDoors().filter((d) => npcCells(from, [d.x, d.z]));
+  const from = [a.s.floor, ...sim.cellOf(a.s.x, a.s.z)];
+  const doors = outsideDoors().filter((d) => npcCells(from, [0, d.x, d.z]));
   if (!doors.length) return false;
   const exit = doors[Math.floor(Math.random() * doors.length)];
-  return beginNpcRoute(a, npcCells(from, [exit.x, exit.z]), null, 'leave', { exit });
+  return beginNpcRoute(a, npcCells(from, [0, exit.x, exit.z]), null, 'leave', { exit });
 }
 function beginNpcSleep(a, seat) {
+  const floor = seat && seat.floor != null ? seat.floor : a.s.floor;
   Object.assign(a.s, {
     mode: 'sleep', timer: 0, seat: seat || null, sitDir: seat ? seat.face : null,
-    cell: seat ? sim.cellOf(seat.x, seat.z) : a.s.cell.slice(),
+    cell: seat ? sim.cellOf(seat.x, seat.z) : a.s.cell.slice(), floor,
+    liftFrom: floor * UPPER, liftTo: floor * UPPER,
     seatGoal: null, intent: null, sleep: 0, work: null, workGoal: null, job: null, jobKind: null,
   });
   if (seat) faceNpc(a.s, seat.face[0], seat.face[1], 1);
 }
+// The nearest free bed the person can actually reach, even through Arches into another
+// room. Sitting down for the night must not need a bed in the very cell they happen to be in.
+function findNpcBed(a, actors, from) {
+  const options = [];
+  sim.pieces.forEach((p) => {
+    const floor = p.y || 0;
+    if (PIECES[p.t].edge || !sim.layout(floor)) return;
+    seats(p.t, p.x, p.z, p.r, CELL, sim.layout(floor)).forEach((raw) => {
+      if (raw.kind !== 'bed') return;
+      const seat = { ...raw, floor };
+      if (actors.some((o) => o !== a && (o.s.seat || o.s.seatGoal) &&
+          (o.s.seat || o.s.seatGoal).key === seat.key)) return;
+      const [sx, sz] = sim.cellOf(seat.x, seat.z), cells = npcCells(from, [floor, sx, sz]);
+      if (cells) options.push({ seat, cells });
+    });
+  });
+  options.sort((x, y) => x.cells.length - y.cells.length);
+  return options[0] || null;
+}
 function startNpcSleep(a, actors) {
-  const [cx, cz] = sim.cellOf(a.s.x, a.s.z), options = npcSeats(cx, cz, actors, a);
-  if (options.length) {
-    const seat = options[Math.floor(Math.random() * options.length)];
-    const [sx, sz] = sim.cellOf(seat.x, seat.z), cells = npcCells([cx, cz], [sx, sz]);
+  const from = [a.s.floor, ...sim.cellOf(a.s.x, a.s.z)], bed = findNpcBed(a, actors, from);
+  if (bed) {
+    const { seat, cells } = bed;
     const beside = [seat.x + seat.face[0] * 0.45, seat.z + seat.face[1] * 0.45];
-    if (cells && beginNpcRoute(a, cells, beside, 'sleep', { seatGoal: seat })) return true;
+    if (beginNpcRoute(a, cells, beside, 'sleep', { seatGoal: seat })) return true;
   }
-  beginNpcSleep(a, null);                    // no bed here: curl up where they stand
+  beginNpcSleep(a, null);                    // no free bed within reach: curl up where they stand
   return true;
 }
 function wakeNpc(a) {
@@ -466,9 +546,10 @@ function startNpcReturn(a) {
   if (!exit) { wakeNpc(a); return; }
   const out = outsidePoint(exit), inside = [(exit.x + 0.5) * CELL, (exit.z + 0.5) * CELL];
   a.s.x = out[0]; a.s.z = out[1]; a.s.cell = [exit.x, exit.z];
+  a.s.floor = a.s.liftFrom = a.s.liftTo = 0;    // they come back in through a ground-floor Arch
   faceNpc(a.s, inside[0] - out[0], inside[1] - out[1], 1);
   Object.assign(a.s, {
-    mode: 'walk', path: [inside], leg: 0, intent: 'returnEntry', exit,
+    mode: 'walk', path: [{ x: inside[0], z: inside[1], floor: 0 }], leg: 0, intent: 'returnEntry', exit,
     fromCell: null, seat: null, seatGoal: null, sitDir: null, sleep: 0,
     work: null, workGoal: null, job: null, jobKind: null,
   });
@@ -476,18 +557,26 @@ function startNpcReturn(a) {
 }
 function syncNpcNight(a, actors) {
   const s = a.s, night = isNight(), was = s.night;
-  if (was === night) return;
-  s.night = night;
-  if (night) {
-    if (goesHome(a.npc) && startNpcLeave(a)) return;
-    // A villager with no outside Arch cannot leave, and a guard on duty beds down inside.
-    startNpcSleep(a, actors);
-  } else if (was === true) {
-    // Only a real sunrise wakes anyone. The first sync in daytime just records the flag;
-    // waking then would throw away a job someone was sent to do on the very first frame.
-    if (s.mode === 'away' || s.mode === 'leaveExit' || s.intent === 'leave') startNpcReturn(a);
-    else wakeNpc(a);
+  if (was !== night) {
+    s.night = night;
+    if (night) {
+      if (s.intent === 'returnEntry') return;   // let them get back in first; they then sleep
+      if (goesHome(a.npc) && startNpcLeave(a)) return;
+      // A villager with no outside Arch cannot leave, and a guard on duty beds down inside.
+      startNpcSleep(a, actors);
+    } else if (was === true) {
+      // Only a real sunrise wakes anyone. The first sync in daytime just records the flag;
+      // waking then would throw away a job someone was sent to do on the very first frame.
+      if (s.mode === 'away' || s.intent === 'leave' || s.intent === 'leaveExit') startNpcReturn(a);
+      else wakeNpc(a);
+    }
+    return;
   }
+  // Once night has fallen nobody wanders, chats or works while waiting for morning. Leave
+  // only the trips already under way alone: going out, coming back, or walking to a bed.
+  const travelling = s.intent === 'leave' || s.intent === 'leaveExit' ||
+    s.intent === 'returnEntry' || s.intent === 'sleep';
+  if (night && !travelling && s.mode !== 'sleep' && s.mode !== 'away') startNpcSleep(a, actors);
 }
 
 function animateNpcs(dt) {
@@ -528,17 +617,20 @@ function animateNpcs(dt) {
         workGoal: null,
       });
       if (intent === 'leave' && exit) {
-        const out = outsidePoint(exit);
+        const [ox, oz] = outsidePoint(exit), out = { x: ox, z: oz, floor: 0 };
         Object.assign(s, { mode: 'walk', path: [out], leg: 0, intent: 'leaveExit', exit });
         beginNpcLeg(s, out);
       } else if (intent === 'leaveExit') {
         s.mode = 'away'; s.awayTimer = 14 + Math.random() * 12; a.obj.visible = false;
       } else if (intent === 'returnEntry') {
         s.exit = null;
-        const home = [a.npc.x, a.npc.z];
-        const cells = npcCells([s.cell[0], s.cell[1]], home);
-        if (cells && (home[0] !== s.cell[0] || home[1] !== s.cell[1]))
-          beginNpcRoute(a, cells, null, 'wander');
+        if (isNight()) startNpcSleep(a, actors);  // came back before morning: stay for the night
+        else {
+          const home = [a.npc.y || 0, a.npc.x, a.npc.z];
+          const cells = npcCells([s.floor, s.cell[0], s.cell[1]], home);
+          if (cells && (home[2] !== s.cell[1] || home[1] !== s.cell[0] || home[0] !== s.floor))
+            beginNpcRoute(a, cells, null, 'wander');
+        }
       } else if (intent === 'sleep' && seat) beginNpcSleep(a, seat);
       else if (intent === 'job' && spot) beginNpcJob(a, spot);
       else if (intent === 'sit' && seat) beginNpcSeat(a, seat, job);
@@ -587,11 +679,11 @@ function animateNpcs(dt) {
       s.sleep = Math.max(0, s.sleep - dt * 2);
       s.timer -= dt;
       if (s.timer > 0) continue;
-      const from = sim.cellOf(s.x, s.z);
+      const from = [s.floor, ...sim.cellOf(s.x, s.z)];
       const other = actors.find((o) => o !== a && !o.s.partner && !o.s.heldBy &&
         (o.s.mode === 'idle' || o.s.mode === 'sit') &&
         s.talkCool <= 0 && o.s.talkCool <= 0 &&
-        npcCells(from, sim.cellOf(o.s.x, o.s.z)));
+        npcCells(from, [o.s.floor, ...sim.cellOf(o.s.x, o.s.z)]));
       if (other && startNpcApproach(a, other)) { /* walk over first, then talk */ }
       else if (s.jobCool <= 0 && Math.random() < 0.55 && startNpcJob(a, actors)) { /* each role has a job */ }
       else if (Math.random() < 0.45 && startNpcSit(a, actors)) { /* walk to the chair first */ }
@@ -612,6 +704,7 @@ function event(name, data) {
   else if (name === 'remove' || name === 'npcRemove' || name === 'undo') { sfx('pop'); adopt(); }
   else if (name === 'blocked') { sfx('nope'); toast(data.why === 'taken' ? 'Something is already there' : data.why === 'off the plate' ? 'That runs off the plate' : data.why); }
   else if (name === 'secret') { sfx('secret'); toast('A hidden door swung open'); persist(); syncSecrets(); }
+  else if (name === 'stairs') { sfx('step'); toast(data.up ? 'You climb up' : 'You climb down'); persist(); syncStairs(); }
 }
 
 // Changing a castle opened from a link makes it yours: it is saved from then on.
@@ -642,9 +735,67 @@ function toast(text) {
   toastTimer = setTimeout(() => t.classList.remove('on'), 1600);
 }
 
+// Stairs are the way up. The floor buttons are part of the build toolbar: they tilt the
+// tabletop view to the upper storey and back, and new rooms are placed on whichever storey
+// is in view. A room only fits upstairs when there is a room below it. In walk mode the
+// figure simply walks up the treads and on through the upstairs doorways.
+// A floor exists if it has a room of its own, or if a stair below lends it a landing.
+function hasFloor(floor) {
+  if (!Number.isInteger(floor) || floor < 0 || floor >= FLOORS) return false;
+  return sim.pieces.some((p) => (p.y || 0) === floor ||
+    (floor > 0 && !!PIECES[p.t].stairs && (p.y || 0) === floor - 1));
+}
+function highestFloor() {
+  for (let f = FLOORS - 1; f >= 0; f--) if (hasFloor(f)) return f;
+  return 0;
+}
+function dropFloorView() {
+  if (!ui.floor) return;
+  camera.position.y -= ui.floor * UPPER;
+  controls.target.y -= ui.floor * UPPER;
+  ui.floor = 0;
+}
+function syncStairs() {
+  const up = $('btn-up'), down = $('btn-down');
+  const build = ui.mode === 'build';
+  if (build && ui.floor > highestFloor()) dropFloorView();   // nothing left up there
+  up.hidden = down.hidden = !build;
+  up.disabled = !hasFloor(ui.floor + 1);
+  down.disabled = ui.floor === 0;
+  up.title = up.disabled ? 'Place a stair, then build above it (PageUp)'
+    : `Build on storey ${ui.floor + 2} (PageUp)`;
+  down.title = down.disabled ? 'Building on the ground floor'
+    : `Build on storey ${ui.floor} (PageDown)`;
+}
+function climb(dir) {
+  if (ui.mode !== 'build') return;
+  const to = ui.floor + dir;
+  if (to < 0 || to >= FLOORS || !hasFloor(to)) {
+    toast(dir > 0 ? 'Place a stair first' : 'Already on the ground floor');
+    return;
+  }
+  camera.position.y += (to - ui.floor) * UPPER;
+  controls.target.y += (to - ui.floor) * UPPER;
+  ui.floor = to;
+  sfx('step');
+  syncStairs();
+}
+
 // ---------- time of day ----------
 // Five minutes of day, three of night, over and over. The button (or T) skips straight to
-// the other phase and restarts its clock; the loop does the same thing on its own.
+// the other phase and restarts its clock; the loop does the same thing on its own. The clock
+// flips at once, but the sky, lamps and torches cross over over LIGHT_FADE seconds.
+const DAY_LIGHT = {
+  sky: new THREE.Color(models.PAL.sky), hemi: new THREE.Color('#f4f8ff'),
+  ground: new THREE.Color('#8a9a70'), sun: new THREE.Color('#fff4e0'),
+  hemiPower: 1.6, sunPower: 2.4,
+};
+const NIGHT_LIGHT = {
+  sky: new THREE.Color('#1d2740'), hemi: new THREE.Color('#8498c8'),
+  ground: new THREE.Color('#2c3a52'), sun: new THREE.Color('#aebfff'),
+  hemiPower: 0.65, sunPower: 0.7,
+};
+let shade = firstClock.t === 'night' ? 1 : 0;   // visual nightness, 0 day through 1 night
 function isNight() { return ui.time === 'night'; }
 function saveClock() { clock.set({ t: ui.time, left: Math.max(0, ui.timeLeft) }); }
 function changeTime(t) {
@@ -664,31 +815,128 @@ function advanceClock(dt) {
   }
   ui.timeLeft -= rest;
 }
+function applyLight() {
+  const k = shade * shade * (3 - 2 * shade);  // ease in and out, rather than a linear ramp
+  scene.background.copy(DAY_LIGHT.sky).lerp(NIGHT_LIGHT.sky, k);
+  scene.fog.color.copy(scene.background);
+  hemi.color.copy(DAY_LIGHT.hemi).lerp(NIGHT_LIGHT.hemi, k);
+  hemi.groundColor.copy(DAY_LIGHT.ground).lerp(NIGHT_LIGHT.ground, k);
+  hemi.intensity = DAY_LIGHT.hemiPower + (NIGHT_LIGHT.hemiPower - DAY_LIGHT.hemiPower) * k;
+  sun.color.copy(DAY_LIGHT.sun).lerp(NIGHT_LIGHT.sun, k);
+  sun.intensity = DAY_LIGHT.sunPower + (NIGHT_LIGHT.sunPower - DAY_LIGHT.sunPower) * k;
+}
+function advanceLight(dt) {
+  if (!(dt > 0)) return;
+  const target = isNight() ? 1 : 0, gap = target - shade, step = dt / LIGHT_FADE;
+  // Snap to the phase we are actually in, not to the sign of the gap: at a settled night
+  // the gap is zero, and using the sign there blinked straight back to day every frame.
+  shade = Math.abs(gap) <= step ? target : shade + Math.sign(gap) * step;
+  applyLight();
+}
 function syncTime() {
   const night = isNight();
-  scene.background.set(night ? '#1d2740' : models.PAL.sky);
-  scene.fog.color.copy(scene.background);
-  hemi.color.set(night ? '#8498c8' : '#f4f8ff');
-  hemi.groundColor.set(night ? '#2c3a52' : '#8a9a70');
-  hemi.intensity = night ? 0.65 : 1.6;
-  sun.color.set(night ? '#aebfff' : '#fff4e0');
-  sun.intensity = night ? 0.7 : 2.4;
+  applyLight();
   const btn = $('btn-time');
   btn.setAttribute('aria-pressed', String(night));
   btn.title = night ? 'Bring back the day (T)' : 'Let night fall (T)';
   $('time-state').textContent = night ? 'Night' : 'Day';
+  syncLights();
+}
+
+// Warm pool around the closest torches that are still attached to standing walls. Daylight
+// and build mode leave it dark; as dusk deepens the pool fades in with the rest of the light,
+// and a gentle two-frequency flicker reads as flame.
+function syncLights(now = performance.now()) {
+  for (const light of torchLights) {
+    light.intensity = 0;
+    light.visible = false;
+    light.userData.edge = null;
+  }
+  if (!castle || shade <= 0 || ui.mode !== 'walk') return;
+  const P = sim.player;
+  const nearest = [...castle.torches.values()]
+    .filter((t) => !cutEdges.has(t.id) && Math.abs(t.y - P.level * UPPER) < 0.01)
+    .map((t) => ({ t, d: Math.hypot(t.x - P.x, t.z - P.z) }))
+    .sort((a, b) => a.d - b.d)
+    .slice(0, torchLights.length);
+  nearest.forEach(({ t }, i) => {
+    const light = torchLights[i], phase = now * 0.004 + i * 1.7;
+    light.position.set(t.x + (t.axis === 'v' ? t.sign * 0.6 : 0), t.y + 2.05,
+      t.z + (t.axis === 'h' ? t.sign * 0.6 : 0));
+    light.intensity = 1.5 * shade * (0.88 + 0.12 * Math.sin(phase) + 0.04 * Math.sin(phase * 2.3));
+    light.visible = true;
+    light.userData.edge = t.id;
+    light.userData.torch = t;
+  });
 }
 
 // ---------- the castle meshes ----------
+const PREFIX = Array.from({ length: FLOORS }, (_, f) => f === 0 ? '' : f === 1 ? 'u' : 'f' + f);
 function rebuild() {
   if (builtVersion === sim.S.version && castle) return;
-  if (castle) { world.remove(castle.group); castle.dispose(); }
-  castle = models.buildCastle(sim.layout(), sim.pieces, sim.npcs);
-  world.add(castle.group);
+  if (castle) {
+    castle.groups.forEach((g) => world.remove(g));
+    castle.dispose();
+  }
+  upperCastle = null;
+  const groups = [], parts = [], byFloor = [], torches = new Map();
+  for (let f = 0; f < FLOORS; f++) {
+    // The sim turns a stair away from any Arch on its walls; draw that same turn. Cloning
+    // only stairs keeps the save's authored turn intact while the meshes follow the walls.
+    const local = sim.pieces.filter((p) => (p.y || 0) === f)
+      .map((p) => PIECES[p.t].stairs ? { ...p, r: sim.pieceTurn(p) } : p);
+    const people = sim.npcs.filter((n) => (n.y || 0) === f);
+    const part = models.buildCastle(sim.layout(f), local, people, f, PREFIX[f]);
+    part.group.position.y = f * UPPER;
+    world.add(part.group);
+    groups.push(part.group);
+    parts.push(part);
+    byFloor.push(local);
+    part.torches.forEach((t, id) => torches.set(id, t));
+  }
+  upperCastle = parts[1] || null;        // the debug handle for the old two-storey tests
+  // One handle for every storey: cutaway ids carry the floor's prefix, and secrets are
+  // addressed by their index in the save, not by their index within a floor.
+  const findPart = (id) => {
+    const pre = PREFIX.filter(Boolean).sort((a, b) => b.length - a.length)
+      .find((p) => id.startsWith(p)) || '';
+    return parts[PREFIX.indexOf(pre)] || parts[0];
+  };
+  castle = {
+    group: groups[0], groups, parts,
+    edgeId: (e, floor = 0) => PREFIX[floor] + e.axis + e.gx + ',' + e.gz,
+    cut: (id, on) => findPart(id).cut(id, on),
+    settlePosts: () => parts.forEach((p) => p.settlePosts()),
+    secret: (i, progress, found) => {
+      const p = sim.pieces[i], f = p ? (p.y || 0) : 0;
+      if (parts[f]) parts[f].secret(byFloor[f].indexOf(p), progress, found);
+    },
+    torches,
+    dispose: () => parts.forEach((p) => p.dispose()),
+  };
   syncNpcActors();                       // keep walks and conversations through a rebuild
   builtVersion = sim.S.version;
   cutKey = '';
   $('btn-undo').disabled = !sim.canUndo();
+}
+
+// In build mode the storey being worked on is in view with the solid storeys beneath it as
+// context; storeys above stay out of sight. In walk mode every storey up to the one the
+// figure is on is shown, and the next one appears halfway up its stair.
+function stairReveal() {
+  const P = sim.player, p = { x: P.x, z: P.z };
+  for (let f = 0; f < FLOORS - 1; f++) {
+    if (sim.stairsAt(p.x, p.z, f) >= 0 && sim.stairRise(p.x, p.z, f) >= STOREY / 2 - 0.001)
+      return f + 1;
+  }
+  return 0;
+}
+function syncUpperVisibility() {
+  if (!castle) return;
+  const top = sim.player.level + (stairReveal() ? 1 : 0);
+  castle.groups.forEach((g, f) => {
+    g.visible = ui.mode === 'build' ? f <= ui.floor : f === 0 || f <= top;
+  });
 }
 
 // A quiet count, shown only when the plate holds at least one secret.
@@ -702,10 +950,11 @@ function syncSecrets() {
   if (el.textContent !== text) el.textContent = text;
 }
 
-// Which walls are down. Build mode: every wall is at knee height except the outside walls
-// at the back, which stay up like the back of a dolls' house. Walk mode: walls between the
-// camera and the figure come down, so it is never hidden. First person: none.
-let cutKey = '';
+// Which walls are down. Build mode: the working storey is cut like a dolls' house except
+// for outside walls at the back; storeys below it stay in place with full walls. Walk mode:
+// walls between the camera and the figure come down on its storey, while lower storeys stay
+// whole, so it is never hidden. First person: none.
+let cutKey = '', cutEdges = new Set();
 const segHit = (ax, az, bx, bz, cx, cz, dx, dz) => {
   const d = (bx - ax) * (dz - cz) - (bz - az) * (dx - cx);
   if (Math.abs(d) < 1e-9) return false;
@@ -713,36 +962,47 @@ const segHit = (ax, az, bx, bz, cx, cz, dx, dz) => {
   return t >= 0 && t <= 1 && u >= -0.05 && u <= 1.05;
 };
 function cutaway() {
-  const L = sim.layout(), down = [];
+  const layers = Array.from({ length: FLOORS }, (_, floor) => [sim.layout(floor), floor]);
   const camX = camera.position.x + HALF, camZ = camera.position.z + HALF;
-  if (ui.mode === 'build') {
-    const look = new THREE.Vector3(); camera.getWorldDirection(look);
-    const lx = look.x, lz = look.z, n = Math.hypot(lx, lz) || 1;
+  const look = new THREE.Vector3();
+  if (ui.mode === 'build') { camera.getWorldDirection(look); look.y = 0; look.normalize(); }
+  const cut = [];
+  let key = '';
+  cutEdges = new Set();
+  for (const [L, floor] of layers) {
+    const down = [];
     for (const e of L.edges) {
-      // walls around an undiscovered hidden cell stay full height, in any mode
-      const sealed = e.hidden >= 0 && !sim.pieces[e.hidden].found;
-      let up = ui.walls === 'full' || sealed;
-      if (!up && e.out) {
-        const ox = e.axis === 'v' ? e.out : 0, oz = e.axis === 'h' ? e.out : 0;
-        up = (ox * lx + oz * lz) / n > 0.25;
+      if (e.virtual) { down.push(false); continue; }
+      if (ui.mode === 'build') {
+        // walls around an undiscovered hidden cell stay full height, in any mode
+        const sealed = e.hidden >= 0 && !sim.pieces[e.hidden].found;
+        let up = ui.walls === 'full' || sealed || floor < ui.floor;
+        if (!up && e.out) {
+          const ox = e.axis === 'v' ? e.out : 0, oz = e.axis === 'h' ? e.out : 0;
+          up = (ox * look.x + oz * look.z) > 0.25;
+        }
+        down.push(!up);
+      } else {
+        const P = sim.player;
+        if (ui.view === 'first' || floor < sim.player.level ||
+            (e.hidden >= 0 && !sim.pieces[e.hidden].found)) { down.push(false); continue; }
+        const ax = e.gx * CELL, az = e.gz * CELL, bx = e.axis === 'v' ? ax : ax + CELL, bz = e.axis === 'v' ? az + CELL : az;
+        // the line from the camera to the figure, and a little past the camera
+        const sx = camX + (camX - P.x) * 0.15, sz = camZ + (camZ - P.z) * 0.15;
+        down.push(segHit(ax, az, bx, bz, sx, sz, P.x, P.z));
       }
-      down.push(!up);
     }
-  } else {
-    const P = sim.player;
-    for (const e of L.edges) {
-      if (ui.view === 'first' || (e.hidden >= 0 && !sim.pieces[e.hidden].found)) { down.push(false); continue; }
-      const ax = e.gx * CELL, az = e.gz * CELL, bx = e.axis === 'v' ? ax : ax + CELL, bz = e.axis === 'v' ? az + CELL : az;
-      // the line from the camera to the figure, and a little past the camera
-      const sx = camX + (camX - P.x) * 0.15, sz = camZ + (camZ - P.z) * 0.15;
-      down.push(segHit(ax, az, bx, bz, sx, sz, P.x, P.z));
-    }
+    L.edges.forEach((e, i) => { if (down[i]) cutEdges.add(castle.edgeId(e, floor)); });
+    cut.push(down);
+    key += down.map((d) => (d ? 1 : 0)).join('') + '|';
   }
-  const key = down.map((d) => (d ? 1 : 0)).join('');
-  if (key === cutKey) return;
+  if (key === cutKey) { syncLights(); return; }
   cutKey = key;
-  L.edges.forEach((e, i) => castle.cut(castle.edgeId(e), down[i]));
+  layers.forEach(([L, floor], li) => L.edges.forEach((e, i) => {
+    if (!e.virtual) castle.cut(castle.edgeId(e, floor), cut[li][i]);
+  }));
   castle.settlePosts();
+  syncLights();
 }
 
 // ---------- the strip ----------
@@ -756,6 +1016,13 @@ function roomMark(t, x, y) {
   if (t === 'throne_room') return `<path d="M${x - 5} ${y + 3}L${x - 4} ${y - 3}L${x} ${y}L${x + 4} ${y - 3}L${x + 5} ${y + 3}Z" fill="#c9a227" stroke="#7c3f2b" stroke-width="0.8"/>`;
   if (t === 'kitchen') return `<circle cx="${x}" cy="${y}" r="3.1" fill="#5d636a"/>` +
     `<path d="M${x + 3} ${y - 1}h4" stroke="#5d636a" stroke-width="1.4" stroke-linecap="round"/>`;
+  if (t === 'library') return `<rect x="${x - 6}" y="${y - 4}" width="12" height="8" fill="#7c3f2b"/>` +
+    [-4, -1, 2].map((dy) => `<path d="M${x - 5} ${y + dy}h10" stroke="#e8e1ce" stroke-width="0.8"/>`).join('') +
+    `<rect x="${x - 4}" y="${y - 3}" width="1.5" height="2" fill="#b4372f"/>` +
+    `<rect x="${x + 1}" y="${y + 1}" width="1.5" height="2" fill="#4fa8c7"/>`;
+  if (t === 'armoury') return `<path d="M${x} ${y - 5}L${x + 4} ${y - 3}v4l-4 4-4-4v-4Z" fill="#3a3d42"/>` +
+    `<path d="M${x - 6} ${y + 4}l4-8M${x + 6} ${y + 4}l-4-8" stroke="#7c3f2b" stroke-width="1.4" stroke-linecap="round"/>`;
+  if (t === 'stairs') return `<path d="M${x - 5} ${y + 5}h3v-3h3v-3h3v-3h3" fill="none" stroke="#7c3f2b" stroke-width="1.8"/>`;
   return '';
 }
 function icon(t) {
@@ -765,6 +1032,10 @@ function icon(t) {
     svg += `<rect x="1" y="1" width="${s - 2}" height="${s - 2}" fill="#d8bd84"/>`;
     svg += `<path d="M1 ${y}H${y - 5}M${y + 5} ${y}H${s - 1}" stroke="#5d636a" stroke-width="4"/>`;
     if (PIECES[t].secret) svg += `<circle cx="${y + 7}" cy="${y + 7}" r="3" fill="#7c3f2b"/>`;
+    if (PIECES[t].window) svg += `<rect x="${y - 4}" y="${y - 4}" width="8" height="8" rx="1" fill="#7fb7d9" stroke="#5d636a" stroke-width="1.2"/>` +
+      `<path d="M${y} ${y - 4}v8M${y - 4} ${y}h8" stroke="#e8e1ce" stroke-width="0.9"/>`;
+    if (PIECES[t].torch) svg += `<rect x="${y - 1.4}" y="${y - 1}" width="2.8" height="6" rx="1" fill="#7c3f2b"/>` +
+      `<path d="M${y} ${y - 8}Q${y + 4} ${y - 4} ${y} ${y - 1}Q${y - 4} ${y - 4} ${y} ${y - 8}Z" fill="#ffc24a"/>`;
     return svg + '</svg>';
   }
   const cells = footprint(t, 0, 0, 0);
@@ -841,7 +1112,7 @@ function placeGhost() {
   // Remove works from what is under the pointer, not from the chosen piece: if an Arch
   // happens to be selected, clicking a room must still remove the room.
   const placingEdge = ui.tool === 'place' && !!PIECES[ui.piece].edge;
-  const edge = ui.edge && (placingEdge || (ui.tool === 'delete' && sim.edgeAt(ui.edge.axis, ui.edge.gx, ui.edge.gz) >= 0)) ? ui.edge : null;
+  const edge = ui.edge && (placingEdge || (ui.tool === 'delete' && sim.edgeAt(ui.edge.axis, ui.edge.gx, ui.edge.gz, ui.floor) >= 0)) ? ui.edge : null;
   const h = ui.hover;
   // Arch and Hidden door show only on the nearest wall under the pointer; a cell hover
   // must never leave their ghost floating in the middle of a room.
@@ -851,41 +1122,41 @@ function placeGhost() {
   if (ui.tool === 'npc') {
     if (!h) return;
     marker.scale.set(CELL * 0.72, 2.1, CELL * 0.72);
-    marker.position.set((h.x + 0.5) * CELL, 1.05, (h.z + 0.5) * CELL);
-    marker.material.color.set(sim.fitsNpc(ui.npc, h.x, h.z).ok ? NPCS[ui.npc].tunic : models.PAL.ghostBad);
+    marker.position.set((h.x + 0.5) * CELL, ui.floor * UPPER + 1.05, (h.z + 0.5) * CELL);
+    marker.material.color.set(sim.fitsNpc(ui.npc, h.x, h.z, ui.floor).ok ? NPCS[ui.npc].tunic : models.PAL.ghostBad);
     marker.visible = true;
     return;
   }
   if (ui.tool === 'place') {
     if (!ghost.visible) return;
     if (edge) {
-      ghost.position.set(edge.gx * CELL, 0, edge.gz * CELL);
+      ghost.position.set(edge.gx * CELL, ui.floor * UPPER, edge.gz * CELL);
       ghost.rotation.y = 0;
-      const f = sim.fits(ui.piece, edge.gx, edge.gz, edge.r);
+      const f = sim.fits(ui.piece, edge.gx, edge.gz, edge.r, ui.floor);
       models.tintGhost(ghost, !f.ok ? models.PAL.ghostBad : models.PAL.ghostOk);
     } else {
-      ghost.position.set((h.x + 0.5) * CELL, 0, (h.z + 0.5) * CELL);
+      ghost.position.set((h.x + 0.5) * CELL, ui.floor * UPPER, (h.z + 0.5) * CELL);
       ghost.rotation.y = -ui.r * Math.PI / 2;
-      const f = sim.fits(ui.piece, h.x, h.z, ui.r);
+      const f = sim.fits(ui.piece, h.x, h.z, ui.r, ui.floor);
       models.tintGhost(ghost, !f.ok ? models.PAL.ghostBad : f.joins ? models.PAL.ghostOk : models.PAL.ghostLoose);
     }
     return;
   }
   if (edge) {
     marker.scale.set(edge.axis === 'v' ? 1 : CELL + 0.3, 3.4, edge.axis === 'v' ? CELL + 0.3 : 1);
-    marker.position.set(edge.gx * CELL + (edge.axis === 'h' ? CELL / 2 : 0), 1.7,
+    marker.position.set(edge.gx * CELL + (edge.axis === 'h' ? CELL / 2 : 0), ui.floor * UPPER + 1.7,
       edge.gz * CELL + (edge.axis === 'v' ? CELL / 2 : 0));
     marker.visible = true;
     return;
   }
   if (!h) return;
-  const i = sim.pieceAt(h.x, h.z);
-  if (i < 0) return;
-  const cells = footprint(sim.pieces[i].t, sim.pieces[i].x, sim.pieces[i].z, sim.pieces[i].r);
+  const i = sim.pieceAt(h.x, h.z, ui.floor);
+  if (i < 0 || (sim.pieces[i].y || 0) !== ui.floor) return;  // a landing is not a room to take
+  const cells = footprint(sim.pieces[i].t, sim.pieces[i].x, sim.pieces[i].z, sim.pieceTurn(sim.pieces[i]));
   const xs = cells.map((c) => c.x), zs = cells.map((c) => c.z);
   const x0 = Math.min(...xs), x1 = Math.max(...xs) + 1, z0 = Math.min(...zs), z1 = Math.max(...zs) + 1;
   marker.scale.set((x1 - x0) * CELL + 0.3, 3.4, (z1 - z0) * CELL + 0.3);
-  marker.position.set((x0 + x1) / 2 * CELL, 1.7, (z0 + z1) / 2 * CELL);
+  marker.position.set((x0 + x1) / 2 * CELL, ui.floor * UPPER + 1.7, (z0 + z1) / 2 * CELL);
   marker.visible = true;
 }
 
@@ -895,10 +1166,10 @@ function tapCell(x, z, direct = !touchy()) {
   const same = ui.hover && ui.hover.x === x && ui.hover.z === z;
   ui.hover = { x, z };
   if (direct || same) {
-    if (ui.tool === 'npc') sim.placeNpc(ui.npc, x, z, ui.r);
-    else if (ui.tool === 'place') sim.place(ui.piece, x, z, ui.r);
-    else if (sim.npcAt(x, z) >= 0) sim.removeNpc(x, z);
-    else sim.removeAt(x, z);
+    if (ui.tool === 'npc') sim.placeNpc(ui.npc, x, z, ui.r, ui.floor);
+    else if (ui.tool === 'place') sim.place(ui.piece, x, z, ui.r, ui.floor);
+    else if (sim.npcAt(x, z, ui.floor) >= 0) sim.removeNpc(x, z, ui.floor);
+    else sim.removeAt(x, z, ui.floor);
     syncStrip();
   }
   placeGhost();
@@ -909,8 +1180,8 @@ function tapEdge(axis, gx, gz, r, direct = !touchy()) {
   const same = ui.edge && ui.edge.axis === axis && ui.edge.gx === gx && ui.edge.gz === gz && ui.edge.r === r;
   ui.edge = { axis, gx, gz, r };
   if (direct || same) {
-    if (ui.tool === 'place') sim.place(ui.piece, gx, gz, r);
-    else sim.removeEdge(axis, gx, gz);
+    if (ui.tool === 'place') sim.place(ui.piece, gx, gz, r, ui.floor);
+    else sim.removeEdge(axis, gx, gz, ui.floor);
     syncStrip();
   }
   placeGhost();
@@ -922,6 +1193,7 @@ function groundPoint(e) {
   const r = canvas.getBoundingClientRect();
   ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   ray.setFromCamera(ndc, camera);
+  ground.constant = -ui.floor * UPPER;   // aim at the storey being built on
   return ray.ray.intersectPlane(ground, hit) ? { x: hit.x + HALF, z: hit.z + HALF } : null;
 }
 function cellUnder(e) {
@@ -938,7 +1210,8 @@ function edgeUnder(e) {
   const p = groundPoint(e);
   if (!p) return null;
   let best = null, nearest = CELL * 0.42;
-  for (const ed of sim.layout().edges) {
+  for (const ed of sim.layout(ui.floor).edges) {
+    if (ed.virtual) continue;
     const x0 = ed.gx * CELL, z0 = ed.gz * CELL;
     const vx = ed.axis === 'v' ? 0 : CELL, vz = ed.axis === 'v' ? CELL : 0;
     const wx = p.x - x0, wz = p.z - z0;
@@ -955,7 +1228,7 @@ function edgeUnder(e) {
   // Prefer what the pointer picked, then the other end, then the other side of the door.
   for (const extra of [flip + end, flip + (end ? 0 : 4), (flip ? 0 : 2) + end, (flip ? 0 : 2) + (end ? 0 : 4)]) {
     const r = base + extra;
-    if (sim.fits(ui.piece, gx, gz, r).ok) return { axis, gx, gz, r };
+    if (sim.fits(ui.piece, gx, gz, r, ui.floor).ok) return { axis, gx, gz, r };
   }
   return null;
 }
@@ -989,7 +1262,7 @@ canvas.addEventListener('pointerup', (e) => {
   if (!isTap) return;
   const ed = edgeUnder(e);
   const placingEdge = ui.tool === 'place' && !!PIECES[ui.piece].edge;
-  if (ed && (placingEdge || (ui.tool === 'delete' && sim.edgeAt(ed.axis, ed.gx, ed.gz) >= 0))) {
+  if (ed && (placingEdge || (ui.tool === 'delete' && sim.edgeAt(ed.axis, ed.gx, ed.gz, ui.floor) >= 0))) {
     tapEdge(ed.axis, ed.gx, ed.gz, ed.r, e.pointerType === 'mouse');
     return;
   }
@@ -1029,6 +1302,11 @@ addEventListener('keydown', (e) => {
   if (k === 'enter' || (k === 'escape' && ui.mode === 'walk')) { setMode(ui.mode === 'build' ? 'walk' : 'build'); e.preventDefault(); return; }
   if (k === 'v' && ui.mode === 'walk') { toggleView(); return; }
   if (k === 'e' && ui.mode === 'walk') { if (sim.interact() < 0) toast('No switch within reach'); return; }
+  if (k === 'pageup' || k === 'pagedown') {
+    if (ui.mode === 'build') climb(k === 'pageup' ? 1 : -1);
+    else if (k === 'pageup') sim.goUp(); else sim.goDown();
+    e.preventDefault(); return;
+  }
   if (k === 't') { setTime(isNight() ? 'day' : 'night'); return; }
   if (ui.mode !== 'build') return;
   if ((e.ctrlKey || e.metaKey) && k === 'z') { sim.undo(); syncStrip(); e.preventDefault(); return; }
@@ -1067,6 +1345,8 @@ function setMode(mode) {
   $('btn-walls').hidden = walk;
   $('lr-strip').hidden = walk;
   stick.hidden = !(walk && touchy());
+  syncStairs();
+  syncLights();
   cutKey = '';
   placeGhost();
 }
@@ -1081,6 +1361,8 @@ function toggleWalls() {
   cutKey = '';
 }
 $('btn-mode').addEventListener('click', () => setMode(ui.mode === 'build' ? 'walk' : 'build'));
+$('btn-up').addEventListener('click', () => climb(1));
+$('btn-down').addEventListener('click', () => climb(-1));
 $('btn-view').addEventListener('click', toggleView);
 $('btn-walls').addEventListener('click', toggleWalls);
 
@@ -1131,6 +1413,7 @@ function restartCastle(force = false) {
   history.replaceState(null, '', location.pathname + location.search);
   sim.load({});
   sim.enter();
+  dropFloorView();
   $('lr-shared').hidden = true;
   syncStrip();
   syncSecrets();
@@ -1152,6 +1435,7 @@ $('help').addEventListener('click', (e) => { if (e.target === $('help') || e.tar
 let stepAcc = 0, saveAcc = 0, lastWalked = sim.player.walked, gait = 0;
 function step(dt) {
   advanceClock(dt);                    // day runs 5 minutes, night 3, then repeats
+  advanceLight(dt);                    // cross-fade the sky, lamps and torchlight
   sim.step(dt);                        // triggers and doors keep moving in either mode
   animateNpcs(dt);                     // townsfolk carry on in build and walk mode
   if (ui.mode !== 'walk') { panBuild(dt); return; }
@@ -1176,13 +1460,15 @@ function draw() {
   if (!renderer) return;
   rebuild();
   const P = sim.player;
-  hero.position.set(P.x, 0.12, P.z);
+  const onStair = sim.stairsAt(P.x, P.z, P.level) >= 0 ? sim.stairRise(P.x, P.z, P.level) : 0;
+  const lift = P.level * UPPER + onStair;
+  hero.position.set(P.x, models.FLOOR_T + lift, P.z);
   hero.rotation.y = -P.yaw;
   const swing = Math.sin(P.walked * 2.4) * 0.6 * gait;
   hero.userData.legs[0].rotation.x = swing; hero.userData.legs[1].rotation.x = -swing;
   hero.userData.arms[0].rotation.x = -swing * 0.8; hero.userData.arms[1].rotation.x = swing * 0.8;
   if (ui.mode === 'walk') {
-    const head = new THREE.Vector3(P.x - HALF, EYE, P.z - HALF);
+    const head = new THREE.Vector3(P.x - HALF, EYE + lift, P.z - HALF);
     const fx = Math.sin(ui.yaw), fz = -Math.cos(ui.yaw), cp = Math.cos(ui.pitch), sp = Math.sin(ui.pitch);
     if (ui.view === 'first') {
       hero.visible = false;
@@ -1197,9 +1483,11 @@ function draw() {
     hero.visible = true;
     controls.update();
   }
+  syncUpperVisibility();
   cutaway();
   sim.pieces.forEach((p, i) => castle.secret(i, p.secretProgress, p.found));
   syncSecrets();
+  syncStairs();
   renderer.render(scene, camera);
 }
 
@@ -1220,26 +1508,41 @@ loop.start();
 // ---------- debug handle ----------
 expose('__rooms', {
   sim, ui, models,
+  stair: { foot: STAIR_FOOT, turn: STAIR_TURN, top: STAIR_TOP, upper: UPPER, floors: FLOORS },
+  light: { seconds: LIGHT_FADE, get shade() { return shade; }, advance: advanceLight },
   get ghost() { return ghost; },
-  three: { renderer, scene, camera, controls, world, hero },
+  three: { renderer, scene, camera, controls, world, hero, torchLights },
   get castle() { return castle; },
-  draw, step, pick, rotate, setTool, setMode, tapCell, tapEdge, interact: () => sim.interact(), toggleView, toggleWalls,
+  get upper() { return upperCastle; },
+  get floors() { return castle && castle.groups; },
+  draw, step, pick, rotate, setTool, setMode, tapCell, tapEdge, cellUnder, edgeUnder,
+  interact: () => sim.interact(), climb, toggleView, toggleWalls,
   animateNpcs, setTime, isNight, advanceClock, clockLengths: PHASE_SECONDS, saveNow, restart: restartCastle,
+  npcRoute: (from, to) => npcCells(from, to),
   npcJob: (i = 0) => { const actors = npcActors(); return actors[i] ? startNpcJob(actors[i], actors) : false; },
   npcStates: () => npcActors().map(({ npc, s }) => ({
-    t: npc.t, cell: s.cell.slice(), fromCell: s.fromCell && s.fromCell.slice(), mode: s.mode,
+    t: npc.t, cell: s.cell.slice(), floor: s.floor, liftFrom: s.liftFrom, liftTo: s.liftTo,
+    fromCell: s.fromCell && s.fromCell.slice(), mode: s.mode,
     partner: s.partner && s.partner.t, meet: s.meet && s.meet.t, heldBy: s.heldBy && s.heldBy.t,
-    intent: s.intent, leg: s.leg, path: s.path && s.path.map((p) => p.slice()),
-    goal: s.path && s.path.length && s.path[s.path.length - 1].slice(),
+    intent: s.intent, leg: s.leg,
+    path: s.path && s.path.map((p) => [+p.x.toFixed(3), +p.z.toFixed(3), p.floor == null ? s.floor : p.floor]),
+    goal: s.path && s.path.length && [+s.path[s.path.length - 1].x.toFixed(3),
+      +s.path[s.path.length - 1].z.toFixed(3), s.path[s.path.length - 1].floor == null ? s.floor : s.path[s.path.length - 1].floor],
     x: +s.x.toFixed(2), z: +s.z.toFixed(2), yaw: +s.yaw.toFixed(2), sit: +s.sit.toFixed(2),
     sleep: +s.sleep.toFixed(2), awayTimer: +s.awayTimer.toFixed(2), night: s.night,
     job: s.job, jobKind: s.jobKind, jobCool: +s.jobCool.toFixed(2),
-    workGoal: s.workGoal && { x: +s.workGoal.x.toFixed(2), z: +s.workGoal.z.toFixed(2), key: s.workGoal.key, kind: s.workGoal.kind },
-    work: s.work && { x: +s.work.x.toFixed(2), z: +s.work.z.toFixed(2), key: s.work.key, kind: s.work.kind, face: s.work.face.slice() },
+    workGoal: s.workGoal && { x: +s.workGoal.x.toFixed(2), z: +s.workGoal.z.toFixed(2), floor: s.workGoal.floor, key: s.workGoal.key, kind: s.workGoal.kind },
+    work: s.work && { x: +s.work.x.toFixed(2), z: +s.work.z.toFixed(2), floor: s.work.floor, key: s.work.key, kind: s.work.kind, face: s.work.face.slice() },
     sitDir: s.sitDir && s.sitDir.slice(),
-    seat: s.seat && { x: +s.seat.x.toFixed(2), z: +s.seat.z.toFixed(2), key: s.seat.key, bench: s.seat.bench },
-    seatGoal: s.seatGoal && { x: +s.seatGoal.x.toFixed(2), z: +s.seatGoal.z.toFixed(2), key: s.seatGoal.key },
+    seat: s.seat && { x: +s.seat.x.toFixed(2), z: +s.seat.z.toFixed(2), floor: s.seat.floor, key: s.seat.key, bench: s.seat.bench, kind: s.seat.kind },
+    seatGoal: s.seatGoal && { x: +s.seatGoal.x.toFixed(2), z: +s.seatGoal.z.toFixed(2), floor: s.seatGoal.floor, key: s.seatGoal.key },
   })),
   secrets: () => sim.pieces.map((p, i) => ({ i, t: p.t, found: !!p.found, progress: p.secretProgress || 0 })).filter((s) => PIECES[s.t].secret),
+  torchlight: () => torchLights.map((l, i) => ({
+    i, edge: l.userData.edge || null, visible: l.visible,
+    cut: l.userData.edge ? cutEdges.has(l.userData.edge) : null,
+    x: +l.position.x.toFixed(2), y: +l.position.y.toFixed(2), z: +l.position.z.toFixed(2),
+    intensity: +l.intensity.toFixed(3),
+  })),
   text: () => JSON.stringify({ mode: ui.mode, tool: ui.tool, piece: ui.piece, r: ui.r, ...JSON.parse(sim.text()) }),
 });

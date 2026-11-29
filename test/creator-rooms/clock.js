@@ -39,6 +39,23 @@ R.advanceClock(100);
 R.setTime('night');
 if (Math.abs(R.ui.timeLeft - 180) > 0.001) problems.push(`the button did not restart night: ${R.ui.timeLeft}`);
 
+// The clock flips at once, but the loop eases the light across instead of snapping.
+R.setTime('day'); R.step(R.light.seconds);
+if (R.light.shade > 0.001) problems.push(`day did not finish fading: ${R.light.shade}`);
+R.setTime('night');
+if (R.light.shade > 0.001) problems.push(`night snapped dark: ${R.light.shade}`);
+R.step(R.light.seconds / 2);
+if (!(R.light.shade > 0.4 && R.light.shade < 0.6)) problems.push(`dusk was not halfway: ${R.light.shade}`);
+R.step(R.light.seconds);
+if (R.light.shade < 0.999) problems.push(`night did not finish fading: ${R.light.shade}`);
+
+// A settled night must stay dark. It used to snap back to shade 0 on the next frame and
+// climb again, so the sky and torches went light, dark, light while the clock said night.
+const settledSky = R.three.scene.background.getHexString();
+for (let i = 0; i < 5; i++) R.light.advance(1);
+if (R.light.shade < 0.999 || R.three.scene.background.getHexString() !== settledSky)
+  problems.push(`a settled night blinked back towards day: shade ${R.light.shade}, sky ${R.three.scene.background.getHexString()}`);
+
 // Night reaches the people without anyone touching the Time button.
 R.sim.load([]);
 R.setMode('build');

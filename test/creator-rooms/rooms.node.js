@@ -4,14 +4,18 @@
 import { createCastle, encode, decode } from '../../creator-rooms/sim.js';
 import { PIECES, TYPES, PALETTE, footprint, seats } from '../../creator-rooms/pieces.js';
 
-const NEW = ['dormitory', 'barracks', 'throne_room', 'kitchen'];
-const SEATS = { dormitory: 2, barracks: 4, throne_room: 1, kitchen: 1 };
-const SPOTS = { dormitory: [1, 1], barracks: [7, 1], throne_room: [1, 5], kitchen: [7, 5] };
+const NEW = ['dormitory', 'barracks', 'throne_room', 'kitchen', 'stairs', 'library', 'armoury'];
+const TAIL = [...NEW, 'window', 'torch'];   // wall tools were appended after the rooms
+const SEATS = { dormitory: 2, barracks: 4, throne_room: 1, kitchen: 1, stairs: 0, library: 1, armoury: 1 };
+const SPOTS = {
+  dormitory: [1, 1], barracks: [7, 1], throne_room: [1, 5], kitchen: [7, 5],
+  stairs: [6, 10], library: [1, 3], armoury: [7, 3],
+};
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 export default function () {
   const problems = [];
-  if (TYPES.slice(-NEW.length).join(',') !== NEW.join(','))
+  if (TYPES.slice(-TAIL.length).join(',') !== TAIL.join(','))
     problems.push(`link types were not appended: ${TYPES.join(',')}`);
 
   for (const t of NEW) {

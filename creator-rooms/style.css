@@ -95,6 +95,7 @@ body {
   box-shadow: 0 2px 0 rgba(0, 0, 0, 0.12);
 }
 .lr-btn:hover { border-color: var(--ink-soft); }
+.lr-btn:disabled { opacity: 0.45; cursor: default; }
 
 .lr-mode { background: var(--brick); border-color: var(--brick-dark); color: #fff; font-size: 1.05rem; padding: 9px 18px; }
 .lr-mode:hover { border-color: #5e1712; }

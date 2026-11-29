@@ -8,7 +8,7 @@
    runs from 0 to 48 on x and z, and the view shifts it to the middle. */
 
 import * as THREE from 'three';
-import { GRID, CELL, STOREY, WALL, DOOR, PILLAR } from './sim.js';
+import { GRID, CELL, STOREY, UPPER, WALL, DOOR, PILLAR, STAIR_STEPS, STAIR_RUN, STAIR_WIDTH, STAIR_FOOT, STAIR_TURN, STAIR_TOP, STAIR_RAIL, LANDING_RISE } from './sim.js';
 import { PIECES, NPCS, ROYALS, footprint, DIRS, edgeInfo, secretInfo, seats, turn } from './pieces.js';
 
 // ---------- constants ----------
@@ -42,6 +42,23 @@ const DOOR_ROWS = 6;              // a doorway is 6 rows tall (2.25)
 const WINDOW_ROWS = [3, 5];       // first and last row of a window hole
 const WINDOW_W = 1.0;
 export const FLOOR_T = 0.12;      // floor tiles sit this high on the plate
+export { LANDING_RISE };          // the landing deck clears the last stair tread by this much
+// Tread tops, from the first step of the first leg to the last step of the second. They keep
+// climbing across the corner instead of starting the second leg back at the bottom.
+export const stairTreadHeights = () => Array.from({ length: STAIR_STEPS },
+  (_, i) => (i + 1) * STOREY / STAIR_STEPS);
+// The rendered treads, in climb order. The turn is its own square winder rather than two
+// narrow treads crossing at once: the first flight ends before it, and the second flight
+// starts past it. That square is where the figure changes direction, so there is no little
+// gap or overlapping lip where the two flights meet.
+export function stairTreads() {
+  const half = STAIR_STEPS / 2, heights = stairTreadHeights();
+  return heights.map((height, i) => i < half
+    ? { a: STAIR_FOOT + i * STAIR_RUN, b: STAIR_FOOT, height, second: false, i }
+    : i === half
+      ? { a: STAIR_TURN, b: STAIR_FOOT, height, second: true, corner: true, i }
+      : { a: STAIR_TURN, b: STAIR_FOOT + (i - half) * STAIR_RUN, height, second: true, i });
+}
 
 const mat = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.42, metalness: 0, flatShading: true, ...extra });
 const BOX = new THREE.BoxGeometry(1, 1, 1);
@@ -98,15 +115,17 @@ export function baseplate() {
 }
 
 // ---------- the castle ----------
-// Returns { group, edgeParts: Map(edgeId -> ...), cut(edgeId, on), posts } for one layout.
-export function buildCastle(L, pieces, npcs = []) {
+// Returns { group, edgeParts: Map(edgeId -> ...), cut(edgeId, on), posts } for one storey.
+// The upper storey is built in the same local coordinates and lifted by the caller; ids are
+// prefixed so a wall above and a wall below can be cut independently.
+export function buildCastle(L, pieces, npcs = [], floor = 0, idPrefix = '') {
   const group = new THREE.Group();
   const brickLow = new Batch(BOX, mat('#ffffff')), brickHigh = new Batch(BOX, mat('#ffffff'));
   const trimHigh = new Batch(BOX, mat('#ffffff'));
   const solid = new Batch(BOX, mat('#ffffff'));          // never cut: floors, furniture
   const glass = new Batch(BOX, mat(PAL.glass, { transparent: true, opacity: 0.35, roughness: 0.1 }));
 
-  const edgeId = (e) => e.axis + e.gx + ',' + e.gz;
+  const edgeId = (e) => idPrefix + e.axis + e.gx + ',' + e.gz;
   const postsOf = new Map();         // post key -> [edge ids]
   const secretParts = new Map();     // edge-tool index -> { panel, lever, glow }
   const extras = [];                 // secret slabs, levers and glows, added after the batches
@@ -129,9 +148,11 @@ export function buildCastle(L, pieces, npcs = []) {
       panel.add(line);
     }
     extras.push(panel);
-    const part = secretParts.get(e.secret) || {};
+    const si = pieces.indexOf(e.secretPiece);
+    if (si < 0) return;
+    const part = secretParts.get(si) || {};
     part.panel = panel;
-    secretParts.set(e.secret, part);
+    secretParts.set(si, part);
   }
 
   // The switch beside the hidden door: an iron bracket and a short wooden arm, small
@@ -164,6 +185,7 @@ export function buildCastle(L, pieces, npcs = []) {
   }
 
   for (const e of L.edges) {
+    if (e.virtual) continue;                 // railings already draw the landing's edges
     const id = edgeId(e);
     if (e.kind === 'secret') {
       secretPanel(e);
@@ -179,7 +201,7 @@ export function buildCastle(L, pieces, npcs = []) {
       const [x, z] = at((m0 + m1) / 2), len = m1 - m0;
       batch.add(owner, e.axis === 'v' ? boxAt(x, (y0 + y1) / 2, z, thick, y1 - y0, len) : boxAt(x, (y0 + y1) / 2, z, len, y1 - y0, thick), color);
     };
-    const mid = CELL / 2;
+    const mid = e.at == null ? CELL / 2 : e.at;   // stair Arches sit on the walkable strip
     const holes = [];
     if (e.kind === 'door' || e.kind === 'gate') holes.push({ a: mid - DOOR / 2, b: mid + DOOR / 2, r0: 0, r1: DOOR_ROWS - 1 });
     if (e.kind === 'window') holes.push({ a: mid - WINDOW_W / 2, b: mid + WINDOW_W / 2, r0: WINDOW_ROWS[0], r1: WINDOW_ROWS[1] });
@@ -218,20 +240,10 @@ export function buildCastle(L, pieces, npcs = []) {
     brickHigh.add(owner, boxAt(x, (KNEE_ROWS * BH + STOREY) / 2, z, P, STOREY - KNEE_ROWS * BH, P), PAL.trim);
   }
 
-  // A torch belongs to a wall, not to the floor: find one plain wall of each little
-  // room and hang the bracket and flame on its face. Giving it the wall's owner means
-  // the cutaway hides the torch with the bricks above the knee.
+  // A torch belongs to a wall, not to the floor: hang the bracket and flame on its face,
+  // keyed to that wall so the cutaway hides the torch with the bricks above the knee.
   const torchWalls = new Set(), torches = new Map();
-  for (const p of pieces) {
-    if (!['corridor', 'corner', 'junction', 'crossing'].includes(p.t)) continue;
-    const cells = footprint(p.t, p.x, p.z, p.r);
-    const touches = (ed, c) => ed.axis === 'v'
-      ? c.z === ed.gz && (c.x === ed.gx - 1 || c.x === ed.gx)
-      : c.x === ed.gx && (c.z === ed.gz - 1 || c.z === ed.gz);
-    const e = L.edges.find((ed) => ed.kind === 'wall' && !torchWalls.has(edgeId(ed)) && cells.some((c) => touches(ed, c)));
-    if (!e) continue;
-    torchWalls.add(edgeId(e));
-    const c = cells.find((cell) => touches(e, cell));
+  function hangTorch(e, c) {
     const sign = e.axis === 'v' ? (c.x === e.gx ? 1 : -1) : (c.z === e.gz ? 1 : -1);
     const off = WALL / 2 + 0.07, mid = CELL / 2;
     const x = e.axis === 'v' ? e.gx * CELL + sign * off : e.gx * CELL + mid;
@@ -241,7 +253,28 @@ export function buildCastle(L, pieces, npcs = []) {
     else parts.push(trimHigh.add(id, boxAt(x, 1.62, z + sign * 0.06, 0.14, 0.06, 0.24), PAL.iron));
     parts.push(trimHigh.add(id, boxAt(x, 1.72, z, e.axis === 'v' ? 0.12 : 0.1, 0.42, e.axis === 'v' ? 0.1 : 0.12), PAL.wood));
     parts.push(trimHigh.add(id, boxAt(x, 2.0, z, 0.2, 0.18, 0.2), PAL.flame));
-    torches.set(id, { id, axis: e.axis, x, z, sign, parts });
+    torches.set(id, { id, axis: e.axis, x, z, y: floor * UPPER, sign, parts });
+    torchWalls.add(id);
+  }
+  // Placed Torch tools come first; the old automatic sconces skip any wall that already
+  // has one, so a chosen wall never gets two brackets.
+  for (const p of pieces) {
+    if (!PIECES[p.t].torch) continue;
+    const info = edgeInfo(p);
+    const e = L.edges.find((ed) => ed.axis === info.axis && ed.gx === info.gx && ed.gz === info.gz &&
+      !ed.virtual && ed.kind !== 'secret');
+    if (!e) continue;
+    const sides = [info.a, info.b].map(([x, z]) => ({ x, z }));
+    hangTorch(e, info.flip ? sides[1] : sides[0]);
+  }
+  for (const p of pieces) {
+    if (!['corridor', 'corner', 'junction', 'crossing'].includes(p.t)) continue;
+    const cells = footprint(p.t, p.x, p.z, p.r);
+    const touches = (ed, c) => ed.axis === 'v'
+      ? c.z === ed.gz && (c.x === ed.gx - 1 || c.x === ed.gx)
+      : c.x === ed.gx && (c.z === ed.gz - 1 || c.z === ed.gz);
+    const e = L.edges.find((ed) => ed.kind === 'wall' && !torchWalls.has(edgeId(ed)) && cells.some((c) => touches(ed, c)));
+    if (e) hangTorch(e, cells.find((cell) => touches(e, cell)));
   }
 
   // floors: four tiles a cell, two tones, and what furnishes each piece
@@ -307,7 +340,7 @@ export function buildCastle(L, pieces, npcs = []) {
     person.userData.npc = n;              // the view keeps each person's behaviour by identity
     group.add(person);
   });
-  for (const e of L.edges) { cutState.set(edgeId(e), true); cut(edgeId(e), false); }
+  for (const e of L.edges) if (!e.virtual) { cutState.set(edgeId(e), true); cut(edgeId(e), false); }
   settlePosts();
   pieces.forEach((p, i) => secret(i, p.secretProgress, p.found));
   return {
@@ -325,6 +358,76 @@ export function buildCastle(L, pieces, npcs = []) {
 // What stands inside a piece. Kept low so the cutaway view still shows the room.
 function furnish(p, batch, L) {
   const cells = footprint(p.t, p.x, p.z, p.r);
+  if (p.t === 'stairs') {
+    // An L of treads climbs one side of the cell, turns the corner, then climbs along the
+    // next side. The landing is the other L, so there is a real gap for the figure to walk
+    // up through instead of a solid deck over the stairs.
+    const c = cells[0], cx = (c.x + 0.5) * CELL, cz = (c.z + 0.5) * CELL;
+    const u = turn(0, -1, p.r), t = [u[1], -u[0]], w = [-t[0], -t[1]];
+    const at = (a, b) => [cx + u[0] * a + w[0] * b, cz + u[1] * a + w[1] * b];
+    const dim = (along, across, second = false) => {
+      const axis = second ? w : u;
+      return axis[0] ? [along, across] : [across, along];
+    };
+    const run = STAIR_RUN, width = STAIR_WIDTH;
+
+    // Each leg has four treads. The second flight starts above half height, so its first
+    // tread is the step up from the last tread of the first, with no quarter platform to
+    // shimmer through it.
+    for (const { a, b, height: h, second, corner, i } of stairTreads()) {
+      const colour = i % 2 ? PAL.wood : shade(PAL.wood, 0.35);
+      const along = corner ? width : run;
+      const [x, z] = at(a, b), [sx, sz] = dim(along, width, second);
+      batch.add('h', boxAt(x, FLOOR_T + h / 2, z, sx, h, sz), colour);
+      if (corner) {
+        // A thin cap on the winder makes the change of direction read as one solid tread.
+        batch.add('h', boxAt(x, FLOOR_T + h + 0.012, z,
+          second ? width - 0.12 : run - 0.12, 0.024, second ? width - 0.12 : run - 0.12), PAL.trim);
+        continue;
+      }
+      const lead = second ? at(a, b + run * 0.45) : at(a + run * 0.45, b);
+      const [lx, lz] = dim(0.08, width, second);
+      batch.add('h', boxAt(lead[0], FLOOR_T + h + 0.015, lead[1], lx, 0.03, lz), PAL.trim);
+      for (const s of [-1, 1]) {
+        const side = second ? at(a + s * width / 2, b) : at(a, b + s * width / 2);
+        const [ex, ez] = dim(run, 0.06, second);
+        batch.add('h', boxAt(side[0], FLOOR_T + h / 2, side[1], ex, h, ez), PAL.trim);
+      }
+    }
+
+    // The landing is an L in the remaining corner: a wide south strip and a narrow east
+    // strip. Brick walls around the cell come from the sim's upper wall map, like any other
+    // upstairs room; these rails only guard the open stairwell inside it.
+    const deck = STOREY + FLOOR_T + LANDING_RISE;
+    const innerA = STAIR_TURN - run / 2, innerB = STAIR_FOOT + width / 2 + STAIR_RAIL;
+    const deckRect = (a0, a1, b0, b1) => {
+      const lenA = a1 - a0, lenB = b1 - b0, [mx, mz] = at((a0 + a1) / 2, (b0 + b1) / 2);
+      const [sx, sz] = dim(lenA, lenB);
+      batch.add('h', boxAt(mx, STOREY + FLOOR_T / 2, mz, sx, FLOOR_T, sz), PAL.mortar);
+      for (let k = 0; k < 4; k++) {
+        const [px, pz] = at(a0 + (k % 2 + 0.5) * lenA / 2, b0 + ((k >> 1) + 0.5) * lenB / 2);
+        const [tsx, tsz] = dim(lenA / 2 - 0.06, lenB / 2 - 0.06);
+        batch.add('h', boxAt(px, deck - FLOOR_T / 2, pz, tsx, FLOOR_T, tsz),
+          (k === 0 || k === 3) ? PAL.floor : PAL.floor2);
+      }
+    };
+    deckRect(-2, innerA, innerB, 2);
+    deckRect(innerA, 2, STAIR_TOP, 2);
+
+    const rail = (a, b, alongA, len) => {
+      const [x, z] = at(a, b), [sx, sz] = dim(alongA ? len : 0.1, alongA ? 0.1 : len);
+      batch.add('h', boxAt(x, deck + 0.83, z, sx, 0.1, sz), PAL.wood);
+    };
+    const post = (a, b) => {
+      const [x, z] = at(a, b);
+      batch.add('h', boxAt(x, deck + 0.43, z, 0.1, 0.9, 0.1), PAL.wood);
+    };
+    rail((-2 + innerA) / 2, innerB, true, innerA + 2);
+    rail(innerA, (innerB + STAIR_TOP) / 2, false, STAIR_TOP - innerB);
+    for (const [a, b] of [[-2, innerB], [innerA, innerB], [innerA, STAIR_TOP]])
+      post(a, b);
+    return;
+  }
   if (p.t === 'hall') {
     const cx = cells.reduce((s, c) => s + c.x + 0.5, 0) / 4 * CELL, cz = cells.reduce((s, c) => s + c.z + 0.5, 0) / 4 * CELL;
     const long = p.r % 2 === 0;           // the table runs along x at r 0 and 2
@@ -405,6 +508,59 @@ function furnish(p, batch, L) {
       batch.add('h', boxAt(tx, 0.64, tz, 1.5, 0.1, 1.5), PAL.wood);
       for (const ox of [-0.58, 0.58]) for (const oz of [-0.58, 0.58])
         batch.add('h', boxAt(tx + ox, 0.34, tz + oz, 0.1, 0.58, 0.1), PAL.wood);
+    }
+    if (p.t === 'library') {
+      const n = (roomSeats[0] && roomSeats[0].face) || turn(0, -1, p.r), t = [n[1], -n[0]];
+      const dim = (along, deep) => [t[0] ? along : deep, t[1] ? along : deep];
+      // The reading desk sits against the wall the chair faces.
+      const [dx, dz] = centreOf(cells[1] || cells[0]);
+      const cx = dx + n[0] * 1.3, cz = dz + n[1] * 1.3;
+      const [dw, dd] = dim(2.2, 0.75);
+      batch.add('h', boxAt(cx, 0.76, cz, dw, 0.1, dd), PAL.wood);
+      for (const s of [-1, 1]) batch.add('h', boxAt(cx + t[0] * s * 0.9, 0.36, cz + t[1] * s * 0.9, 0.1, 0.7, 0.1), PAL.wood);
+      for (const [k, colour] of [[-0.5, PAL.cloth], [0.05, PAL.gem], [0.55, PAL.flame]]) {
+        const [bw, bd] = dim(0.3, 0.16);
+        batch.add('h', boxAt(cx + t[0] * k, 0.9, cz + t[1] * k, bw, 0.18, bd), colour);
+      }
+      // A tall shelf in the other cell: a dark back, three shelf lips and rows of spines.
+      const [sx, sz] = centreOf(cells[0]);
+      const bx = sx + n[0] * 1.55, bz = sz + n[1] * 1.55;
+      const [sw, sd] = dim(2.5, 0.5);
+      batch.add('h', boxAt(bx, 1.0, bz, sw, 1.8, sd), PAL.wood);
+      for (const row of [0.42, 0.94, 1.46]) {
+        const [lw, ld] = dim(2.5, 0.08);
+        batch.add('h', boxAt(bx - n[0] * 0.28, row, bz - n[1] * 0.28, lw, 0.06, ld), PAL.trim);
+        for (let k = -2; k <= 2; k++) {
+          const [bw, bd] = dim(0.25, 0.12);
+          batch.add('h', boxAt(bx - n[0] * 0.32 + t[0] * k * 0.42, row + 0.2,
+            bz - n[1] * 0.32 + t[1] * k * 0.42, bw, 0.3, bd),
+          k % 3 === 0 ? PAL.cloth : k % 3 === 1 ? PAL.gem : PAL.linen);
+        }
+      }
+    }
+    if (p.t === 'armoury') {
+      const n = (roomSeats[0] && roomSeats[0].face) || turn(0, -1, p.r), t = [n[1], -n[0]];
+      const dim = (along, deep) => [t[0] ? along : deep, t[1] ? along : deep];
+      const [rx, rz] = centreOf(cells[0]);
+      const wx = rx + n[0] * 1.55, wz = rz + n[1] * 1.55;
+      const [rw, rd] = dim(2.7, 0.36);
+      batch.add('h', boxAt(wx, 1.42, wz, rw, 0.12, rd), PAL.wood);
+      batch.add('h', boxAt(wx, 0.62, wz, rw, 0.1, rd), PAL.wood);
+      for (const s of [-1, 1]) batch.add('h', boxAt(wx + t[0] * s * 1.2, 1.0, wz + t[1] * s * 1.2, 0.12, 1.5, 0.12), PAL.wood);
+      for (let k = -2; k <= 2; k++) {
+        const px = wx + t[0] * k * 0.52 - n[0] * 0.14, pz = wz + t[1] * k * 0.52 - n[1] * 0.14;
+        batch.add('h', boxAt(px, 1.12, pz, 0.06, 1.2, 0.06), PAL.iron);
+        batch.add('h', boxAt(px, 1.72, pz, 0.16, 0.2, 0.1), PAL.trim);
+      }
+      const [shw, shd] = dim(0.5, 0.12);
+      for (const s of [-1, 1]) {
+        const sx = wx + t[0] * s * 1.15 - n[0] * 0.2, sz = wz + t[1] * s * 1.15 - n[1] * 0.2;
+        batch.add('h', boxAt(sx, 0.95, sz, shw, 0.62, shd), s < 0 ? PAL.iron : PAL.trim);
+      }
+      const [ax, az] = centreOf(cells[1] || cells[0]);
+      batch.add('h', boxAt(ax - t[0] * 0.65, 0.42, az - t[1] * 0.65, 0.55, 0.48, 0.55), PAL.wood);
+      batch.add('h', boxAt(ax - t[0] * 0.65, 0.72, az - t[1] * 0.65, 0.9, 0.16, 0.42), PAL.iron);
+      batch.add('h', boxAt(ax + t[0] * 0.75, 0.52, az + t[1] * 0.75, t[0] ? 0.16 : 0.72, 0.72, t[1] ? 0.16 : 0.72), PAL.mortar);
     }
   }
   if (p.t === 'gate') {

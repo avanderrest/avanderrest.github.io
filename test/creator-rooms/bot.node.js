@@ -38,20 +38,27 @@ function build(seed, want) {
     if (!cand.length) continue;
     const pick = cand[Math.floor(rnd() * cand.length)];
     c.place(t, pick.x, pick.z, pick.r);
-    const j = pick.joins[Math.floor(rnd() * pick.joins.length)];
-    const hidden = rnd() < 0.28;
-    const a = j.axis === 'v' ? [j.gx - 1, j.gz] : [j.gx, j.gz - 1];
-    const b = [j.gx, j.gz];                       // b is the new cell, a the old one
-    const flip = (j.axis === 'v' ? j.nx : j.nz) === (j.axis === 'v' ? a[0] : a[1]) ? 0 : 2;
-    const base = j.axis === 'h' ? 1 : 0;
-    const type = hidden ? 'hidden_door' : 'arch';
-    // The switch needs the wall meeting this end of the door, and it must be on the
-    // side the bot can already reach; otherwise use a plain arch and stay connected.
-    const r = hidden
-      ? [flip, flip + 4].map((extra) => base + extra).find((cand) => c.fits(type, j.gx, j.gz, cand).ok)
-      : base;
-    if (r != null && c.fits(type, j.gx, j.gz, r).ok) c.place(type, j.gx, j.gz, r);
-    else c.place('arch', j.gx, j.gz, base);
+    const doors = [];
+    for (const j of pick.joins) {
+      const hidden = rnd() < 0.28;
+      const a = j.axis === 'v' ? [j.gx - 1, j.gz] : [j.gx, j.gz - 1];
+      const b = [j.gx, j.gz];                     // b is the new cell, a the old one
+      const flip = (j.axis === 'v' ? j.nx : j.nz) === (j.axis === 'v' ? a[0] : a[1]) ? 0 : 2;
+      const base = j.axis === 'h' ? 1 : 0;
+      const type = hidden ? 'hidden_door' : 'arch';
+      // The switch needs the wall meeting this end of the door, and it must be on the
+      // side the bot can already reach; otherwise use a plain arch and stay connected.
+      const r = hidden
+        ? [flip, flip + 4].map((extra) => base + extra).find((tryR) => c.fits(type, j.gx, j.gz, tryR).ok)
+        : base;
+      if (r != null && c.fits(type, j.gx, j.gz, r).ok) doors.push({ j, type, r });
+      else if (c.fits('arch', j.gx, j.gz, base).ok) doors.push({ j, type: 'arch', r: base });
+    }
+    // A stair only accepts a doorway on its tread or landing wall, so try every wall the
+    // new room touches rather than assuming the first one is usable.
+    if (!doors.length) { c.undo(); continue; }
+    const door = doors[Math.floor(rnd() * doors.length)];
+    c.place(door.type, door.j.gx, door.j.gz, door.r);
   }
   return c;
 }
@@ -86,7 +93,9 @@ function goTo(c, reach, k, problems, label, count) {
   const route = [...pathTo(reach, from)].reverse().concat(pathTo(reach, k).slice(1));
   for (let i = 1; i < route.length; i++) {
     const [ax, az] = centre(route[i - 1]), [bx, bz] = centre(route[i]);
-    if (!walkTo(c, (ax + bx) / 2, (az + bz) / 2, problems, label) || !walkTo(c, bx, bz, problems, label)) return false;
+    const from = route[i - 1], to = route[i];
+    const [mx, mz] = c.crossingAt(from % GRID, (from / GRID) | 0, to % GRID, (to / GRID) | 0);
+    if (!walkTo(c, mx, mz, problems, label) || !walkTo(c, bx, bz, problems, label)) return false;
     count.steps++;
   }
   return true;

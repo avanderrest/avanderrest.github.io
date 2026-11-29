@@ -9,6 +9,8 @@ const rooms = [
   ['barracks', 7, 1],
   ['throne_room', 1, 5],
   ['kitchen', 7, 5],
+  ['library', 1, 3],
+  ['armoury', 7, 3],
 ];
 for (const [t] of rooms) {
   const button = document.querySelector(`.lr-piece[data-piece="${t}"]`);

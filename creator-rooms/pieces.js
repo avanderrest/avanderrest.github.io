@@ -14,7 +14,10 @@ export const PIECES = {
   // Kept so old saves and links still load. New castles start empty; the gatehouse is
   // not handed out, and any one that is loaded can be removed like any other room.
   gate: { name: 'Gatehouse', cells: [{ x: 0, z: 0, doors: [0] }], gate: 2 },
-  corridor: { name: 'Corridor', cells: [{ x: 0, z: 0, doors: [] }] },
+  // One plain cell. The old corridor/corner/junction/crossing pieces were identical once
+  // rooms stopped carrying their own doorways, so the strip offers just this one button;
+  // the other three names stay in TYPES for old saves and links.
+  corridor: { name: 'Room', cells: [{ x: 0, z: 0, doors: [] }] },
   corner: { name: 'Corner', cells: [{ x: 0, z: 0, doors: [] }] },
   junction: { name: 'Junction', cells: [{ x: 0, z: 0, doors: [] }] },  // a T-shaped room
   crossing: { name: 'Crossing', cells: [{ x: 0, z: 0, doors: [] }] },
@@ -50,6 +53,17 @@ export const PIECES = {
     name: 'Kitchen',
     cells: [{ x: 0, z: 0, doors: [] }, { x: 1, z: 0, doors: [] }],
   },
+  // One cell with a stair and a small railed landing one storey above. `r` turns which
+  // way the stair climbs; the Up and Down buttons move the player between the two.
+  stairs: { name: 'Stairs', cells: [{ x: 0, z: 0, doors: [] }], stairs: true },
+  library: {
+    name: 'Library',
+    cells: [{ x: 0, z: 0, doors: [] }, { x: 1, z: 0, doors: [] }],
+  },
+  armoury: {
+    name: 'Armoury',
+    cells: [{ x: 0, z: 0, doors: [] }, { x: 1, z: 0, doors: [] }],
+  },
   // An edge, not a room: pick a wall in the build view and this marks it as a secret.
   // r's bits: 0/1 wall line, +2 the side holding the switch, +4 the far end of the wall.
   // The switch itself sits on the wall that meets that end of the door.
@@ -59,15 +73,21 @@ export const PIECES = {
   },
   // An ordinary opening between two rooms. r is 0 for a vertical edge, 1 for a horizontal one.
   arch: { name: 'Arch', edge: true, cells: [] },
+  // Glass in a plain wall: light comes through, but nobody can walk through it.
+  window: { name: 'Window', edge: true, window: true, cells: [] },
+  // A wall sconce. It hangs on the chosen side of a plain wall and lights the walk at night.
+  torch: { name: 'Torch', edge: true, torch: true, cells: [] },
 };
 
 // Append only: these indices are the first character of every shared-link piece.
 export const TYPES = ['gate', 'corridor', 'corner', 'hall', 'junction', 'crossing', 'hidden_door', 'arch',
-  'dormitory', 'barracks', 'throne_room', 'kitchen'];
-// Rooms first, then the two wall tools; the strip grew past nine pieces, so the last
-// rooms are clicked rather than reached with a number key.
-export const PALETTE = ['corridor', 'corner', 'junction', 'crossing', 'hall',
-  'dormitory', 'barracks', 'throne_room', 'kitchen', 'arch', 'hidden_door'];
+  'dormitory', 'barracks', 'throne_room', 'kitchen', 'stairs', 'library', 'armoury', 'window', 'torch'];
+// Rooms first, then the wall tools; the strip grew past nine pieces, so the last
+// rooms and tools are clicked rather than reached with a number key. The four identical
+// one-cell rooms share the Room button now; their link types are unchanged below.
+export const PALETTE = ['corridor', 'hall',
+  'dormitory', 'barracks', 'throne_room', 'kitchen', 'stairs', 'library', 'armoury',
+  'arch', 'hidden_door', 'window', 'torch'];
 
 // Turn a cell offset a quarter turn clockwise (seen from above) r times: north becomes east.
 export function turn(x, z, r) {
@@ -155,7 +175,7 @@ export const NPC_TYPES = Object.keys(NPCS);
 // walls that have since become Archways or secret doors.
 export function seats(t, x, z, r, cell = 4, L = null) {
   const p = PIECES[t];
-  if (!p || p.edge) return [];
+  if (!p || p.edge || p.stairs) return [];   // a stair is climbed, not sat on
   const cells = footprint(t, x, z, r);
   // A wall is plain only if no Arch or opened secret has cut through it since the room
   // was placed. Furniture that needs a wall uses the first one it can find.
@@ -213,6 +233,29 @@ export function seats(t, x, z, r, cell = 4, L = null) {
       key: `${t}:${x},${z},${r}`,
     }];
   }
+  if (t === 'library') {
+    const c = cells[1] || cells[0], side = plainSide(c) || { d: north };
+    return [{
+      x: (c.x + 0.5) * cell - side.d[0] * 1.15,
+      z: (c.z + 0.5) * cell - side.d[1] * 1.15,
+      y: 0.5,
+      face: side.d.slice(),              // look from the chair towards the desk and shelves
+      bench: false,
+      key: `${t}:${x},${z},${r}`,
+    }];
+  }
+  if (t === 'armoury') {
+    const c = cells[1] || cells[0], side = plainSide(c) || { d: north };
+    return [{
+      x: (c.x + 0.5) * cell - side.d[0] * 1.15,
+      z: (c.z + 0.5) * cell - side.d[1] * 1.15,
+      y: 0.5,
+      face: side.d.slice(),              // the stool looks towards the racks and the anvil
+      kind: 'stool',
+      bench: false,
+      key: `${t}:${x},${z},${r}`,
+    }];
+  }
   if (t === 'kitchen') {
     const side = plainSide(cells[0]) || { d: north };
     const c = cells[1] || cells[0];
@@ -243,7 +286,7 @@ export function seats(t, x, z, r, cell = 4, L = null) {
 // uses the kitchen and the guard uses the barracks; the other gestures need no extra props.
 export function workspots(t, x, z, r, cell = 4, L = null) {
   const p = PIECES[t];
-  if (!p || p.edge) return [];
+  if (!p || p.edge || p.stairs) return [];   // nobody does a job in a stairwell
   const cells = footprint(t, x, z, r);
   const centre = (c) => [(c.x + 0.5) * cell, (c.z + 0.5) * cell];
   const [cx, cz] = centre(cells[0]);
@@ -261,6 +304,15 @@ export function workspots(t, x, z, r, cell = 4, L = null) {
     const n = stool ? stool.face : side, across = [n[1], -n[0]];
     out.push(spot('chef', n[0] * 0.6 + across[0] * 0.9, n[1] * 0.6 + across[1] * 0.9, n));
   }
+  if (t === 'library') {
+    const chair = seats(t, x, z, r, cell, L)[0];
+    if (chair) out.push({ ...chair, kind: 'royal', sit: true, key: `royal:library:${x},${z},${r}` });
+  }
+  if (t === 'armoury') {
+    const n = (seats(t, x, z, r, cell, L)[0] || {}).face || side;
+    out.push(spot('guard', n[0] * 0.8 + w[0] * 0.4, n[1] * 0.8 + w[1] * 0.4, n,
+      { key: `guard:armoury:${x},${z},${r}` }));
+  }
   if (t === 'hall') {
     const all = footprint(t, x, z, r);
     const mx = all.reduce((s, c) => s + c.x + 0.5, 0) / all.length * cell;
@@ -272,7 +324,9 @@ export function workspots(t, x, z, r, cell = 4, L = null) {
     });
   }
   if (t === 'barracks') out.push(spot('guard', w[0] * 0.6, w[1] * 0.6, w));
-  out.push(spot('villager', along[0] * 1.2, along[1] * 1.2, [-along[0], -along[1]]));
-  out.push(spot('guard', -along[0] * 1.2, -along[1] * 1.2, along));
+  out.push(spot('villager', along[0] * 1.2, along[1] * 1.2, [-along[0], -along[1]],
+    t === 'library' ? { key: `villager:library:${x},${z},${r}` } : {}));
+  // The armoury already has a guard at the racks, so do not add a second watch spot here.
+  if (t !== 'armoury' && t !== 'library') out.push(spot('guard', -along[0] * 1.2, -along[1] * 1.2, along));
   return out;
 }
