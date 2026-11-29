@@ -9,6 +9,7 @@
      makeTrack(layout, poseOn)          roadbed, sleepers and rails for every piece
      makeGround()                       the grass plane under the layout
      makeScenery(item)                  a tree, bush, rock or house from the layout's list
+     makeStation(pose)                  a platform and stop board at a grid-snapped station
      makePuff()                         one puff of steam */
 
 import * as THREE from 'three';
@@ -206,6 +207,40 @@ export function makeScenery(item) {
   g.position.set(item.x, 0, item.z);
   g.rotation.y = item.rot;
   g.scale.setScalar(item.kind === 'house' ? 1 : item.size);
+  return g;
+}
+
+// A station stands beside the rails: the platform runs along +x on the +z side, the same
+// side as a switch lever. Before track reaches it a stop board marks the grid point to aim
+// for; once connected, the track's own buffer takes its place.
+export function makeStation(pose) {
+  const g = new THREE.Group();
+  const z = 0.35;
+  g.add(
+    box(6, 0.22, 1.4, PAL.bed, 0, 0.11, z),
+    box(6.2, 0.08, 1.5, PAL.cream, 0, 0.26, z),
+    box(1.4, 0.1, 1.2, PAL.bed, 0, 0.05, 0.1),
+    box(1.8, 0.12, 0.42, PAL.sleeper, -0.9, 0.58, z + 0.12),
+    box(1.8, 0.48, 0.12, PAL.sleeper, -0.9, 0.84, z + 0.4),
+    box(5.8, 0.14, 2.0, PAL.roof, 0, 2.12, z),
+    box(5.8, 0.08, 2.1, PAL.cream, 0, 2.23, z),
+    box(0.14, 1.85, 0.14, PAL.trunk, 2.5, 1.0, z + 0.55),
+    box(1.25, 0.5, 0.1, PAL.loco, 2.5, 1.72, z + 0.55),
+    cyl(0.16, 0.16, 0.06, 8, PAL.brass, 2.02, 1.72, z + 0.62, 'x'),
+    cyl(0.16, 0.16, 0.06, 8, PAL.brass, 2.98, 1.72, z + 0.62, 'x'),
+  );
+  for (const x of [-2.6, 2.6]) for (const zz of [z - 0.55, z + 0.55]) {
+    g.add(box(0.14, 1.9, 0.14, PAL.trunk, x, 1.15, zz));
+  }
+  g.add(cyl(0.08, 0.11, 1.5, 8, PAL.trunk, -2.6, 0.75, 0.9),
+    box(0.3, 0.3, 0.3, PAL.lamp, -2.6, 1.62, 0.9));
+  if (!pose.connected) {
+    g.add(cyl(0.1, 0.15, 1.15, 8, PAL.cream, 0, 0.58, 0),
+      cyl(0.32, 0.32, 0.1, 8, PAL.wheel, 0, 1.25, 0, 'x'));
+  }
+  g.position.set(pose.x, 0, pose.z);
+  g.rotation.y = -pose.h;
+  g.userData = { stationId: pose.id, connected: !!pose.connected };
   return g;
 }
 

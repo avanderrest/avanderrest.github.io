@@ -41,7 +41,7 @@ const base = T.layout.basePieces.find((piece) => piece.kind === 'straight' && pi
 if (!base) return JSON.stringify({ pass: false, detail: 'no straight is long enough for a siding' });
 
 trackButton.click();
-check(!T.three.controls.enabled, 'camera controls stayed enabled while placing track');
+check(T.three.controls.enabled, 'camera controls were disabled while placing track');
 window.dispatchEvent(new KeyboardEvent('keydown', { key: 'r' }));
 const junction = { x: base.x + Math.cos(base.h) * 8, z: base.z + Math.sin(base.h) * 8 };
 const sideX = -Math.sin(base.h), sideZ = Math.cos(base.h);

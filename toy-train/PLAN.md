@@ -36,8 +36,8 @@ sixpence when you want to.
 - **The engine only chuffs under power.** Coasting is quiet and steamless, which is also
   how you can tell the throttle is shut.
 - **What is saved** is where the train stands and how far it has run, for this seed only
-  (`toy-train-save-v4`): branch IDs and track paths, switch settings, the route the engine
-  last took through the junctions, and scenery are saved too. Old v1 to v3 train saves migrate
+  (`toy-train-save-v5`): branch IDs and track paths, switch settings, the route the engine
+  last took through the junctions, scenery and stations are saved too. Old v1 to v4 train saves migrate
   to the new format. The train comes back at rest with the throttle shut. A save from another
   layout is ignored.
 - **Build on the table.** Drag anywhere along a straight to add a siding or from a siding's
@@ -46,8 +46,14 @@ sixpence when you want to.
   until release commits the route. A siding that ends on an aligned main-track straight
   reconnects automatically instead of stopping there. The train pauses while placing track.
   Click a switch lever itself to toggle its route. The other right-side tools plant a tree on
-  clear grass or delete a siding or scenery. Press R to flip which side a new siding curves
-  toward. The train stops at an unconnected siding end.
+  clear grass or delete a siding, station or scenery. Press R to flip which side a new siding curves
+  toward. The train stops at an unconnected siding end. You can orbit and zoom (and slide with
+  `A`/`D` or left/right arrows) while build tools are selected.
+- **Stations start off the rails.** **Add station** drops a platform on a 4-unit invisible grid,
+  clear of track, scenery and other stations. It shows a stop board at the grid point to aim for.
+  When a siding's end comes within six units the station snaps onto that end and turns its platform
+  to face the rails; the train stops there because that siding ends, not because it knows about the
+  station. Delete takes a station away without disturbing the track.
 - Top speed is 7 units a second; the dial calls that 42 mph.
 - **Three views** (2026-11-15, Amber's ask): Table, Driver and Passenger, on the buttons
   top right or V. Driver is you driving the train: the eye is up beside the cab roof on
@@ -70,7 +76,7 @@ sixpence when you want to.
   cylinder with no top), flat shaded, low sides (5 to 12), no textures, no model files.
   Everything is in `models.js`; a vehicle faces +x with y = 0 at the rail top.
 - **Scale:** the rails are 1 apart. Locomotive 3.6 long and about 2.3 tall, carriage 3.2,
-  a tree 2 to 3.5 tall, a house 1.9 wide.
+  a tree 2 to 3.5 tall, a house 1.9 wide, a station platform 6 long under a cream-edged roof.
 - **Palette** (`PAL` in `models.js`): bottle-green engine with red wheels, brass trim and
   a cream roof; terracotta and mustard carriages; pale ballast, brown sleepers, grey
   rails; a wide, soft green grass plane under a pale blue sky.
@@ -85,7 +91,8 @@ sixpence when you want to.
 ## Open questions
 
 - **Reversing.** Stations and cargo may want the train to back up. The sim's walk along
-  the track already goes both ways; the throttle would need a direction.
+  the track already goes both ways; the throttle would need a direction. Today a station is a
+  terminus, so the train stops at the buffer there.
 - The driver's eye is above the cab, not in it: the cab is a solid block with no inside.
   A modelled cab interior (and a carriage interior for the passenger) would be the next
   step if the views want to feel more enclosed.
@@ -98,7 +105,7 @@ sixpence when you want to.
 
 - `sim.js`: `buildLayout(seed)` (track pieces, layout bounds, scenery), `poseOn`, `along`,
   and `createTrain({ seed, saved, on })`: `addTrackAt`, `addTrackFromDrag`, `switchAt`, `addTreeAt`,
-  `deleteAt`, `setThrottle`, `setBrake`, `whistle`, `step(dt)`, `cars()`, `save()`.
+  `addStationAt`, `stationPose`, `deleteAt`, `setThrottle`, `setBrake`, `whistle`, `step(dt)`, `cars()`, `save()`.
   No page access. Events: `chuff`, `whistle`, `lap`, `stop`, `end`.
 - `models.js`: every mesh. Imports three.js, so the page only.
 - `view.js`: the scene, lights and camera, steam, sound, the controls and keys, the save.
@@ -108,6 +115,7 @@ sixpence when you want to.
 - Tests in `test/toy-train/`: `layout.node.js` (400 seeds all close into a loop),
   `bot.node.js` (two laps and a stop on five seeds), `builder.node.js` (editing, switches,
   end-of-track stopping and save round-trips), `route.node.js` (cars through a rejoined track),
+  `stations.node.js` / `stations.js` (stations on a grid, reached by track and saved/deleted),
   `builder.js` (real drag and switch input), `save.node.js`, `scene.js` (the
   picture matches the sim, and the real slider and brake drive it) and `views.js` (the
   riding views sit in the right vehicle, face the right way and follow it).

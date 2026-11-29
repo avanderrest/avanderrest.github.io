@@ -43,6 +43,10 @@ export const CARS = [             // nose first
 const TABLE_MARGIN = 6;           // table past the outermost track
 const SCENERY_MAX = 22;
 const BRANCH_LENGTH = CELL * 2;
+export const GRID = CELL / 2;     // the invisible grid a station snaps to
+const STATION_MAX = 20;
+const STATION_SNAP = CELL * 0.75; // how close a track end must come to reach a station
+const STATION_REACH = 2.4;        // once reached, the station sits at the track end
 
 // ---------- the track ----------
 // Where a point d along a piece is, and which way the track runs there.
@@ -122,7 +126,7 @@ export function buildLayout(seed) {
     basePieces: pieces.map((p) => ({ ...p, next: p.next.slice(), prev: p.prev.slice() })),
     branches: [], switches: {}, mainFirst: 0, mainLast: pieces.length - 1, length: at,
     table, baseTable: { ...table },
-    scenery: [],
+    scenery: [], stations: [],
   };
   const trainLen = CARS.reduce((s, c) => s + c.len + COUPLING, -COUPLING);
   layout.start = { piece: 0, d: Math.min(pieces[0].len, pieces[0].len / 2 + trainLen / 2) };
@@ -149,6 +153,23 @@ function scatter(layout, rnd) {
     out.push({ kind, x: +x.toFixed(2), z: +z.toFixed(2), rot: +rot.toFixed(3), size: +size.toFixed(2), room });
   }
   return out;
+}
+
+// The camera frames the track and anything built beside it, including stations.
+function updateTableBounds(layout) {
+  const bounds = { ...layout.baseTable };
+  const take = (x, z, margin) => {
+    bounds.hx = Math.max(bounds.hx, Math.abs(x) + margin);
+    bounds.hz = Math.max(bounds.hz, Math.abs(z) + margin);
+  };
+  for (const p of layout.pieces) {
+    for (let d = 0; d <= p.len; d += 1) {
+      const q = poseOn(p, d);
+      take(q.x, q.z, TABLE_MARGIN);
+    }
+  }
+  for (const s of layout.stations) take(s.x, s.z, TABLE_MARGIN + CELL / 2);
+  layout.table = bounds;
 }
 
 function rebuildGraph(layout) {
@@ -255,15 +276,7 @@ function rebuildGraph(layout) {
   layout.mainFirst = main[0].id;
   layout.mainLast = main[main.length - 1].id;
   layout.length = length;
-  const bounds = { ...layout.baseTable };
-  for (const p of pieces) {
-    for (let d = 0; d <= p.len; d += 1) {
-      const q = poseOn(p, d);
-      bounds.hx = Math.max(bounds.hx, Math.abs(q.x) + TABLE_MARGIN);
-      bounds.hz = Math.max(bounds.hz, Math.abs(q.z) + TABLE_MARGIN);
-    }
-  }
-  layout.table = bounds;
+  updateTableBounds(layout);
   const start = main.find((p) => p.baseId === layout.startBase.baseId
     && layout.startBase.d >= p.baseStart - 1e-7 && layout.startBase.d <= p.baseEnd + 1e-7);
   layout.start = { piece: start.id, d: layout.startBase.d - start.baseStart };
@@ -321,15 +334,28 @@ function validScenery(items) {
   return items.map((item) => ({ ...item }));
 }
 
+function validStations(items) {
+  if (!Array.isArray(items) || items.length > STATION_MAX) return null;
+  const out = [];
+  for (const item of items) {
+    if (!item || !Number.isInteger(item.id) || item.id < 1 || !Number.isFinite(item.x) || !Number.isFinite(item.z) || !Number.isFinite(item.h)) return null;
+    if (out.some((old) => old.id === item.id || Math.hypot(old.x - item.x, old.z - item.z) < CELL * 0.8)) return null;
+    out.push({ id: item.id, x: item.x, z: item.z, h: ((item.h % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) });
+  }
+  return out;
+}
+
 // ---------- the train ----------
 export function createTrain({ seed = 1, saved = null, on = () => {} } = {}) {
   const layout = buildLayout(seed);
   let restored = false, tookPosition = false;
-  if (saved && (saved.v === 2 || saved.v === 3 || saved.v === 4) && saved.seed === seed) {
+  if (saved && (saved.v === 2 || saved.v === 3 || saved.v === 4 || saved.v === 5) && saved.seed === seed) {
     const branches = validBranches(layout, saved.branches), scenery = validScenery(saved.scenery);
-    if (branches && scenery) {
+    const stations = saved.stations === undefined ? [] : validStations(saved.stations);
+    if (branches && scenery && stations) {
       layout.branches = branches;
       layout.scenery = scenery;
+      layout.stations = stations;
       rebuildGraph(layout);
       restored = true;
     }
@@ -360,7 +386,7 @@ export function createTrain({ seed = 1, saved = null, on = () => {} } = {}) {
   const TRAIL_MAX = 32;
   let trail = [{ piece: S.piece, from: null }];
   let trailD = S.d;
-  if (saved && saved.v === 4 && tookPosition && Array.isArray(saved.route) && saved.route.length
+  if (saved && (saved.v === 4 || saved.v === 5) && tookPosition && Array.isArray(saved.route) && saved.route.length
     && saved.route.every((cross) => cross && Number.isInteger(cross.piece) && layout.pieces[cross.piece]
       && (cross.from == null || (Number.isInteger(cross.from) && layout.pieces[cross.from])))
     && saved.route[saved.route.length - 1].piece === S.piece) {
@@ -453,10 +479,20 @@ export function createTrain({ seed = 1, saved = null, on = () => {} } = {}) {
       const across = Math.abs(-dx * Math.sin(base.h) + dz * Math.cos(base.h));
       const minD = Math.ceil(RADIUS / CELL) * CELL;
       const maxD = Math.floor((base.len - RADIUS) / CELL) * CELL;
-      if (across > 1.8 || raw < -1.8 || raw > base.len + 1.8 || maxD < minD) continue;
-      const d = Math.max(minD, Math.min(maxD, Math.round(raw / CELL) * CELL));
+      const span = maxD >= minD ? maxD - minD : 0;
+      if (across > 3.0 || raw < -3.0 || raw > base.len + 3.0) continue;
+      let d;
+      if (span >= CELL) {
+        d = Math.max(minD, Math.min(maxD, Math.round(raw / CELL) * CELL));
+      } else {
+        d = Math.min(base.len - RADIUS, Math.max(RADIUS, base.len / 2));
+        d = Math.round(d / CELL) * CELL;
+        if (d < RADIUS) d = RADIUS;
+        if (d > base.len - RADIUS) d = base.len - RADIUS;
+      }
+      if (d < RADIUS || d > base.len - RADIUS) continue;
       if (layout.branches.some((b) => b.baseId === base.id && Math.abs(b.d - d) < CELL * 2)) continue;
-      if (!target || across < target.across) target = { base, d, across };
+      if (!target || across < target.across) target = { base, d, across: Math.abs(across) };
     }
     return target;
   }
@@ -476,8 +512,9 @@ export function createTrain({ seed = 1, saved = null, on = () => {} } = {}) {
         branch.path[branch.path.length - 1].length += extension;
         branch.length += extension;
         rebuildGraph(layout); restorePosition(key);
+        const stationId = reachStation(branchEndPiece(layout, branch.id));
         if (wasEnded) S.ended = false;
-        return { ok: true, type: 'extended', id: branch.id };
+        return { ok: true, type: 'extended', id: branch.id, stationId };
       }
     }
 
@@ -492,7 +529,8 @@ export function createTrain({ seed = 1, saved = null, on = () => {} } = {}) {
       length: requestedLength, path: [{ length: requestedLength, turn: 0 }], active: false,
     });
     rebuildGraph(layout); restorePosition(key);
-    return { ok: true, type: 'branch', id };
+    const stationId = reachStation(branchEndPiece(layout, id));
+    return { ok: true, type: 'branch', id, stationId };
   }
 
   function beginTrackDrag(x, z) {
@@ -620,10 +658,32 @@ export function createTrain({ seed = 1, saved = null, on = () => {} } = {}) {
       const key = positionKey();
       rebuildGraph(layout);
       restorePosition(key);
+      // Clear scenery/stations that would block the new track
+      const branch = layout.branches.find((b) => b.id === preview.id);
+      if (branch) {
+        const pts = [];
+        const endPiece = branchEndPiece(layout, preview.id);
+        if (endPiece) {
+          for (let d = 0; d <= endPiece.len; d += 1) pts.push(poseOn(endPiece, d));
+        }
+        // also check other branch pieces roughly
+        for (const p of layout.pieces.filter((piece) => piece.branchId === branch.id)) {
+          for (let d = 0; d <= p.len; d += 2) pts.push(poseOn(p, d));
+        }
+        layout.scenery = layout.scenery.filter((item) => !pts.some((q) => Math.hypot(q.x - item.x, q.z - item.z) < 1.8));
+        layout.stations = layout.stations.filter((st) => !pts.some((q) => Math.hypot(q.x - st.x, q.z - st.z) < 2.2));
+      }
     }
     preview.length = length;
     preview.side = branchSide;
-    return { ok: true, type: preview.type, id: preview.id, length, changed, maximum };
+    const endPiece2 = branchEndPiece(layout, preview.id);
+    let stationId = null;
+    if (endPiece2) {
+      const at = poseOn(endPiece2, endPiece2.len);
+      const near = layout.stations.find((station) => Math.hypot(station.x - at.x, station.z - at.z) < STATION_SNAP);
+      stationId = near ? near.id : null;
+    }
+    return { ok: true, type: preview.type, id: preview.id, length, changed, maximum, stationId };
   }
 
   function finishTrackDrag(commit = true) {
@@ -651,8 +711,9 @@ export function createTrain({ seed = 1, saved = null, on = () => {} } = {}) {
     }
     if (preview.length === 0) return { ok: false, reason: 'drag-too-short' };
     const endpoint = branchEndPiece(layout, preview.id);
+    const stationId = reachStation(endpoint);
     return {
-      ok: true, type: preview.type, id: preview.id, length: preview.length,
+      ok: true, type: preview.type, id: preview.id, length: preview.length, stationId,
       connected: !!endpoint && endpoint.next.length > 0,
     };
   }
@@ -671,10 +732,65 @@ export function createTrain({ seed = 1, saved = null, on = () => {} } = {}) {
   function addTreeAt(x, z) {
     const px = Math.round(x / 2) * 2, pz = Math.round(z / 2) * 2;
     if (Math.abs(px) > 1400 || Math.abs(pz) > 1400 || distanceToTrack(px, pz) < 2.4
-      || layout.scenery.some((item) => Math.hypot(item.x - px, item.z - pz) < 2)) return false;
+      || layout.scenery.some((item) => Math.hypot(item.x - px, item.z - pz) < 2)
+      || layout.stations.some((station) => Math.hypot(station.x - px, station.z - pz) < 3)) return false;
     if (layout.scenery.length >= 100) return false;
     layout.scenery.push({ kind: 'tree', x: px, z: pz, rot: 0, size: 1, room: 2.4, custom: true });
     return true;
+  }
+
+  /* A station is a grid point, not a piece of track: the player draws a siding to it. Once a
+     track end comes near, the station snaps onto that end (itself on the grid) and turns its
+     platform to face the rails. Until then the platform stands beside the nearest straight. */
+  function stationPose(station) {
+    const h = Number.isFinite(station.h) ? station.h : 0;
+    return { id: station.id, x: station.x, z: station.z, h, connected: true };
+  }
+
+  function reachStation(piece) {
+    if (!piece) return null;
+    const at = poseOn(piece, piece.len);
+    let near = null;
+    for (const station of layout.stations) {
+      const d = Math.hypot(station.x - at.x, station.z - at.z);
+      if (d < STATION_SNAP && (!near || d < near.d)) near = { station, d };
+    }
+    if (!near) return null;
+    const px = Math.round(at.x / GRID) * GRID, pz = Math.round(at.z / GRID) * GRID;
+    if (layout.scenery.some((item) => Math.hypot(item.x - px, item.z - pz) < 2.4)) return null;
+    near.station.x = px; near.station.z = pz;
+    updateTableBounds(layout);
+    return near.station.id;
+  }
+
+  function stationPreviewAt(x, z) {
+    let best = null;
+    for (const p of layout.pieces) {
+      for (let d = 0; d <= p.len; d += 1) {
+        const q = poseOn(p, d);
+        const dist = Math.hypot(q.x - x, q.z - z);
+        if (!best || dist < best.dist) best = { p, d, q, dist };
+      }
+    }
+    if (!best || best.dist > 15) return null;
+    const side = 1;
+    const offset = 2.2;
+    const sx = best.q.x - Math.sin(best.q.h) * offset * side;
+    const sz = best.q.z + Math.cos(best.q.h) * offset * side;
+    const blocked = layout.scenery.some((item) => Math.hypot(item.x - sx, item.z - sz) < 1.6)
+      || layout.stations.some((station) => Math.hypot(station.x - sx, station.z - sz) < 1.6);
+    return { x: sx, z: sz, h: best.q.h, blocked };
+  }
+
+  function addStationAt(x, z) {
+    const preview = stationPreviewAt(x, z);
+    if (!preview) return { ok: false, reason: 'no-track' };
+    if (preview.blocked) return { ok: false, reason: 'no-room' };
+    if (layout.stations.length >= STATION_MAX) return { ok: false, reason: 'too-many' };
+    const id = Math.max(0, ...layout.stations.map((station) => station.id)) + 1;
+    layout.stations.push({ id, x: preview.x, z: preview.z, h: preview.h });
+    updateTableBounds(layout);
+    return { ok: true, id, x: preview.x, z: preview.z };
   }
 
   function switchAt(x, z) {
@@ -691,6 +807,13 @@ export function createTrain({ seed = 1, saved = null, on = () => {} } = {}) {
   }
 
   function deleteAt(x, z) {
+    let nearestStation = -1, stationDistance = Infinity;
+    layout.stations.forEach((station, i) => {
+      const pose = stationPose(station);
+      const px = station.x - Math.sin(pose.h) * 1.3, pz = station.z + Math.cos(pose.h) * 1.3;
+      const d = Math.min(Math.hypot(station.x - x, station.z - z), Math.hypot(px - x, pz - z));
+      if (d < stationDistance) { nearestStation = i; stationDistance = d; }
+    });
     let nearestBranch = null, trackDistance = Infinity;
     for (const branch of layout.branches) {
       for (const p of layout.pieces.filter((piece) => piece.branchId === branch.id)) {
@@ -705,6 +828,12 @@ export function createTrain({ seed = 1, saved = null, on = () => {} } = {}) {
       const d = Math.hypot(item.x - x, item.z - z);
       if (d < sceneryDistance) { nearestScenery = i; sceneryDistance = d; }
     });
+    if (nearestStation >= 0 && stationDistance < 2.2 && stationDistance <= trackDistance
+      && stationDistance <= sceneryDistance) {
+      const [station] = layout.stations.splice(nearestStation, 1);
+      updateTableBounds(layout);
+      return { ok: true, type: 'station', id: station.id };
+    }
     if (nearestBranch && trackDistance < 2.4 && trackDistance <= sceneryDistance) {
       if (layout.pieces[S.piece].branchId === nearestBranch.id) return { ok: false, reason: 'train-on-branch' };
       const key = positionKey();
@@ -758,15 +887,16 @@ export function createTrain({ seed = 1, saved = null, on = () => {} } = {}) {
 
   return {
     S, layout, step, cars, addTrackAt, addTrackFromDrag, beginTrackDrag, updateTrackDrag, finishTrackDrag,
-    addTreeAt, switchAt, deleteAt,
+    addTreeAt, addStationAt, stationPreviewAt, stationPose, switchAt, deleteAt,
     setThrottle(v) { S.throttle = S.ended ? 0 : clamp01(v); },
     setBrake(v) { S.brake = clamp01(v); },
     whistle() { on('whistle', {}); },
     save: () => ({
-      v: 4, seed, piece: S.piece, d: +S.d.toFixed(3), odo: +S.odo.toFixed(3), laps: S.laps, ended: S.ended,
+      v: 5, seed, piece: S.piece, d: +S.d.toFixed(3), odo: +S.odo.toFixed(3), laps: S.laps, ended: S.ended,
       route: trail.map((cross) => ({ ...cross })),
       branches: layout.branches.map((b) => ({ ...b, path: copyPath(b.path) })),
       scenery: layout.scenery.map((item) => ({ ...item })),
+      stations: layout.stations.map((station) => ({ id: station.id, x: station.x, z: station.z, h: station.h || 0 })),
     }),
     text: () => JSON.stringify({
       seed, piece: S.piece, d: +S.d.toFixed(2), speed: +S.speed.toFixed(2), throttle: S.throttle, brake: S.brake, ended: S.ended,

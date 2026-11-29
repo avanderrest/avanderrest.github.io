@@ -35,7 +35,7 @@ const LOOK = 0.005;                             // radians of looking round per 
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('screen'), stage = $('stage'), slider = $('throttle');
-const save = store('toy-train-save-v4', { was: [{ key: 'toy-train-save-v3' }, { key: 'toy-train-save-v2' }, { key: 'toy-train-save-v1' }] });
+const save = store('toy-train-save-v5', { was: [{ key: 'toy-train-save-v4' }, { key: 'toy-train-save-v3' }, { key: 'toy-train-save-v2' }, { key: 'toy-train-save-v1' }] });
 const audio = createAudio('toy-train-sound');
 
 // ---------- the scene ----------
@@ -75,6 +75,7 @@ let sim = null, world = null, cars = [], loco = null, fit = 60;
 let inside = 1;                                 // which side of the train faces the middle of the loop
 let tableCam = null;                            // where the layout camera was, to go back to after a ride
 let buildTool = null, branchSide = 1, trackDrag = null, switchTargets = [];
+let stationGhost = null;
 const buildRay = new THREE.Raycaster(), buildNdc = new THREE.Vector2();
 const grassPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), buildHit = new THREE.Vector3();
 const trackPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -models.RAIL_TOP);
@@ -97,6 +98,7 @@ function paintWorld(resetCamera = false, refitCamera = true) {
   track.traverse((o) => { if (o.userData.switchId != null) switchTargets.push(o); });
   world.add(models.makeGround(), track);
   for (const item of L.scenery) world.add(models.makeScenery(item));
+  for (const station of L.stations) world.add(models.makeStation(sim.stationPose(station)));
   cars = sim.cars().map((c, i) => (c.kind === 'loco' ? models.makeLoco() : models.makeCarriage(models.PAL.carriages[(i - 1) % models.PAL.carriages.length])));
   loco = cars[0];
   world.add(...cars);
@@ -261,11 +263,16 @@ function setView(v) {
 }
 for (const b of document.querySelectorAll('.tt-view')) b.addEventListener('click', () => setView(b.dataset.view));
 
+function clearStationGhost() {
+  if (stationGhost) { world.remove(stationGhost); stationGhost = null; }
+}
+
 function setBuildTool(tool) {
   buildTool = tool;
-  controls.enabled = view === 'table' && !buildTool;
+  controls.enabled = view === 'table';
   stage.classList.toggle('is-building', !!buildTool);
   stage.classList.remove('is-switch-hover');
+  clearStationGhost();
   for (const b of document.querySelectorAll('.tt-tool')) {
     const active = b.dataset.tool === buildTool;
     b.classList.toggle('on', active);
@@ -274,7 +281,8 @@ function setBuildTool(tool) {
   const help = {
     track: 'Track appears as you drag from a straight or siding end. Pull back to remove pieces; release to keep. Press R to flip sides.',
     tree: 'Click clear grass to plant a tree.',
-    delete: 'Click a branch or scenery to remove it.',
+    station: 'Click near an existing track to preview and place a station beside it.',
+    delete: 'Click a branch, station or scenery to remove it.',
   };
   $('tt-builder-status').textContent = help[buildTool] || 'Choose a tool, or click a switch lever to change its route.';
 }
@@ -319,6 +327,8 @@ function placeTrackDrag(e) {
     if (preview.changed) paintWorld(false, false);
     $('tt-builder-status').textContent = !preview.ok
       ? 'Track preview could not be updated.'
+      : preview.stationId != null
+        ? 'Track reaches the station. Release to connect it.'
       : preview.maximum
         ? 'Maximum siding length reached. Release to keep it, or pull back.'
         : preview.length
@@ -369,13 +379,16 @@ function finishTrackDrag(e, canceled = false) {
         : 'Track placement failed.';
     return;
   }
+  if (result.stationId != null) paintWorld(false, false);
   frame(false);
   keep();
-  $('tt-builder-status').textContent = result.type === 'extended'
-    ? 'Track extended from the siding end.'
-    : result.connected
-      ? 'Siding reconnected to the track; the train can continue through it.'
-      : 'Siding added. Click its switch lever to change the route.';
+  $('tt-builder-status').textContent = result.stationId != null
+    ? 'Station connected: its platform now faces the rails.'
+    : result.type === 'extended'
+      ? 'Track extended from the siding end.'
+      : result.connected
+        ? 'Siding reconnected to the track; the train can continue through it.'
+        : 'Siding added. Click its switch lever to change the route.';
 }
 
 canvas.addEventListener('pointerdown', (e) => {
@@ -409,6 +422,24 @@ canvas.addEventListener('pointerdown', (e) => {
   const point = groundFromPointer(e);
   if (!point) return;
 
+  if (buildTool === 'station') {
+    const result = sim.addStationAt(point.x, point.z);
+    if (!result.ok) {
+      $('tt-builder-status').textContent = result.reason === 'no-track'
+        ? 'Click closer to an existing track.'
+        : result.reason === 'no-room'
+          ? 'There is no room here for a station.'
+          : result.reason === 'too-many'
+            ? 'That is as many stations as the layout holds.'
+            : 'Click closer to an existing track.';
+      return;
+    }
+    clearStationGhost();
+    paintWorld();
+    keep();
+    $('tt-builder-status').textContent = 'Station placed beside the track.';
+    return;
+  }
   if (buildTool === 'tree') {
     if (!sim.addTreeAt(point.x, point.z)) {
       $('tt-builder-status').textContent = 'Choose clear grass away from the track and other scenery.';
@@ -426,18 +457,35 @@ canvas.addEventListener('pointerdown', (e) => {
     }
     paintWorld();
     keep();
-    $('tt-builder-status').textContent = `${result.type === 'branch' ? 'Siding' : 'Scenery'} deleted.`;
+    $('tt-builder-status').textContent = result.type === 'station' ? 'Station removed.'
+      : result.type === 'branch' ? 'Siding deleted.' : 'Scenery deleted.';
   }
 }, true);
 
 window.addEventListener('pointermove', (e) => {
   if (placeTrackDrag(e)) return;
-  if (view !== 'table' || buildTool === 'delete' || !switchTargets.length) {
+  if (view !== 'table') { stage.classList.remove('is-switch-hover'); clearStationGhost(); return; }
+  if (buildTool === 'station') {
     stage.classList.remove('is-switch-hover');
+    const p = groundFromPointer(e);
+    const preview = p && sim ? sim.stationPreviewAt(p.x, p.z) : null;
+    if (!preview) { clearStationGhost(); $('tt-builder-status').textContent = 'Click near an existing track to preview and place a station beside it.'; return; }
+    if (!stationGhost) {
+      stationGhost = models.makeStation({ x: preview.x, z: preview.z, h: preview.h, connected: true });
+      world.add(stationGhost);
+    }
+    stationGhost.position.set(preview.x, 0, preview.z);
+    stationGhost.rotation.y = -preview.h;
+    $('tt-builder-status').textContent = preview.blocked ? 'No room here for a station.' : 'Click to place the station here.';
     return;
   }
-  rayFromPointer(e);
-  stage.classList.toggle('is-switch-hover', buildRay.intersectObjects(switchTargets, false).length > 0);
+  clearStationGhost();
+  if (buildTool !== 'delete' && switchTargets.length) {
+    rayFromPointer(e);
+    stage.classList.toggle('is-switch-hover', buildRay.intersectObjects(switchTargets, false).length > 0);
+  } else {
+    stage.classList.remove('is-switch-hover');
+  }
 });
 window.addEventListener('pointerup', (e) => finishTrackDrag(e));
 window.addEventListener('pointercancel', (e) => finishTrackDrag(e, true));
@@ -499,11 +547,44 @@ $('btn-whistle').addEventListener('click', () => sim.whistle());
 window.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || !$('help').hidden) { if (e.key === 'Escape') $('help').hidden = true; return; }
   const k = e.key.toLowerCase();
-  if (k === 'r' && buildTool === 'track' && view === 'table') {
+  if (k === 'r' && view === 'table' && buildTool === 'track') {
     branchSide *= -1;
     $('tt-builder-status').textContent = `New siding curves ${branchSide > 0 ? 'left' : 'right'} from the track.`;
     e.preventDefault();
     return;
+  }
+  // Table (including build tools): WASD / arrows move the camera (pan). Riding views: W/S throttle.
+  if (view === 'table') {
+    const panStep = Math.max(1.5, fit * 0.02);
+    const angle = controls.getAzimuthalAngle();
+    if (k === 'a' || k === 'arrowleft') {
+      controls.target.x += Math.cos(angle) * panStep * 1;
+      controls.target.z += Math.sin(angle) * panStep * 1;
+      controls.update();
+      e.preventDefault();
+      return;
+    }
+    if (k === 'd' || k === 'arrowright') {
+      controls.target.x += Math.cos(angle) * panStep * -1;
+      controls.target.z += Math.sin(angle) * panStep * -1;
+      controls.update();
+      e.preventDefault();
+      return;
+    }
+    if (k === 'w' || k === 'arrowup') {
+      controls.target.x += Math.cos(angle + Math.PI / 2) * panStep * -1;
+      controls.target.z += Math.sin(angle + Math.PI / 2) * panStep * -1;
+      controls.update();
+      e.preventDefault();
+      return;
+    }
+    if (k === 's' || k === 'arrowdown') {
+      controls.target.x += Math.cos(angle + Math.PI / 2) * panStep * 1;
+      controls.target.z += Math.sin(angle + Math.PI / 2) * panStep * 1;
+      controls.update();
+      e.preventDefault();
+      return;
+    }
   }
   if (k === 'w' || k === 'arrowup') setThrottle(sim.S.throttle + KEY_STEP);
   else if (k === 's' || k === 'arrowdown') setThrottle(sim.S.throttle - KEY_STEP);
@@ -513,7 +594,7 @@ window.addEventListener('keydown', (e) => {
   else return;
   e.preventDefault();
 });
-window.addEventListener('keyup', (e) => { if (e.key === ' ') { brake(false); e.preventDefault(); } });   // or Space would also click a focused button
+window.addEventListener('keyup', (e) => { if (e.key === ' ') { brake(false); e.preventDefault(); } });
 window.addEventListener('blur', () => { brake(false); cancelTrackDrag(); });
 
 // ---------- the topbar ----------
@@ -549,6 +630,7 @@ expose('__train', {
   get cars() { return cars; },
   three: { THREE, scene, camera, renderer, controls },
   get view() { return view; },
+  get stations() { return sim.layout.stations.map((station) => sim.stationPose(station)); },
   loop, draw, build: newLayout, setThrottle, brake, setView,
   text: () => sim.text(),
 });
