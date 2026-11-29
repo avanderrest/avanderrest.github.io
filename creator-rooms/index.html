@@ -25,6 +25,9 @@
     <a class="home" href="../index.html" title="Back to the wall" aria-label="Back to the wall">&larr;</a>
     <h1>Creator Rooms</h1>
     <div class="spacer"></div>
+    <button class="tiny" id="btn-time" aria-pressed="false" title="Skip to day or night (T); the clock also turns by itself"><span class="long">Time: </span><span id="time-state">Day</span></button>
+    <button class="tiny" id="btn-save" title="Save this castle now">Save</button>
+    <button class="tiny" id="btn-restart" title="Clear the castle and start again">Restart</button>
     <button class="tiny" id="btn-share" title="Copy a link to this castle">Share</button>
     <button class="tiny" id="btn-sound" aria-pressed="true"><span class="long">Sound: </span><span class="short" aria-hidden="true">&#9834; </span><span id="sound-state">on</span></button>
     <button class="tiny" id="btn-help" aria-label="How to play"><span class="long">How to play</span><span class="short" aria-hidden="true">?</span></button>
@@ -80,8 +83,17 @@
           to be a king, queen, duke or baron at random. <kbd>N</kbd> does the same. They
           wander through open doors, walk over to each other before a chat,
           walk to a bench, bed, throne or stool before sitting, then stand up again.
-          With <b>Remove</b>, click a person to take them away before
+          Each role has its own work: a villager tidies up, a merchant sets out goods at a hall table,
+          a chef stirs the pot in a kitchen, a guard keeps watch in a barracks and a royal holds court
+          on the throne. With <b>Remove</b>, click a person to take them away before
           taking the room.</li>
+        <li><b>Time.</b> Five minutes of day follow three minutes of night, over and over. The <b>Time</b>
+          button (or <kbd>T</kbd>) skips to the other phase. At night villagers and merchants head out through
+          an Arch on an outside wall and stay away for a while; kings, queens, dukes, barons, guards and chefs
+          bed down where they are. In the morning everyone wakes or comes back in. Put an Arch on an outside
+          wall if you want the villagers to leave.</li>
+        <li><b>Save</b> keeps the castle you have right now. <b>Restart</b> clears it and gives you an empty
+          plate; click it twice so a stray tap cannot lose your work.</li>
         <li><b>Colours.</b> Green: it fits. Amber: it fits but is not needed. Red: it won't fit.</li>
         <li><b>Turn</b> a room with the button or <kbd>R</kbd>. For a hidden door, <kbd>R</kbd> cycles the wall
           line, the room holding the switch and the end it meets. <b>Remove</b> (<kbd>X</kbd>) then click a room

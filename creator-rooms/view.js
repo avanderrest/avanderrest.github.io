@@ -9,9 +9,9 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
 import { createCastle, decodeAll, GRID, CELL } from './sim.js';
-import { PIECES, PALETTE, NPCS, NPC_TYPES, ROYALS, footprint, DIRS, edgeInfo, seats } from './pieces.js';
+import { PIECES, PALETTE, NPCS, NPC_TYPES, ROYALS, footprint, DIRS, edgeInfo, seats, workspots } from './pieces.js';
 import * as models from './models.js';
-import { store } from '../lib/save.js';
+import { store, setting } from '../lib/save.js';
 import { createAudio } from '../lib/audio.js';
 import { fixedLoop } from '../lib/loop.js';
 import { expose } from '../lib/debug.js';
@@ -26,11 +26,27 @@ const EYE = 1.55;                              // first-person eye height
 const STICK_R = 50;                            // px the knob can travel
 const STEP_EVERY = 1.15;                       // world units between footsteps
 const SAVE_EVERY = 2;                          // seconds between saves while walking
+const PHASE_SECONDS = { day: 5 * 60, night: 3 * 60 };  // the automatic day/night cycle
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('screen'), stage = $('stage');
-const save = store('creator-rooms-save-v1', { was: ['creator-rooms-save-v1'] });
+const save = store('creator-rooms-save-v1');   // never list this key in `was`: that deletes it on load
+const clock = setting('creator-rooms-time', 'day');       // a preference, not part of the castle
 const audio = createAudio('creator-rooms-sound');
+
+// The old preference was just 'day' / 'night'. Now it keeps the phase and how much of it is
+// left, so a reload carries on with the same clock instead of starting a fresh five minutes.
+function clockState() {
+  const v = clock.get();
+  if (v && typeof v === 'object') {
+    const t = v.t === 'night' ? 'night' : 'day';
+    const left = Number(v.left);
+    return { t, left: Number.isFinite(left) && left > 0 && left <= PHASE_SECONDS[t] ? left : PHASE_SECONDS[t] };
+  }
+  const t = v === 'night' ? 'night' : 'day';
+  return { t, left: PHASE_SECONDS[t] };
+}
+const firstClock = clockState();
 
 // A finger on the glass (or any touch screen) sets <html class="has-touch">, which shows
 // the stick and switches building to tap-to-show, tap-again-to-place.
@@ -55,7 +71,8 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(models.PAL.sky);
 scene.fog = new THREE.Fog(models.PAL.sky, 120, 260);
 const camera = new THREE.PerspectiveCamera(FOV_BUILD, 1, 0.05, 1000);
-scene.add(new THREE.HemisphereLight('#f4f8ff', '#8a9a70', 1.6));
+const hemi = new THREE.HemisphereLight('#f4f8ff', '#8a9a70', 1.6);
+scene.add(hemi);
 const sun = new THREE.DirectionalLight('#fff4e0', 2.4);
 sun.position.set(30, 60, 20);
 sun.castShadow = true;
@@ -112,6 +129,8 @@ function panBuild(dt) {
 // ---------- state ----------
 const ui = {
   mode: 'build',                 // 'build' | 'walk'
+  time: firstClock.t,            // 'day' | 'night', advanced by the loop
+  timeLeft: firstClock.left,     // seconds left in this phase
   tool: 'place',                 // 'place' | 'delete' | 'npc'
   piece: 'corridor', npc: 'villager', r: 0,
   hover: null,                   // the cell under the pointer or last tapped: { x, z }
@@ -152,6 +171,8 @@ function npcState(n) {
       partner: null, meet: null, heldBy: null, intent: null,
       fromCell: null, path: null, leg: 0, from: null, to: null, travel: 0, duration: 0,
       sit: 0, seat: null, seatGoal: null, sitDir: null, time: Math.random() * 10,
+      night: null, sleep: 0, awayTimer: 0, exit: null,
+      job: null, jobKind: null, jobCool: Math.random() * 3, workGoal: null, work: null,
     };
     npcAnims.set(n, s);
   }
@@ -174,13 +195,39 @@ function poseNpc(a) {
   if (!u || !u.body) return;
   a.obj.position.set(s.x, models.FLOOR_T, s.z);
   a.obj.rotation.y = s.yaw;
+  a.obj.visible = s.mode !== 'away';                 // gone home for the night
   const swing = s.mode === 'walk' ? Math.sin(s.time * 9) * 0.55 : 0;
-  const bob = s.mode === 'walk' ? Math.abs(Math.sin(s.time * 9)) * 0.035 : Math.sin(s.time * 2) * 0.012;
+  const bob = s.mode === 'walk' ? Math.abs(Math.sin(s.time * 9)) * 0.035
+    : Math.sin(s.time * 2) * 0.012 + s.sleep * Math.sin(s.time * 1.3) * 0.008;
   const chatting = s.mode === 'talk';
+  const job = s.mode === 'work' || (s.mode === 'sit' && s.job) ? s.job : null;
   u.body.position.set(0, -0.22 * s.sit + bob, 0.03 * s.sit);   // hips meet the chair seat
+  u.body.rotation.set(0, 0, 0);
+  if (u.head) u.head.rotation.set(0.45 * s.sleep, 0, chatting ? Math.sin(s.time * 6) * 0.1 : 0);
   u.legs.forEach((leg, i) => { leg.rotation.x = 0.85 * s.sit + (i ? -swing : swing); });
-  u.arms.forEach((arm, i) => { arm.rotation.x = chatting ? Math.sin(s.time * 7 + i * 2) * 0.18 : (i ? -swing * 0.8 : swing * 0.8); });
-  if (u.head) u.head.rotation.z = chatting ? Math.sin(s.time * 6) * 0.1 : 0;
+  u.arms.forEach((arm, i) => {
+    arm.rotation.x = chatting ? Math.sin(s.time * 7 + i * 2) * 0.18 : (i ? -swing * 0.8 : swing * 0.8);
+    arm.rotation.z = 0;
+  });
+  // Each role has its own gesture; a royal can wave while seated on the throne.
+  if (job === 'chef') {
+    u.arms[0].rotation.x = -1.15 + Math.sin(s.time * 7) * 0.25;
+    u.arms[1].rotation.x = -0.7 + Math.cos(s.time * 7) * 0.25;
+    u.body.rotation.z = Math.sin(s.time * 7) * 0.05;
+  } else if (job === 'merchant') {
+    u.arms[0].rotation.x = -0.75 + Math.sin(s.time * 4) * 0.3;
+    u.arms[1].rotation.x = -0.75 - Math.sin(s.time * 4) * 0.3;
+    u.body.rotation.y = Math.sin(s.time * 2) * 0.14;
+  } else if (job === 'royal') {
+    u.arms[1].rotation.x = -0.3;
+    u.arms[1].rotation.z = -1.7 + Math.sin(s.time * 3) * 0.35;
+  } else if (job === 'guard') {
+    u.arms[0].rotation.x = -1.2;                    // a salute at the watch post
+    if (u.head) u.head.rotation.y = Math.sin(s.time * 1.5) * 0.45;
+  } else if (job === 'villager') {
+    u.body.rotation.x = 0.3 + Math.sin(s.time * 3.5) * 0.12;   // bending to the bucket
+    u.arms[1].rotation.x = -0.9 + Math.sin(s.time * 3.5) * 0.4;
+  }
 }
 function syncNpcActors() { npcActors().forEach(poseNpc); }
 
@@ -244,7 +291,8 @@ function beginNpcRoute(a, cells, last, intent, extra = {}) {
   if (!path.length) return false;
   Object.assign(a.s, {
     mode: 'walk', fromCell: a.s.cell.slice(), cell: cells[cells.length - 1].slice(),
-    path, leg: 0, intent, seat: null, seatGoal: null, meet: null, sitDir: null, ...extra,
+    path, leg: 0, intent, seat: null, seatGoal: null, meet: null, sitDir: null,
+    work: null, workGoal: null, job: null, ...extra,
   });
   beginNpcLeg(a.s, path[0]);
   faceNpc(a.s, path[0][0] - a.s.x, path[0][1] - a.s.z, 1);
@@ -279,20 +327,56 @@ function startNpcWalk(a, actors) {
   return beginNpcRoute(a, [[cx, cz], [x, z]], null, 'wander');
 }
 // Walk to the cell with the free chair, then to the spot beside it; only then sit down.
-function startNpcSit(a, actors) {
+function startNpcSit(a, actors, job = null) {
   const [cx, cz] = sim.cellOf(a.s.x, a.s.z), options = npcSeats(cx, cz, actors, a);
   if (!options.length) return false;
   const seat = options[Math.floor(Math.random() * options.length)];
   const [sx, sz] = sim.cellOf(seat.x, seat.z), cells = npcCells([cx, cz], [sx, sz]);
   if (!cells) return false;
   const beside = [seat.x + seat.face[0] * 0.45, seat.z + seat.face[1] * 0.45];
-  if (!beginNpcRoute(a, cells, beside, 'sit', { seatGoal: seat })) { beginNpcSeat(a, seat); return true; }
+  if (!beginNpcRoute(a, cells, beside, 'sit', { seatGoal: seat, job })) { beginNpcSeat(a, seat, job); return true; }
   return true;
 }
-function beginNpcSeat(a, seat) {
+function beginNpcSeat(a, seat, job = null) {
   Object.assign(a.s, { mode: 'sit', timer: 4 + Math.random() * 3, seat,
-    cell: sim.cellOf(seat.x, seat.z), sitDir: seat.face, seatGoal: null, intent: null });
+    cell: sim.cellOf(seat.x, seat.z), sitDir: seat.face, seatGoal: null, intent: null,
+    job, jobKind: job });
   faceNpc(a.s, seat.face[0], seat.face[1], 1);
+}
+// Work spots anywhere on the plate this role can walk to. A chef needs a kitchen, a royal
+// a throne and a merchant a hall; the guard and villager can make do with any room.
+function findNpcWork(kind, actors, a) {
+  const from = sim.cellOf(a.s.x, a.s.z), L = sim.layout(), out = [];
+  sim.pieces.forEach((p) => {
+    if (PIECES[p.t].edge) return;
+    for (const spot of workspots(p.t, p.x, p.z, p.r, CELL, L)) {
+      if (spot.kind !== kind) continue;
+      if (actors.some((o) => o !== a && (o.s.workGoal || o.s.work) &&
+          (o.s.workGoal || o.s.work).key === spot.key)) continue;
+      const [sx, sz] = sim.cellOf(spot.x, spot.z), cells = npcCells(from, [sx, sz]);
+      if (cells) out.push({ spot, cells });
+    }
+  });
+  return out;
+}
+function startNpcJob(a, actors) {
+  const kind = a.npc.t;
+  if (!['villager', 'guard', 'royal', 'merchant', 'chef'].includes(kind)) return false;
+  const options = findNpcWork(kind, actors, a);
+  if (!options.length) return kind === 'royal' ? startNpcSit(a, actors, 'royal') : false;
+  const { spot, cells } = options[Math.floor(Math.random() * options.length)];
+  const beside = [spot.x + spot.face[0] * 0.45, spot.z + spot.face[1] * 0.45];
+  return beginNpcRoute(a, cells, beside, 'job', { workGoal: spot });
+}
+function beginNpcJob(a, spot) {
+  Object.assign(a.s, {
+    mode: spot.sit ? 'sit' : 'work', job: spot.kind, jobKind: spot.kind,
+    timer: 6 + Math.random() * 4, work: spot,
+    seat: spot.sit ? spot : null, sitDir: spot.sit ? spot.face : null,
+    cell: sim.cellOf(spot.x, spot.z), workGoal: null, seatGoal: null, intent: null,
+    jobCool: 10 + Math.random() * 8,
+  });
+  faceNpc(a.s, spot.face[0], spot.face[1], 1);
 }
 // One person sets off to stand beside the other; the other stays put until the chat starts.
 function startNpcApproach(a, b) {
@@ -320,11 +404,102 @@ function endNpcTalk(a) {
     timer: 0.8 + Math.random() * 1.5, talkCool: 6 + Math.random() * 4 });
 }
 
+// ---------- bedtime ----------
+// Villagers and merchants have homes beyond the plate; kings, queens, dukes, barons,
+// guards and chefs bed down inside. A person's night state is view detail like any other
+// walk, so none of this changes the sim's npc { x, z, r } data.
+const goesHome = (npc) => npc.t === 'villager' || npc.t === 'merchant';
+
+// An Arch on an outside wall is a door to the world beyond the plate. `out` says which
+// side is empty: that gives both the cell to walk to and which way is outwards.
+function outsideDoors() {
+  const L = sim.layout();
+  if (!L) return [];
+  return L.edges.filter((e) => e.kind === 'door' && e.out !== 0).map((e) => ({
+    x: e.axis === 'v' ? (e.out > 0 ? e.gx - 1 : e.gx) : e.gx,
+    z: e.axis === 'v' ? e.gz : (e.out > 0 ? e.gz - 1 : e.gz),
+    dx: e.axis === 'v' ? e.out : 0,
+    dz: e.axis === 'v' ? 0 : e.out,
+  })).filter((d) => d.x >= 0 && d.z >= 0 && d.x < GRID && d.z < GRID &&
+    L.owner[d.z * GRID + d.x] >= 0);
+}
+function outsidePoint(d) {
+  return [(d.x + 0.5) * CELL + d.dx * 2.4, (d.z + 0.5) * CELL + d.dz * 2.4];
+}
+function startNpcLeave(a) {
+  const from = sim.cellOf(a.s.x, a.s.z);
+  const doors = outsideDoors().filter((d) => npcCells(from, [d.x, d.z]));
+  if (!doors.length) return false;
+  const exit = doors[Math.floor(Math.random() * doors.length)];
+  return beginNpcRoute(a, npcCells(from, [exit.x, exit.z]), null, 'leave', { exit });
+}
+function beginNpcSleep(a, seat) {
+  Object.assign(a.s, {
+    mode: 'sleep', timer: 0, seat: seat || null, sitDir: seat ? seat.face : null,
+    cell: seat ? sim.cellOf(seat.x, seat.z) : a.s.cell.slice(),
+    seatGoal: null, intent: null, sleep: 0, work: null, workGoal: null, job: null, jobKind: null,
+  });
+  if (seat) faceNpc(a.s, seat.face[0], seat.face[1], 1);
+}
+function startNpcSleep(a, actors) {
+  const [cx, cz] = sim.cellOf(a.s.x, a.s.z), options = npcSeats(cx, cz, actors, a);
+  if (options.length) {
+    const seat = options[Math.floor(Math.random() * options.length)];
+    const [sx, sz] = sim.cellOf(seat.x, seat.z), cells = npcCells([cx, cz], [sx, sz]);
+    const beside = [seat.x + seat.face[0] * 0.45, seat.z + seat.face[1] * 0.45];
+    if (cells && beginNpcRoute(a, cells, beside, 'sleep', { seatGoal: seat })) return true;
+  }
+  beginNpcSleep(a, null);                    // no bed here: curl up where they stand
+  return true;
+}
+function wakeNpc(a) {
+  Object.assign(a.s, {
+    mode: 'idle', timer: 0.6 + Math.random(), partner: null, meet: null, heldBy: null,
+    intent: null, seat: null, seatGoal: null, sitDir: null, exit: null,
+    sleep: 0, talkCool: 3 + Math.random() * 3, jobCool: Math.random() * 2,
+    work: null, workGoal: null, job: null, jobKind: null,
+  });
+}
+function startNpcReturn(a) {
+  const exit = a.s.exit || outsideDoors()[0];
+  a.obj.visible = true;
+  if (!exit) { wakeNpc(a); return; }
+  const out = outsidePoint(exit), inside = [(exit.x + 0.5) * CELL, (exit.z + 0.5) * CELL];
+  a.s.x = out[0]; a.s.z = out[1]; a.s.cell = [exit.x, exit.z];
+  faceNpc(a.s, inside[0] - out[0], inside[1] - out[1], 1);
+  Object.assign(a.s, {
+    mode: 'walk', path: [inside], leg: 0, intent: 'returnEntry', exit,
+    fromCell: null, seat: null, seatGoal: null, sitDir: null, sleep: 0,
+    work: null, workGoal: null, job: null, jobKind: null,
+  });
+  beginNpcLeg(a.s, inside);
+}
+function syncNpcNight(a, actors) {
+  const s = a.s, night = isNight(), was = s.night;
+  if (was === night) return;
+  s.night = night;
+  if (night) {
+    if (goesHome(a.npc) && startNpcLeave(a)) return;
+    // A villager with no outside Arch cannot leave, and a guard on duty beds down inside.
+    startNpcSleep(a, actors);
+  } else if (was === true) {
+    // Only a real sunrise wakes anyone. The first sync in daytime just records the flag;
+    // waking then would throw away a job someone was sent to do on the very first frame.
+    if (s.mode === 'away' || s.mode === 'leaveExit' || s.intent === 'leave') startNpcReturn(a);
+    else wakeNpc(a);
+  }
+}
+
 function animateNpcs(dt) {
   if (!(dt > 0)) return;
   const actors = npcActors();
   if (!actors.length) return;
-  actors.forEach((a) => { a.s.time += dt; a.s.talkCool = Math.max(0, a.s.talkCool - dt); });
+  actors.forEach((a) => {
+    a.s.time += dt;
+    a.s.talkCool = Math.max(0, a.s.talkCool - dt);
+    a.s.jobCool = Math.max(0, a.s.jobCool - dt);
+  });
+  actors.forEach((a) => syncNpcNight(a, actors));
   for (const a of actors) {
     const s = a.s;
     // A stopped person is where they are; never plan from a stale destination cell.
@@ -345,12 +520,28 @@ function animateNpcs(dt) {
       if (k < 1) continue;
       s.leg++;
       if (s.leg < s.path.length) { beginNpcLeg(s, s.path[s.leg]); continue; }
-      const intent = s.intent, seat = s.seatGoal, meet = s.meet;
+      const intent = s.intent, seat = s.seatGoal, meet = s.meet, exit = s.exit,
+        spot = s.workGoal, job = s.job;
       Object.assign(s, {
         mode: 'idle', timer: 0.8 + Math.random() * 2,
         fromCell: null, path: null, from: null, to: null, intent: null, seatGoal: null, meet: null,
+        workGoal: null,
       });
-      if (intent === 'sit' && seat) beginNpcSeat(a, seat);
+      if (intent === 'leave' && exit) {
+        const out = outsidePoint(exit);
+        Object.assign(s, { mode: 'walk', path: [out], leg: 0, intent: 'leaveExit', exit });
+        beginNpcLeg(s, out);
+      } else if (intent === 'leaveExit') {
+        s.mode = 'away'; s.awayTimer = 14 + Math.random() * 12; a.obj.visible = false;
+      } else if (intent === 'returnEntry') {
+        s.exit = null;
+        const home = [a.npc.x, a.npc.z];
+        const cells = npcCells([s.cell[0], s.cell[1]], home);
+        if (cells && (home[0] !== s.cell[0] || home[1] !== s.cell[1]))
+          beginNpcRoute(a, cells, null, 'wander');
+      } else if (intent === 'sleep' && seat) beginNpcSleep(a, seat);
+      else if (intent === 'job' && spot) beginNpcJob(a, spot);
+      else if (intent === 'sit' && seat) beginNpcSeat(a, seat, job);
       else if (intent === 'talk' && meet) {
         const other = actors.find((o) => o.npc === meet);
         if (other && (other.s.mode === 'idle' || other.s.mode === 'sit') &&
@@ -367,9 +558,33 @@ function animateNpcs(dt) {
       faceNpc(s, s.sitDir[0], s.sitDir[1], dt);
       s.timer -= dt;
       if (s.timer <= 0) Object.assign(s, { mode: 'idle', timer: 0.5 + Math.random(),
-        seat: null, seatGoal: null, sitDir: null, intent: null, heldBy: null });
+        seat: null, seatGoal: null, sitDir: null, intent: null, heldBy: null,
+        job: null, jobKind: null, work: null });
+    } else if (s.mode === 'work') {
+      const ease = Math.min(1, dt * 2);
+      if (s.work) {
+        s.x += (s.work.x - s.x) * ease; s.z += (s.work.z - s.z) * ease;
+        faceNpc(s, s.work.face[0], s.work.face[1], dt);
+      }
+      s.sit = Math.max(0, s.sit - dt * 2);
+      s.timer -= dt;
+      if (s.timer <= 0) Object.assign(s, { mode: 'idle', timer: 0.5 + Math.random(),
+        work: null, job: null, jobKind: null, intent: null });
+    } else if (s.mode === 'sleep') {
+      s.sleep = Math.min(1, s.sleep + dt * 1.8);
+      if (s.seat) {
+        const ease = Math.min(1, dt * 2);
+        s.x += (s.seat.x - s.x) * ease; s.z += (s.seat.z - s.z) * ease;
+        s.sit = Math.min(1, s.sit + dt * 1.8);
+        faceNpc(s, s.sitDir[0], s.sitDir[1], dt);
+      } else s.sit = Math.max(0, s.sit - dt * 2);
+      if (!isNight()) wakeNpc(a);
+    } else if (s.mode === 'away') {
+      s.awayTimer -= dt;
+      if (s.awayTimer <= 0 || !isNight()) startNpcReturn(a);
     } else {
       s.sit = Math.max(0, s.sit - dt * 2);
+      s.sleep = Math.max(0, s.sleep - dt * 2);
       s.timer -= dt;
       if (s.timer > 0) continue;
       const from = sim.cellOf(s.x, s.z);
@@ -378,6 +593,7 @@ function animateNpcs(dt) {
         s.talkCool <= 0 && o.s.talkCool <= 0 &&
         npcCells(from, sim.cellOf(o.s.x, o.s.z)));
       if (other && startNpcApproach(a, other)) { /* walk over first, then talk */ }
+      else if (s.jobCool <= 0 && Math.random() < 0.55 && startNpcJob(a, actors)) { /* each role has a job */ }
       else if (Math.random() < 0.45 && startNpcSit(a, actors)) { /* walk to the chair first */ }
       else startNpcWalk(a, actors);
     }
@@ -403,7 +619,10 @@ function adopt() {
   if (shared) { shared = null; $('lr-shared').hidden = true; history.replaceState(null, '', location.pathname + location.search); }
   persist();
 }
-function persist() { if (!shared) save.save(sim.save()); }
+function persist() {
+  saveClock();                               // the clock carries on across a reload
+  if (!shared) save.save(sim.save());
+}
 
 // ---------- sound ----------
 function sfx(name) {
@@ -421,6 +640,43 @@ function toast(text) {
   t.textContent = text; t.classList.add('on');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.remove('on'), 1600);
+}
+
+// ---------- time of day ----------
+// Five minutes of day, three of night, over and over. The button (or T) skips straight to
+// the other phase and restarts its clock; the loop does the same thing on its own.
+function isNight() { return ui.time === 'night'; }
+function saveClock() { clock.set({ t: ui.time, left: Math.max(0, ui.timeLeft) }); }
+function changeTime(t) {
+  ui.time = t === 'night' ? 'night' : 'day';
+  ui.timeLeft = PHASE_SECONDS[ui.time];
+  saveClock();
+  syncTime();
+  toast(isNight() ? 'Night falls' : 'Morning comes');
+}
+function setTime(t) { changeTime(t); }
+function advanceClock(dt) {
+  if (!(dt > 0)) return;
+  let rest = dt;
+  while (rest >= ui.timeLeft) {
+    rest -= ui.timeLeft;                     // this phase is over
+    changeTime(isNight() ? 'day' : 'night');
+  }
+  ui.timeLeft -= rest;
+}
+function syncTime() {
+  const night = isNight();
+  scene.background.set(night ? '#1d2740' : models.PAL.sky);
+  scene.fog.color.copy(scene.background);
+  hemi.color.set(night ? '#8498c8' : '#f4f8ff');
+  hemi.groundColor.set(night ? '#2c3a52' : '#8a9a70');
+  hemi.intensity = night ? 0.65 : 1.6;
+  sun.color.set(night ? '#aebfff' : '#fff4e0');
+  sun.intensity = night ? 0.7 : 2.4;
+  const btn = $('btn-time');
+  btn.setAttribute('aria-pressed', String(night));
+  btn.title = night ? 'Bring back the day (T)' : 'Let night fall (T)';
+  $('time-state').textContent = night ? 'Night' : 'Day';
 }
 
 // ---------- the castle meshes ----------
@@ -773,6 +1029,7 @@ addEventListener('keydown', (e) => {
   if (k === 'enter' || (k === 'escape' && ui.mode === 'walk')) { setMode(ui.mode === 'build' ? 'walk' : 'build'); e.preventDefault(); return; }
   if (k === 'v' && ui.mode === 'walk') { toggleView(); return; }
   if (k === 'e' && ui.mode === 'walk') { if (sim.interact() < 0) toast('No switch within reach'); return; }
+  if (k === 't') { setTime(isNight() ? 'day' : 'night'); return; }
   if (ui.mode !== 'build') return;
   if ((e.ctrlKey || e.metaKey) && k === 'z') { sim.undo(); syncStrip(); e.preventDefault(); return; }
   if (k === 'r') rotate();
@@ -843,15 +1100,58 @@ $('btn-mine').addEventListener('click', () => {
   syncStrip();
   syncSecrets();
 });
+let saveLabelTimer = 0;
+function saveNow() {
+  adopt();                                  // a shared castle becomes yours when you save it
+  persist();
+  sfx('pop');
+  toast('Castle saved');
+  const btn = $('btn-save');
+  btn.textContent = 'Saved';
+  clearTimeout(saveLabelTimer);
+  saveLabelTimer = setTimeout(() => { btn.textContent = 'Save'; }, 5000);
+}
+let restartArmed = false, restartTimer = 0;
+function restartCastle(force = false) {
+  const btn = $('btn-restart');
+  if (!force && !restartArmed) {
+    restartArmed = true;
+    btn.textContent = 'Sure?';
+    toast('Click Restart again to clear the castle');
+    clearTimeout(restartTimer);
+    restartTimer = setTimeout(() => { restartArmed = false; btn.textContent = 'Restart'; }, 4000);
+    return false;
+  }
+  clearTimeout(restartTimer);
+  restartArmed = false;
+  btn.textContent = 'Restart';
+  if (ui.mode === 'walk') setMode('build');   // leaving walk mode saves; clear after that
+  save.clear();
+  shared = null;
+  history.replaceState(null, '', location.pathname + location.search);
+  sim.load({});
+  sim.enter();
+  $('lr-shared').hidden = true;
+  syncStrip();
+  syncSecrets();
+  rebuild();
+  toast('A fresh plate');
+  return true;
+}
+$('btn-save').addEventListener('click', saveNow);
+$('btn-restart').addEventListener('click', () => restartCastle());
 function syncSound() { $('sound-state').textContent = audio.on ? 'on' : 'off'; $('btn-sound').setAttribute('aria-pressed', String(audio.on)); }
 $('btn-sound').addEventListener('click', () => { audio.toggle(); syncSound(); });
 syncSound();
+$('btn-time').addEventListener('click', () => setTime(isNight() ? 'day' : 'night'));
+syncTime();
 $('btn-help').addEventListener('click', () => { $('help').hidden = false; });
 $('help').addEventListener('click', (e) => { if (e.target === $('help') || e.target.closest('.close')) $('help').hidden = true; });
 
 // ---------- the loop ----------
 let stepAcc = 0, saveAcc = 0, lastWalked = sim.player.walked, gait = 0;
 function step(dt) {
+  advanceClock(dt);                    // day runs 5 minutes, night 3, then repeats
   sim.step(dt);                        // triggers and doors keep moving in either mode
   animateNpcs(dt);                     // townsfolk carry on in build and walk mode
   if (ui.mode !== 'walk') { panBuild(dt); return; }
@@ -924,13 +1224,18 @@ expose('__rooms', {
   three: { renderer, scene, camera, controls, world, hero },
   get castle() { return castle; },
   draw, step, pick, rotate, setTool, setMode, tapCell, tapEdge, interact: () => sim.interact(), toggleView, toggleWalls,
-  animateNpcs,
+  animateNpcs, setTime, isNight, advanceClock, clockLengths: PHASE_SECONDS, saveNow, restart: restartCastle,
+  npcJob: (i = 0) => { const actors = npcActors(); return actors[i] ? startNpcJob(actors[i], actors) : false; },
   npcStates: () => npcActors().map(({ npc, s }) => ({
     t: npc.t, cell: s.cell.slice(), fromCell: s.fromCell && s.fromCell.slice(), mode: s.mode,
     partner: s.partner && s.partner.t, meet: s.meet && s.meet.t, heldBy: s.heldBy && s.heldBy.t,
     intent: s.intent, leg: s.leg, path: s.path && s.path.map((p) => p.slice()),
     goal: s.path && s.path.length && s.path[s.path.length - 1].slice(),
     x: +s.x.toFixed(2), z: +s.z.toFixed(2), yaw: +s.yaw.toFixed(2), sit: +s.sit.toFixed(2),
+    sleep: +s.sleep.toFixed(2), awayTimer: +s.awayTimer.toFixed(2), night: s.night,
+    job: s.job, jobKind: s.jobKind, jobCool: +s.jobCool.toFixed(2),
+    workGoal: s.workGoal && { x: +s.workGoal.x.toFixed(2), z: +s.workGoal.z.toFixed(2), key: s.workGoal.key, kind: s.workGoal.kind },
+    work: s.work && { x: +s.work.x.toFixed(2), z: +s.work.z.toFixed(2), key: s.work.key, kind: s.work.kind, face: s.work.face.slice() },
     sitDir: s.sitDir && s.sitDir.slice(),
     seat: s.seat && { x: +s.seat.x.toFixed(2), z: +s.seat.z.toFixed(2), key: s.seat.key, bench: s.seat.bench },
     seatGoal: s.seatGoal && { x: +s.seatGoal.x.toFixed(2), z: +s.seatGoal.z.toFixed(2), key: s.seatGoal.key },

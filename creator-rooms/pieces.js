@@ -237,3 +237,42 @@ export function seats(t, x, z, r, cell = 4, L = null) {
     key: `${t}:${x},${z},${r}`,
   }];
 }
+
+// Where each role works, in the same world units as seats(). `kind` is the role that uses
+// the spot; the view reserves it while someone is busy. Royals sit on the throne, the chef
+// uses the kitchen and the guard uses the barracks; the other gestures need no extra props.
+export function workspots(t, x, z, r, cell = 4, L = null) {
+  const p = PIECES[t];
+  if (!p || p.edge) return [];
+  const cells = footprint(t, x, z, r);
+  const centre = (c) => [(c.x + 0.5) * cell, (c.z + 0.5) * cell];
+  const [cx, cz] = centre(cells[0]);
+  const side = turn(0, -1, r), along = [side[1], -side[0]], w = turn(-1, 0, r);
+  const spot = (kind, ox, oz, face, extra = {}) => ({
+    x: cx + ox, z: cz + oz, y: 0, face, kind, key: `${kind}:${x},${z},${r}`, ...extra,
+  });
+  const out = [];
+  if (t === 'throne_room') {
+    const throne = seats(t, x, z, r, cell, L)[0];
+    if (throne) out.push({ ...throne, kind: 'royal', sit: true, key: `royal:${x},${z},${r}` });
+  }
+  if (t === 'kitchen') {
+    const stool = seats(t, x, z, r, cell, L)[0];
+    const n = stool ? stool.face : side, across = [n[1], -n[0]];
+    out.push(spot('chef', n[0] * 0.6 + across[0] * 0.9, n[1] * 0.6 + across[1] * 0.9, n));
+  }
+  if (t === 'hall') {
+    const all = footprint(t, x, z, r);
+    const mx = all.reduce((s, c) => s + c.x + 0.5, 0) / all.length * cell;
+    const mz = all.reduce((s, c) => s + c.z + 0.5, 0) / all.length * cell;
+    const u = r % 2 === 0 ? [1, 0] : [0, 1];
+    for (const s of [-1, 1]) out.push({
+      kind: 'merchant', x: mx + u[0] * s * 1.85, z: mz + u[1] * s * 1.85, y: 0,
+      face: [-u[0] * s, -u[1] * s], key: `merchant:${x},${z},${r}:${s}`,
+    });
+  }
+  if (t === 'barracks') out.push(spot('guard', w[0] * 0.6, w[1] * 0.6, w));
+  out.push(spot('villager', along[0] * 1.2, along[1] * 1.2, [-along[0], -along[1]]));
+  out.push(spot('guard', -along[0] * 1.2, -along[1] * 1.2, along));
+  return out;
+}
