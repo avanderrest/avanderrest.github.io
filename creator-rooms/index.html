@@ -47,6 +47,8 @@
       <button class="lr-btn" id="btn-walls" title="Cut the walls down to see in (C)">Walls: cut</button>
     </div>
 
+    <p class="lr-secrets" id="lr-secrets" aria-live="polite" hidden></p>
+
     <p class="lr-toast" id="lr-toast" aria-live="polite"></p>
 
     <nav class="lr-strip" id="lr-strip" aria-label="Pieces">
@@ -54,6 +56,7 @@
       <div class="lr-tools">
         <button class="lr-tool" id="btn-rotate" title="Turn the piece (R)"><span aria-hidden="true">&#8635;</span> Turn</button>
         <button class="lr-tool" id="btn-delete" aria-pressed="false" title="Take pieces off (X)"><span aria-hidden="true">&#10005;</span> Remove</button>
+        <button class="lr-tool" id="btn-npc" aria-pressed="false" title="Add a person to a room (N cycles)">NPC: Villager</button>
         <button class="lr-tool" id="btn-undo" title="Undo (Ctrl+Z)"><span aria-hidden="true">&#8630;</span> Undo</button>
       </div>
     </nav>
@@ -65,16 +68,31 @@
     <div class="card" role="dialog" aria-modal="true" aria-labelledby="help-title">
       <h2 id="help-title">How to play</h2>
       <ul>
-        <li><b>Build.</b> Pick a piece from the strip, then click a square on the plate to put it there. On a
-          touch screen, tap once to see it, and tap the same square again to put it down.</li>
-        <li><b>Colours.</b> Green: it fits and meets a doorway. Amber: it fits but joins nothing. Red: it won't fit.</li>
-        <li><b>Turn</b> the piece with the button or <kbd>R</kbd>. <b>Remove</b> (<kbd>X</kbd>) takes pieces off
-          again, and <b>Undo</b> (<kbd>Ctrl</kbd>+<kbd>Z</kbd>) puts things back.</li>
-        <li><b>Look around.</b> Drag to turn the plate, pinch or scroll to come closer, right-drag or two fingers to
-          slide it. <b>Walls</b> cuts them down to knee height so you can see in.</li>
-        <li><b>Walk in</b> puts you in the gatehouse. Walk with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or the
+        <li><b>Build.</b> The plate starts empty. Pick a room from the strip, then click a square to put it
+          there; the first room is where you start walking. On a touch screen, tap once to see it, and tap
+          the same square again to put it down.</li>
+        <li><b>Arch</b> cuts an opening through a wall: pick it, then click the wall between two rooms.
+          <b>Hidden door</b> works the same way, but puts its switch on the wall that meets the door at the
+          end you click, inside the room you click.</li>
+        <li><b>People.</b> The <b>NPC</b> button adds someone to a room: click it to cycle through villagers,
+          guards, royals and merchants, then click a room to put one there. <kbd>N</kbd> does the same. They
+          wander through open doors, walk over to each other before a chat,
+          walk to a bench or chair before sitting facing into the room, then stand up again.
+          With <b>Remove</b>, click a person to take them away before
+          taking the room.</li>
+        <li><b>Colours.</b> Green: it fits. Amber: it fits but is not needed. Red: it won't fit.</li>
+        <li><b>Turn</b> a room with the button or <kbd>R</kbd>. For a hidden door, <kbd>R</kbd> cycles the wall
+          line, the room holding the switch and the end it meets. <b>Remove</b> (<kbd>X</kbd>) then click a room
+          to take it away, or click an Arch or Hidden door on its wall to remove that; <b>Undo</b>
+          (<kbd>Ctrl</kbd>+<kbd>Z</kbd>) puts things back.</li>
+        <li><b>Look around.</b> Hold the mouse wheel (middle button) and drag to turn the plate, or use
+          <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> to slide it; scroll to come closer, right-drag or two
+          fingers to slide. <b>Walls</b> cuts them down to knee height so you can see in.</li>
+        <li><b>Walk in</b> puts you in the first room you built. Walk with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or the
           arrows, or the stick on a touch screen, and drag to look round. <kbd>V</kbd> swaps to first person.</li>
-        <li><b>Share</b> copies a link with your castle in it.</li>
+        <li><b>Secrets.</b> Stand by a hidden door's switch and press <kbd>E</kbd> or click it. The slab takes a
+          moment to sink; the counter shows how many you have found.</li>
+        <li><b>Share</b> copies a link with your castle in it. Links carry the layout, not what you have found.</li>
       </ul>
       <div class="card-foot"><button class="tiny close">Close</button></div>
     </div>

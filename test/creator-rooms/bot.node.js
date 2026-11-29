@@ -1,41 +1,57 @@
 /* A bot builds castles and walks every room in them.
 
-   For each seed it grows a castle out from the gatehouse: it picks a doorway nobody has
-   met yet, and tries pieces and turns until one fits there and meets it. Every placed
-   piece must be reachable from the gate. Then the figure walks, through the real walk()
-   verb and its walls, to the middle of every reachable cell in turn, along the doorways.
-   It must get to each one, and must never cross from one cell to the next except through
-   a doorway or inside one piece. Last, it walks straight into a wall and must stay put. */
-import { createCastle, GRID, CELL, RADIUS } from '../../creator-rooms/sim.js';
-import { PALETTE, DIRS, footprint } from '../../creator-rooms/pieces.js';
+   Rooms are plain cells now, so for each seed it puts a room next to something already
+   built and opens the wall between them with Arch (or, sometimes, a Hidden door with its
+   switch on the side it can already reach). Then the figure walks, through the real walk()
+   verb and its walls, to the middle of every reachable cell from the first room. It must
+   get to each one, and must never cross from one cell to the next except through an opening
+   or inside one piece. Last, it walks straight into a wall and must stay put. */
+import { createCastle, GRID, CELL } from '../../creator-rooms/sim.js';
+import { PALETTE, PIECES, DIRS, footprint, secretInfo } from '../../creator-rooms/pieces.js';
 import { mulberry32 } from '../../lib/rng.js';
 
 const DT = 1 / 60;
+const ROOMS = PALETTE.filter((t) => !PIECES[t].edge);
 
 function build(seed, want) {
   const rnd = mulberry32(seed);
   const c = createCastle({});
   let tries = 0;
   while (c.pieces.length < want && tries++ < 4000) {
-    // open doorways: a piece's doorway whose neighbour cell is empty plate
-    const open = [];
-    for (const p of c.pieces) for (const cell of footprint(p.t, p.x, p.z, p.r)) for (const d of cell.doors) {
-      const nx = cell.x + DIRS[d][0], nz = cell.z + DIRS[d][1];
-      if (nx >= 0 && nz >= 0 && nx < GRID && nz < GRID && c.pieceAt(nx, nz) < 0) open.push([nx, nz]);
-    }
-    if (!open.length) break;
-    const [tx, tz] = open[Math.floor(rnd() * open.length)];
-    const t = PALETTE[Math.floor(rnd() * PALETTE.length)];
-    // any origin and turn whose footprint covers the target cell and meets a doorway
+    if (!c.pieces.length) { c.place('corridor', 5, 10, 0); continue; }   // no gatehouse: start somewhere
+    const t = ROOMS[Math.floor(rnd() * ROOMS.length)];
     const cand = [];
-    for (let r = 0; r < 4; r++) for (let oz = tz - 1; oz <= tz + 1; oz++) for (let ox = tx - 1; ox <= tx + 1; ox++) {
-      if (!footprint(t, ox, oz, r).some((q) => q.x === tx && q.z === tz)) continue;
-      const f = c.fits(t, ox, oz, r);
-      if (f.ok && f.joins > 0) cand.push([ox, oz, r]);
+    for (let r = 0; r < 4; r++) for (let z = 0; z < GRID; z++) for (let x = 0; x < GRID; x++) {
+      if (!c.fits(t, x, z, r).ok) continue;
+      const cells = footprint(t, x, z, r), joins = [];
+      for (const cell of cells) for (let d = 0; d < 4; d++) {
+        const nx = cell.x + DIRS[d][0], nz = cell.z + DIRS[d][1];
+        if (nx < 0 || nz < 0 || nx >= GRID || nz >= GRID || c.pieceAt(nx, nz) < 0) continue;
+        const axis = d % 2 ? 'v' : 'h';
+        const gx = axis === 'v' ? Math.max(cell.x, nx) : cell.x;
+        const gz = axis === 'h' ? Math.max(cell.z, nz) : cell.z;
+        const e = c.layout().edges.find((e) => e.axis === axis && e.gx === gx && e.gz === gz);
+        if (e && e.kind === 'wall') joins.push({ axis, gx, gz, nx, nz });
+      }
+      if (joins.length) cand.push({ x, z, r, joins });
     }
     if (!cand.length) continue;
-    const [ox, oz, r] = cand[Math.floor(rnd() * cand.length)];
-    c.place(t, ox, oz, r);
+    const pick = cand[Math.floor(rnd() * cand.length)];
+    c.place(t, pick.x, pick.z, pick.r);
+    const j = pick.joins[Math.floor(rnd() * pick.joins.length)];
+    const hidden = rnd() < 0.28;
+    const a = j.axis === 'v' ? [j.gx - 1, j.gz] : [j.gx, j.gz - 1];
+    const b = [j.gx, j.gz];                       // b is the new cell, a the old one
+    const flip = (j.axis === 'v' ? j.nx : j.nz) === (j.axis === 'v' ? a[0] : a[1]) ? 0 : 2;
+    const base = j.axis === 'h' ? 1 : 0;
+    const type = hidden ? 'hidden_door' : 'arch';
+    // The switch needs the wall meeting this end of the door, and it must be on the
+    // side the bot can already reach; otherwise use a plain arch and stay connected.
+    const r = hidden
+      ? [flip, flip + 4].map((extra) => base + extra).find((cand) => c.fits(type, j.gx, j.gz, cand).ok)
+      : base;
+    if (r != null && c.fits(type, j.gx, j.gz, r).ok) c.place(type, j.gx, j.gz, r);
+    else c.place('arch', j.gx, j.gz, base);
   }
   return c;
 }
@@ -57,45 +73,84 @@ function walkTo(c, x, z, problems, label) {
   return true;
 }
 
+const centre = (k) => [((k % GRID) + 0.5) * CELL, (Math.floor(k / GRID) + 0.5) * CELL];
+function pathTo(reach, k) {
+  const p = [];
+  while (k >= 0) { p.unshift(k); k = reach.get(k); }
+  return p;
+}
+// Walk from wherever the figure stands to a cell, through the middle of each boundary.
+function goTo(c, reach, k, problems, label, count) {
+  const [cx, cz] = c.cellOf(c.player.x, c.player.z), from = cz * GRID + cx;
+  if (!reach.has(from) || !reach.has(k)) return false;
+  const route = [...pathTo(reach, from)].reverse().concat(pathTo(reach, k).slice(1));
+  for (let i = 1; i < route.length; i++) {
+    const [ax, az] = centre(route[i - 1]), [bx, bz] = centre(route[i]);
+    if (!walkTo(c, (ax + bx) / 2, (az + bz) / 2, problems, label) || !walkTo(c, bx, bz, problems, label)) return false;
+    count.steps++;
+  }
+  return true;
+}
+
+// Pull every switch the figure can reach; each door must finish sinking before the room
+// behind it joins the reachable map and the whole castle can be walked.
+function openSecrets(c, problems, label, count) {
+  for (let pass = 0; pass < 8; pass++) {
+    const reach = c.reachable();
+    let found = 0;
+    for (let i = 0; i < c.pieces.length; i++) {
+      const p = c.pieces[i];
+      if (!PIECES[p.t].secret || p.found) continue;
+      const s = secretInfo(p, CELL), [tx, tz] = c.cellOf(s.x, s.z), k = tz * GRID + tx;
+      if (!reach.has(k)) continue;
+      if (!goTo(c, reach, k, problems, label, count)) return;
+      c.interact();
+      found++;
+      count.secrets++;
+    }
+    c.step(1.6);                 // finish doors found on the way, even by accident
+    if (!found) break;
+  }
+}
+
 export default function () {
   const problems = [], lines = [];
   for (const seed of [1, 2, 3, 4, 5]) {
     const c = build(seed, 22);
+    const count = { steps: 0, secrets: 0 };
+    const secrets = c.pieces.filter((p) => PIECES[p.t].secret).length;
+    c.enter();
+    openSecrets(c, problems, `seed ${seed}`, count);
     const reach = c.reachable();
     const cells = c.pieces.reduce((n, p) => n + footprint(p.t, p.x, p.z, p.r).length, 0);
     if (reach.size !== cells) problems.push(`seed ${seed}: ${reach.size} of ${cells} cells reachable`);
     const kinds = {};
     for (const e of c.layout().edges) kinds[e.kind] = (kinds[e.kind] || 0) + 1;
-    if (kinds.gate !== 1) problems.push(`seed ${seed}: ${kinds.gate || 0} portcullises`);
+    if (kinds.gate) problems.push(`seed ${seed}: a new castle grew ${kinds.gate} gatehouses`);
 
-    // walk to every reachable cell: back to the gate, then out along its path
+    // walk to every reachable cell from the first room, out along its path
     c.enter();
-    let visited = 0, steps = 0;
-    const centre = (k) => [((k % GRID) + 0.5) * CELL, (Math.floor(k / GRID) + 0.5) * CELL];
-    const pathTo = (k) => { const p = []; while (k >= 0) { p.unshift(k); k = reach.get(k); } return p; };
+    let visited = 0;
     for (const k of reach.keys()) {
-      const path = pathTo(k);
-      let ok = true;
-      // back down to the gate, then up the path, via the middle of each boundary
-      const route = [...pathTo(c.cellOf(c.player.x, c.player.z)[1] * GRID + c.cellOf(c.player.x, c.player.z)[0])].reverse().concat(path.slice(1));
-      for (let i = 1; i < route.length && ok; i++) {
-        const [ax, az] = centre(route[i - 1]), [bx, bz] = centre(route[i]);
-        ok = walkTo(c, (ax + bx) / 2, (az + bz) / 2, problems, `seed ${seed}`) && walkTo(c, bx, bz, problems, `seed ${seed}`);
-        steps++;
-      }
-      if (!ok) break;
+      if (!goTo(c, reach, k, problems, `seed ${seed}`, count)) break;
       visited++;
     }
     if (visited !== reach.size) problems.push(`seed ${seed}: walked to ${visited} of ${reach.size} cells`);
 
-    // straight into the portcullis: the figure stops at the wall
+    // pick a side of the starting room with no way through, and walk into it
     c.enter();
-    const g = c.pieces[0];
-    for (let i = 0; i < 120; i++) c.walk(0, 1, DT);
-    const gateZ = (g.z + 1) * CELL;
-    if (c.player.z > gateZ - RADIUS - 0.15) problems.push(`seed ${seed}: walked through the portcullis to z ${c.player.z.toFixed(2)}`);
+    const [cx, cz] = c.cellOf(c.player.x, c.player.z);
+    const shut = DIRS.findIndex(([dx, dz]) => {
+      const nx = cx + dx, nz = cz + dz;
+      return nx < 0 || nz < 0 || nx >= GRID || nz >= GRID || !reach.has(nz * GRID + nx);
+    });
+    if (shut >= 0) {
+      for (let i = 0; i < 120; i++) c.walk(DIRS[shut][0], DIRS[shut][1], DT);
+      const [ex, ez] = c.cellOf(c.player.x, c.player.z);
+      if (ex !== cx || ez !== cz) problems.push(`seed ${seed}: walked through a wall to ${ex},${ez}`);
+    }
 
-    lines.push(`seed ${seed}: ${c.pieces.length} pieces, ${cells} cells, ${kinds.door || 0} doorways, ${kinds.wall || 0} walls, ${kinds.window || 0} windows; walked ${visited} cells in ${steps} legs, ${c.player.walked.toFixed(0)} units`);
+    lines.push(`seed ${seed}: ${c.pieces.length} pieces, ${cells} cells, ${kinds.door || 0} openings, ${kinds.wall || 0} walls, ${kinds.window || 0} windows; pulled ${secrets} switches, walked ${visited} cells in ${count.steps} legs`);
   }
   return { pass: !problems.length, detail: (problems.length ? problems.slice(0, 6).join(' | ') + ' -- ' : '') + lines.join('; ') };
 }

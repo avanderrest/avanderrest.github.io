@@ -1,7 +1,7 @@
 /* Creator Rooms: every mesh, built in code from boxes and cylinders.
 
-   The castle is drawn from the sim's wall map (layout()): each boundary becomes a wall of
-   staggered bricks with studs on top, with a hole for a doorway, a window or the gate.
+   The castle is drawn from the sim's wall map (layout()): each boundary becomes a flat-topped
+   wall of staggered bricks, with a hole for a doorway, a window or the gate.
    All the bricks of the castle share a handful of InstancedMeshes (a Batch), split into
    the knee-high rows and the rows above, so the view can cut a wall down to knee height
    by hiding that wall's upper instances. World units: a cell is 4, a storey 3; the plate
@@ -9,7 +9,7 @@
 
 import * as THREE from 'three';
 import { GRID, CELL, STOREY, WALL, DOOR, PILLAR } from './sim.js';
-import { PIECES, footprint, DIRS } from './pieces.js';
+import { PIECES, NPCS, footprint, DIRS, edgeInfo, secretInfo, seats } from './pieces.js';
 
 // ---------- constants ----------
 export const PAL = {
@@ -25,6 +25,7 @@ export const PAL = {
   glass: '#7fb7d9',
   flame: '#ffc24a',
   cloth: '#b4372f',
+  secret: '#ffe6a3',        // the faint glow inside a room once its secret is found
   ghostOk: '#57c26a', ghostLoose: '#f0b53a', ghostBad: '#e2544a', ghostDel: '#e2544a',
   // the figure: our own little peg person
   skin: '#f1c8a0', tunic: '#5a4fa6', legs: '#6b4a32', belt: '#e1b440',
@@ -34,15 +35,13 @@ const ROWS = Math.round(STOREY / BH);
 export const KNEE_ROWS = 2;       // rows left standing when a wall is cut away
 const BRICK = 1;                  // brick length
 const GAP = 0.035;                // the joint between bricks
-const STUD_R = 0.11, STUD_H = 0.1, STUD_STEP = 0.5;
 const DOOR_ROWS = 6;              // a doorway is 6 rows tall (2.25)
 const WINDOW_ROWS = [3, 5];       // first and last row of a window hole
 const WINDOW_W = 1.0;
-const FLOOR_T = 0.12;             // floor tiles sit this high on the plate
+export const FLOOR_T = 0.12;      // floor tiles sit this high on the plate
 
 const mat = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.42, metalness: 0, flatShading: true, ...extra });
 const BOX = new THREE.BoxGeometry(1, 1, 1);
-const STUD = new THREE.CylinderGeometry(STUD_R, STUD_R, STUD_H, 10);
 const hash = (a, b, c = 0) => { let h = (a * 374761393 + b * 668265263 + c * 2147483647) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 
 // ---------- batches ----------
@@ -52,8 +51,10 @@ class Batch {
   add(owner, m, color) {
     let r = this.ranges.get(owner);
     if (!r) { r = []; this.ranges.set(owner, r); }
-    r.push(this.items.length);
+    const i = this.items.length;
+    r.push(i);
     this.items.push({ m: m.clone(), color });
+    return i;
   }
   build() {
     const n = Math.max(1, this.items.length);
@@ -84,34 +85,89 @@ function shade(hex, k) { const c = new THREE.Color(hex); c.offsetHSL(0, 0, (k - 
 export function baseplate() {
   const g = new THREE.Group();
   const size = GRID * CELL;
+  // The green ground runs on past the fog; only the castle is snapped to the grid.
   const plate = new THREE.Mesh(BOX, mat(PAL.plate));
-  plate.scale.set(size + 2, 0.4, size + 2);
+  plate.scale.set(2000, 0.4, 2000);
   plate.position.set(size / 2, -0.2, size / 2);
   plate.receiveShadow = true;
   g.add(plate);
-  const studs = new THREE.InstancedMesh(STUD, mat(PAL.plate), (size + 1) * (size + 1) / 4);
-  let i = 0;
-  for (let z = 1; z < size; z += 2) for (let x = 1; x < size; x += 2) studs.setMatrixAt(i++, boxAt(x, STUD_H / 2, z, 2.2, 1, 2.2));
-  studs.count = i;
-  studs.receiveShadow = true;
-  g.add(studs);
   return g;
 }
 
 // ---------- the castle ----------
 // Returns { group, edgeParts: Map(edgeId -> ...), cut(edgeId, on), posts } for one layout.
-export function buildCastle(L, pieces) {
+export function buildCastle(L, pieces, npcs = []) {
   const group = new THREE.Group();
   const brickLow = new Batch(BOX, mat('#ffffff')), brickHigh = new Batch(BOX, mat('#ffffff'));
-  const studLow = new Batch(STUD, mat('#ffffff')), studHigh = new Batch(STUD, mat('#ffffff'));
   const trimHigh = new Batch(BOX, mat('#ffffff'));
   const solid = new Batch(BOX, mat('#ffffff'));          // never cut: floors, furniture
   const glass = new Batch(BOX, mat(PAL.glass, { transparent: true, opacity: 0.35, roughness: 0.1 }));
 
   const edgeId = (e) => e.axis + e.gx + ',' + e.gz;
   const postsOf = new Map();         // post key -> [edge ids]
+  const secretParts = new Map();     // edge-tool index -> { panel, lever, glow }
+  const extras = [];                 // secret slabs, levers and glows, added after the batches
+
+  // A secret's door is its own slab, not part of the brick batches, so it can sink.
+  function secretPanel(e) {
+    if (e.open) return;
+    const panel = new THREE.Group(), len = CELL - PILLAR - 0.04;
+    panel.name = 'secret-panel';
+    const slab = new THREE.Mesh(BOX, mat(shade(PAL.wall, 0.44)));
+    slab.castShadow = slab.receiveShadow = true;
+    if (e.axis === 'v') { slab.scale.set(WALL * 1.5, STOREY, len); panel.position.set(e.gx * CELL, STOREY / 2, (e.gz + 0.5) * CELL); }
+    else { slab.scale.set(len, STOREY, WALL * 1.5); panel.position.set((e.gx + 0.5) * CELL, STOREY / 2, e.gz * CELL); }
+    panel.add(slab);
+    for (let row = 1; row < ROWS; row++) {
+      const line = new THREE.Mesh(BOX, mat(PAL.mortar));
+      if (e.axis === 'v') line.scale.set(WALL * 1.56, 0.03, len);
+      else line.scale.set(len, 0.03, WALL * 1.56);
+      line.position.y = -STOREY / 2 + row * BH;
+      panel.add(line);
+    }
+    extras.push(panel);
+    const part = secretParts.get(e.secret) || {};
+    part.panel = panel;
+    secretParts.set(e.secret, part);
+  }
+
+  // The switch beside the hidden door: an iron bracket and a short wooden arm, small
+  // enough to pass for plumbing until somebody comes along and pulls it. It falls towards
+  // the door it opens.
+  function secretLever(s) {
+    const lever = new THREE.Group();
+    lever.position.set(s.x, FLOOR_T + 0.02, s.z);
+    const base = new THREE.Mesh(BOX, mat(PAL.iron));
+    base.scale.set(0.48, 0.06, 0.48); base.position.y = 0.03;
+    lever.add(base);
+    const bracket = new THREE.Mesh(BOX, mat(PAL.trim));
+    bracket.scale.set(0.12, 0.32, 0.12); bracket.position.y = 0.19;
+    lever.add(bracket);
+    const arm = new THREE.Group();
+    arm.name = 'secret-lever';
+    arm.position.y = 0.35;
+    const shaft = new THREE.Mesh(BOX, mat(PAL.wood));
+    shaft.scale.set(0.1, 0.74, 0.1); shaft.position.y = 0.37;
+    arm.add(shaft);
+    const knob = new THREE.Mesh(BOX, mat(PAL.wood));
+    knob.scale.set(0.2, 0.18, 0.2); knob.position.y = 0.76;
+    arm.add(knob);
+    lever.add(arm);
+    const dx = s.centre.x - s.x, dz = s.centre.z - s.z;
+    const len = Math.hypot(dx, dz) || 1;
+    arm.userData.dir = [dx / len, dz / len];
+    extras.push(lever);
+    return arm;
+  }
+
   for (const e of L.edges) {
     const id = edgeId(e);
+    if (e.kind === 'secret') {
+      secretPanel(e);
+      const ends = e.axis === 'v' ? [[e.gx, e.gz], [e.gx, e.gz + 1]] : [[e.gx, e.gz], [e.gx + 1, e.gz]];
+      for (const [vx, vz] of ends) { const k = vx + ',' + vz; if (!postsOf.has(k)) postsOf.set(k, []); postsOf.get(k).push(id); }
+      continue;
+    }
     const p0 = [e.gx * CELL, e.gz * CELL];
     const along = e.axis === 'v' ? [0, 1] : [1, 0];
     // a point m along the edge, at height y, nudged n across it
@@ -137,14 +193,6 @@ export function buildCastle(L, pieces) {
       // a mortar core inside the bricks, so no daylight comes through the joints
       for (const [a, b] of solidSegs) piece(id, batch, a, b, row * BH, (row + 1) * BH, PAL.mortar, WALL * 0.7);
     }
-    // studs along the top, and along the knee for when the wall is cut down
-    for (let m = PILLAR / 2 + STUD_STEP / 2; m < CELL - PILLAR / 2; m += STUD_STEP) {
-      const [x, z] = at(m);
-      const overDoor = holes.some((h) => h.r1 === ROWS - 1 && m > h.a && m < h.b);
-      if (!overDoor) studHigh.add(id, boxAt(x, STOREY + STUD_H / 2, z, 1, 1, 1), PAL.wall);
-      const inHole = holes.some((h) => h.r0 < KNEE_ROWS && m > h.a - 0.1 && m < h.b + 0.1);
-      if (!inHole) studLow.add(id, boxAt(x, KNEE_ROWS * BH + STUD_H / 2, z, 1, 1, 1), PAL.wall);
-    }
     // trim: a lintel over a doorway, a sill and bars in a window, the portcullis
     if (e.kind === 'door' || e.kind === 'gate') piece(id, trimHigh, mid - DOOR / 2 - 0.15, mid + DOOR / 2 + 0.15, DOOR_ROWS * BH, DOOR_ROWS * BH + 0.22, PAL.trim, WALL + 0.06);
     if (e.kind === 'window') {
@@ -159,14 +207,38 @@ export function buildCastle(L, pieces) {
     const ends = e.axis === 'v' ? [[e.gx, e.gz], [e.gx, e.gz + 1]] : [[e.gx, e.gz], [e.gx + 1, e.gz]];
     for (const [vx, vz] of ends) { const k = vx + ',' + vz; if (!postsOf.has(k)) postsOf.set(k, []); postsOf.get(k).push(id); }
   }
-  // the posts at the corners: a little proud of the walls, studded on top
+  // flat-topped posts at the corners, a little proud of the walls
   const P = PILLAR + 0.04;
   for (const [k] of postsOf) {
     const [vx, vz] = k.split(',').map(Number), x = vx * CELL, z = vz * CELL, owner = 'p' + k;
     brickLow.add(owner, boxAt(x, KNEE_ROWS * BH / 2, z, P, KNEE_ROWS * BH, P), PAL.trim);
-    brickHigh.add(owner, boxAt(x, (KNEE_ROWS * BH + STOREY + 0.1) / 2, z, P, STOREY + 0.1 - KNEE_ROWS * BH, P), PAL.trim);
-    studHigh.add(owner, boxAt(x, STOREY + 0.1 + STUD_H / 2, z, 1, 1, 1), PAL.trim);
-    studLow.add(owner, boxAt(x, KNEE_ROWS * BH + STUD_H / 2, z, 1, 1, 1), PAL.trim);
+    brickHigh.add(owner, boxAt(x, (KNEE_ROWS * BH + STOREY) / 2, z, P, STOREY - KNEE_ROWS * BH, P), PAL.trim);
+  }
+
+  // A torch belongs to a wall, not to the floor: find one plain wall of each little
+  // room and hang the bracket and flame on its face. Giving it the wall's owner means
+  // the cutaway hides the torch with the bricks above the knee.
+  const torchWalls = new Set(), torches = new Map();
+  for (const p of pieces) {
+    if (!['corridor', 'corner', 'junction', 'crossing'].includes(p.t)) continue;
+    const cells = footprint(p.t, p.x, p.z, p.r);
+    const touches = (ed, c) => ed.axis === 'v'
+      ? c.z === ed.gz && (c.x === ed.gx - 1 || c.x === ed.gx)
+      : c.x === ed.gx && (c.z === ed.gz - 1 || c.z === ed.gz);
+    const e = L.edges.find((ed) => ed.kind === 'wall' && !torchWalls.has(edgeId(ed)) && cells.some((c) => touches(ed, c)));
+    if (!e) continue;
+    torchWalls.add(edgeId(e));
+    const c = cells.find((cell) => touches(e, cell));
+    const sign = e.axis === 'v' ? (c.x === e.gx ? 1 : -1) : (c.z === e.gz ? 1 : -1);
+    const off = WALL / 2 + 0.07, mid = CELL / 2;
+    const x = e.axis === 'v' ? e.gx * CELL + sign * off : e.gx * CELL + mid;
+    const z = e.axis === 'v' ? e.gz * CELL + mid : e.gz * CELL + sign * off;
+    const id = edgeId(e), parts = [];
+    if (e.axis === 'v') parts.push(trimHigh.add(id, boxAt(x + sign * 0.06, 1.62, z, 0.24, 0.06, 0.14), PAL.iron));
+    else parts.push(trimHigh.add(id, boxAt(x, 1.62, z + sign * 0.06, 0.14, 0.06, 0.24), PAL.iron));
+    parts.push(trimHigh.add(id, boxAt(x, 1.72, z, e.axis === 'v' ? 0.12 : 0.1, 0.42, e.axis === 'v' ? 0.1 : 0.12), PAL.wood));
+    parts.push(trimHigh.add(id, boxAt(x, 2.0, z, 0.2, 0.18, 0.2), PAL.flame));
+    torches.set(id, { id, axis: e.axis, x, z, sign, parts });
   }
 
   // floors: four tiles a cell, two tones, and what furnishes each piece
@@ -179,33 +251,76 @@ export function buildCastle(L, pieces) {
         solid.add('f', boxAt(tx, FLOOR_T / 2, tz, CELL / 2 - 0.05, FLOOR_T, CELL / 2 - 0.05), (k === 0 || k === 3) ? PAL.floor : PAL.floor2);
       }
     }
-    furnish(p, solid);
+    if (PIECES[p.t].secret) {
+      const s = secretInfo(p, CELL);
+      const glow = new THREE.Mesh(BOX, new THREE.MeshBasicMaterial({ color: PAL.secret, transparent: true, opacity: 0.2, depthWrite: false }));
+      glow.scale.set(0.9, 0.02, 0.9);
+      glow.position.set(s.x, FLOOR_T + 0.03, s.z);
+      glow.visible = !!p.found;
+      extras.push(glow);
+      secretParts.set(i, { ...(secretParts.get(i) || {}), glow, lever: s.lever ? secretLever(s) : null });
+    }
+    furnish(p, solid, L);
   });
 
-  for (const b of [brickLow, brickHigh, studLow, studHigh, trimHigh, solid]) group.add(b.build());
+  for (const b of [brickLow, brickHigh, trimHigh, solid]) group.add(b.build());
   const g = glass.build(); g.castShadow = false; group.add(g);
+  for (const o of extras) group.add(o);
 
   const cutState = new Map();
   function cut(id, on) {
     if ((cutState.get(id) || false) === on) return;
     cutState.set(id, on);
-    brickHigh.show(id, !on); studHigh.show(id, !on); trimHigh.show(id, !on); glass.show(id, !on);
-    studLow.show(id, on);
+    brickHigh.show(id, !on); trimHigh.show(id, !on); glass.show(id, !on);
   }
   // a post stands full height while any wall it holds does
   function settlePosts() {
     for (const [k, ids] of postsOf) {
       const down = ids.every((id) => cutState.get(id));
-      brickHigh.show('p' + k, !down); studHigh.show('p' + k, !down); studLow.show('p' + k, down);
+      brickHigh.show('p' + k, !down);
     }
   }
+  // Slide a found secret's door into the floor and let its switch fall with it.
+  function secret(i, progress, found) {
+    const part = secretParts.get(i);
+    if (!part) return;
+    const t = Math.max(0, Math.min(1, progress || 0));
+    if (part.glow) part.glow.visible = !!found;
+    if (part.panel) {
+      part.panel.visible = t < 1;
+      part.panel.position.y = STOREY / 2 - t * (STOREY + 0.3);
+    }
+    if (part.lever) {
+      const [dx, dz] = part.lever.userData.dir;
+      const angle = -0.5 + 1.5 * t;      // cocked back, then pulled over as the door sinks
+      part.lever.rotation.set(angle * dz, 0, -angle * dx);
+    }
+  }
+  // People stand in rooms, not on the wall batches, so the cutaway never hides them.
+  npcs.forEach((n) => {
+    const person = npc(n.t);
+    person.position.set((n.x + 0.5) * CELL, FLOOR_T, (n.z + 0.5) * CELL);
+    person.rotation.y = -(n.r & 3) * Math.PI / 2;
+    person.userData.npc = n;              // the view keeps each person's behaviour by identity
+    group.add(person);
+  });
   for (const e of L.edges) { cutState.set(edgeId(e), true); cut(edgeId(e), false); }
   settlePosts();
-  return { group, edgeId, cut, settlePosts, dispose: () => group.traverse((o) => o.isInstancedMesh && o.dispose()) };
+  pieces.forEach((p, i) => secret(i, p.secretProgress, p.found));
+  return {
+    group, edgeId, cut, settlePosts, secret, torches,
+    dispose: () => group.traverse((o) => {
+      if (o.isInstancedMesh) o.dispose();
+      if (o.material && !o.isInstancedMesh) {
+        if (o.material.map) o.material.map.dispose();
+        o.material.dispose();
+      }
+    }),
+  };
 }
 
 // What stands inside a piece. Kept low so the cutaway view still shows the room.
-function furnish(p, batch) {
+function furnish(p, batch, L) {
   const cells = footprint(p.t, p.x, p.z, p.r);
   if (p.t === 'hall') {
     const cx = cells.reduce((s, c) => s + c.x + 0.5, 0) / 4 * CELL, cz = cells.reduce((s, c) => s + c.z + 0.5, 0) / 4 * CELL;
@@ -220,33 +335,63 @@ function furnish(p, batch) {
     }
     // a red runner on the table
     batch.add('h', boxAt(cx, 0.9, cz, long ? 2.6 : 0.4, 0.02, long ? 0.4 : 2.6), PAL.cloth);
+  } else {
+    // Every other room gets one little chair, turned to look into the room.
+    for (const seat of seats(p.t, p.x, p.z, p.r, CELL, L)) {
+      batch.add('h', boxAt(seat.x, 0.45, seat.z, 0.55, 0.1, 0.55), PAL.wood);
+      for (const ox of [-0.2, 0.2]) for (const oz of [-0.2, 0.2])
+        batch.add('h', boxAt(seat.x + ox, 0.22, seat.z + oz, 0.08, 0.44, 0.08), PAL.wood);
+      const bx = seat.x - seat.face[0] * 0.24, bz = seat.z - seat.face[1] * 0.24;
+      batch.add('h', boxAt(bx, 0.78, bz, seat.face[0] ? 0.1 : 0.55, 0.6, seat.face[1] ? 0.1 : 0.55), PAL.wood);
+    }
   }
   if (p.t === 'gate') {
     const c = cells[0], x = (c.x + 0.5) * CELL, z = (c.z + 0.5) * CELL;
     batch.add('g', boxAt(x, FLOOR_T + 0.01, z, 1.6, 0.02, 2.6), PAL.cloth);     // a red carpet in
   }
-  // a torch on one wall of every corridor and corner cell, on a side with no doorway
-  if (p.t === 'corridor' || p.t === 'corner') {
-    const c = cells[0], side = [0, 1, 2, 3].find((d) => !c.doors.includes(d));
-    const [dx, dz] = DIRS[side], x = (c.x + 0.5 + dx * 0.43) * CELL, z = (c.z + 0.5 + dz * 0.43) * CELL;
-    batch.add('t', boxAt(x, 1.7, z, 0.16, 0.5, 0.16), PAL.wood);
-    batch.add('t', boxAt(x, 2.02, z, 0.24, 0.16, 0.24), PAL.flame);
-  }
 }
 
 // ---------- the ghost piece ----------
 // Translucent floor and a frame at each doorway; the view tints it by fit.
-export function ghost(t) {
+export function ghost(t, r = 0) {
   const g = new THREE.Group();
   const m = new THREE.MeshBasicMaterial({ color: PAL.ghostOk, transparent: true, opacity: 0.45, depthWrite: false });
   const edge = new THREE.MeshBasicMaterial({ color: PAL.ghostOk, transparent: true, opacity: 0.85, depthWrite: false });
-  for (const c of footprint(t, 0, 0, 0)) {
+  if (PIECES[t].edge) {
+    const e = edgeInfo({ t, x: 0, z: 0, r });
+    const slab = new THREE.Mesh(BOX, m);
+    if (e.axis === 'v') {
+      slab.scale.set(WALL * 2.2, STOREY, CELL - PILLAR);
+      slab.position.set(0, STOREY / 2, CELL / 2);
+    } else {
+      slab.scale.set(CELL - PILLAR, STOREY, WALL * 2.2);
+      slab.position.set(CELL / 2, STOREY / 2, 0);
+    }
+    g.add(slab);
+    if (PIECES[t].secret) {
+      const s = secretInfo({ t, x: 0, z: 0, r }, CELL);
+      const knob = new THREE.Mesh(BOX, edge);
+      knob.scale.set(0.18, 0.66, 0.18);
+      knob.position.set(s.x, 0.85, s.z);
+      g.add(knob);
+      const base = new THREE.Mesh(BOX, edge);
+      base.scale.set(0.42, 0.08, 0.42);
+      base.position.set(s.x, 0.5, s.z);
+      g.add(base);
+    }
+    g.userData.mats = [m, edge];
+    g.renderOrder = 2;
+    return g;
+  }
+  const cells = footprint(t, 0, 0, 0);
+  for (const c of cells) {
+    if (c.hidden) continue;              // a preview must not give the secret away
     const f = new THREE.Mesh(BOX, m);
     f.scale.set(CELL - 0.15, 0.2, CELL - 0.15);
     f.position.set(c.x * CELL, 0.12, c.z * CELL);
     g.add(f);
     for (let d = 0; d < 4; d++) {
-      const nb = footprint(t, 0, 0, 0).some((o) => o.x === c.x + DIRS[d][0] && o.z === c.z + DIRS[d][1]);
+      const nb = cells.some((o) => !o.hidden && o.x === c.x + DIRS[d][0] && o.z === c.z + DIRS[d][1]);
       if (nb) continue;
       const door = c.doors.includes(d);
       const along = d % 2 === 0, cx = (c.x + DIRS[d][0] * 0.5) * CELL, cz = (c.z + DIRS[d][1] * 0.5) * CELL;
@@ -300,5 +445,58 @@ export function figure() {
   const head = add(new THREE.CylinderGeometry(0.19, 0.19, 0.34, 14), PAL.skin, 0, 1.58, 0);
   for (const s of [-1, 1]) add(BOX, PAL.iron, s * 0.07, 1.62, -0.185).scale.set(0.05, 0.07, 0.02);
   g.userData = { legs, arms, head };
+  return g;
+}
+
+// A townsperson: the same little peg shape, with a colour and one badge so a villager,
+// guard, royal and merchant read apart even in the cutaway view. The body, limbs and head
+// are separate so the view can make them walk, talk, sit and stand. A chat is shown by the
+// two turning towards each other and gesturing, not by a floating label.
+export function npc(kind) {
+  const spec = NPCS[kind] || NPCS.villager;
+  const g = new THREE.Group();
+  g.name = 'npc-' + kind;
+  const body = new THREE.Group(); g.add(body);
+  const add = (geo, color, x, y, z, parent = body) => {
+    const m = new THREE.Mesh(geo, mat(color));
+    m.position.set(x, y, z); m.castShadow = true; parent.add(m);
+    return m;
+  };
+  const legs = [], arms = [];
+  for (const s of [-1, 1]) {
+    const hip = new THREE.Group(); hip.position.set(s * 0.14, 0.6, 0); body.add(hip);
+    add(BOX, PAL.legs, 0, -0.3, 0, hip).scale.set(0.24, 0.6, 0.28);
+    add(BOX, PAL.iron, 0, -0.56, -0.05, hip).scale.set(0.25, 0.08, 0.36);
+    legs.push(hip);
+    const shoulder = new THREE.Group(); shoulder.position.set(s * 0.31, 1.3, 0); body.add(shoulder);
+    add(new THREE.CylinderGeometry(0.075, 0.085, 0.46, 8), spec.tunic, s * 0.03, -0.25, 0, shoulder).rotation.z = s * 0.12;
+    arms.push(shoulder);
+  }
+  add(new THREE.CylinderGeometry(0.23, 0.3, 0.62, 4), spec.tunic, 0, 1.02, 0).rotation.y = Math.PI / 4;
+  add(BOX, PAL.belt, 0, 0.76, 0).scale.set(0.56, 0.06, 0.32);
+  const head = add(new THREE.CylinderGeometry(0.19, 0.19, 0.34, 12), PAL.skin, 0, 1.55, 0);
+  for (const s of [-1, 1]) add(BOX, PAL.iron, s * 0.07, 1.59, -0.18).scale.set(0.045, 0.06, 0.02);
+
+  if (spec.mark === 'hood') {
+    add(new THREE.ConeGeometry(0.28, 0.3, 8), spec.hat, 0, 1.86, 0);
+    add(BOX, PAL.wood, -0.44, 0.9, -0.06).scale.set(0.08, 0.7, 0.08);   // a walking stick
+  } else if (spec.mark === 'shield') {
+    add(BOX, spec.hat, 0, 1.82, 0).scale.set(0.44, 0.1, 0.44);          // a round-ish helm
+    add(BOX, PAL.iron, -0.52, 1.0, -0.16).scale.set(0.36, 0.54, 0.1);
+    add(BOX, spec.tunic, -0.52, 1.0, -0.23).scale.set(0.22, 0.34, 0.04);
+    add(BOX, PAL.wood, 0.5, 1.2, 0).scale.set(0.07, 1.5, 0.07);        // a spear
+  } else if (spec.mark === 'crown') {
+    add(BOX, spec.hat, 0, 1.82, 0).scale.set(0.4, 0.13, 0.4);
+    for (let i = 0; i < 5; i++) {
+      const a = i * Math.PI * 2 / 5;
+      add(BOX, spec.hat, Math.cos(a) * 0.16, 1.96, Math.sin(a) * 0.16).scale.set(0.08, 0.2, 0.08);
+    }
+    add(BOX, PAL.cloth, 0, 0.98, -0.18).scale.set(0.5, 0.65, 0.04);     // a royal sash
+  } else {
+    add(new THREE.CylinderGeometry(0.25, 0.25, 0.08, 10), spec.hat, 0, 1.79, 0);
+    add(BOX, PAL.wood, 0, 1.1, 0.3).scale.set(0.46, 0.56, 0.3);         // a pack on the back
+    add(BOX, PAL.cloth, 0.45, 0.86, 0).scale.set(0.3, 0.34, 0.24);      // a satchel
+  }
+  g.userData = { body, legs, arms, head };
   return g;
 }

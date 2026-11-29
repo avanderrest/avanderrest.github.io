@@ -1,9 +1,8 @@
 /* Creator Rooms: the piece catalogue, as plain data.
 
-   A piece is a footprint of cells, each relative to the piece's origin cell, and the
-   doorways on the outer sides of those cells. Sides are numbered 0 north (-z), 1 east
-   (+x), 2 south (+z), 3 west (-x). A side between two cells of the same piece is always
-   open (one room), so only outer doorways are listed; every other outer side is a wall.
+   A room piece is a footprint of cells; a side between two cells of the same piece is
+   always open (one room). Openings between pieces are not baked into the rooms: use the
+   Arch tool. A Hidden door is also an edge, with a switch on a wall beside it.
 
    TYPES is the order used in a shared link: append to it, never reorder it. */
 
@@ -12,23 +11,34 @@ export const SIDES = ['n', 'e', 's', 'w'];
 export const DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]];      // [dx, dz] for each side
 
 export const PIECES = {
-  // the way in: a doorway into the castle on the north, the portcullis on the south.
-  // It is always on the plate, and cannot be removed or chosen from the strip.
-  gate: { name: 'Gatehouse', fixed: true, cells: [{ x: 0, z: 0, doors: [0] }], gate: 2 },
-  corridor: { name: 'Corridor', cells: [{ x: 0, z: 0, doors: [0, 2] }] },
-  corner: { name: 'Corner', cells: [{ x: 0, z: 0, doors: [0, 1] }] },
-  // 2 x 2: one doorway on each side of the square, turned like a pinwheel
+  // Kept so old saves and links still load. New castles start empty; the gatehouse is
+  // not handed out, and any one that is loaded can be removed like any other room.
+  gate: { name: 'Gatehouse', cells: [{ x: 0, z: 0, doors: [0] }], gate: 2 },
+  corridor: { name: 'Corridor', cells: [{ x: 0, z: 0, doors: [] }] },
+  corner: { name: 'Corner', cells: [{ x: 0, z: 0, doors: [] }] },
+  junction: { name: 'Junction', cells: [{ x: 0, z: 0, doors: [] }] },  // a T-shaped room
+  crossing: { name: 'Crossing', cells: [{ x: 0, z: 0, doors: [] }] },
   hall: {
     name: 'Hall',
     cells: [
-      { x: 0, z: 0, doors: [0] }, { x: 1, z: 0, doors: [1] },
-      { x: 1, z: 1, doors: [2] }, { x: 0, z: 1, doors: [3] },
+      { x: 0, z: 0, doors: [] }, { x: 1, z: 0, doors: [] },
+      { x: 1, z: 1, doors: [] }, { x: 0, z: 1, doors: [] },
     ],
   },
+  // An edge, not a room: pick a wall in the build view and this marks it as a secret.
+  // r's bits: 0/1 wall line, +2 the side holding the switch, +4 the far end of the wall.
+  // The switch itself sits on the wall that meets that end of the door.
+  hidden_door: {
+    name: 'Hidden door', edge: true, cells: [],
+    secret: { seconds: 1.5, effect: 'slide', radius: 0.45, lever: true },
+  },
+  // An ordinary opening between two rooms. r is 0 for a vertical edge, 1 for a horizontal one.
+  arch: { name: 'Arch', edge: true, cells: [] },
 };
 
-export const TYPES = ['gate', 'corridor', 'corner', 'hall'];
-export const PALETTE = ['corridor', 'corner', 'hall'];        // what the strip offers
+// Append only: these indices are the first character of every shared-link piece.
+export const TYPES = ['gate', 'corridor', 'corner', 'hall', 'junction', 'crossing', 'hidden_door', 'arch'];
+export const PALETTE = ['corridor', 'corner', 'junction', 'crossing', 'hall', 'arch', 'hidden_door'];
 
 // Turn a cell offset a quarter turn clockwise (seen from above) r times: north becomes east.
 export function turn(x, z, r) {
@@ -43,4 +53,104 @@ export function footprint(t, x, z, r) {
     const [dx, dz] = turn(c.x, c.z, r);
     return { x: x + dx, z: z + dz, doors: c.doors.map((d) => (d + r) & 3) };
   });
+}
+
+// The two cells sharing an edge piece, and whether that edge runs north-south ('v')
+// or east-west ('h'). r = 0/1 picks the line, +2 the side, +4 the end at which the
+// hidden door's switch meets the wall.
+export function edgeInfo(p) {
+  const axis = (p.r & 1) ? 'h' : 'v';
+  const a = axis === 'v' ? [p.x - 1, p.z] : [p.x, p.z - 1];
+  const b = [p.x, p.z];
+  return { axis, gx: p.x, gz: p.z, a, b, flip: !!(p.r & 2), end: !!(p.r & 4) };
+}
+
+// Where a hidden door's switch stands, in world units, and which wall it is fixed to.
+// The switch is on the perpendicular wall that meets one end of the door, inside the
+// chosen cell, so it can be reached without standing in the doorway. `cell` keeps this
+// file free of sim.js.
+export function secretInfo(p, cell = 4) {
+  const spec = PIECES[p.t] && PIECES[p.t].secret;
+  if (!spec) return null;
+  const e = edgeInfo(p);
+  const back = 0.18 * cell;             // a little way off the switch wall, inside the cell
+  let x, z, wall;
+  if (e.axis === 'v') {
+    const gx = e.flip ? e.gx : e.gx - 1;
+    const gz = e.end ? e.gz + 1 : e.gz;
+    wall = { axis: 'h', gx, gz };
+    x = (gx + 0.5) * cell;
+    z = gz * cell + (e.end ? -back : back);
+  } else {
+    const gx = e.end ? e.gx + 1 : e.gx;
+    const gz = e.flip ? e.gz : e.gz - 1;
+    wall = { axis: 'v', gx, gz };
+    x = gx * cell + (e.end ? -back : back);
+    z = (gz + 0.5) * cell;
+  }
+  const cx = e.axis === 'v' ? e.gx * cell : (e.gx + 0.5) * cell;
+  const cz = e.axis === 'v' ? (e.gz + 0.5) * cell : e.gz * cell;
+  return {
+    x, z, radius: (spec.radius || 0.3) * cell,
+    edge: { axis: e.axis, gx: e.gx, gz: e.gz },
+    wall, cellAt: e.flip ? e.b : e.a,
+    centre: { x: cx, z: cz }, dir: [cx - x, cz - z],
+    seconds: spec.seconds || 1.5,
+    effect: spec.effect || 'slide',
+    lever: !!spec.lever,
+  };
+}
+
+// People are not pieces: they stand in a room's cell without owning it. NPC_TYPES is the
+// order used in a link, so append to it and never reorder it.
+export const NPCS = {
+  villager: { name: 'Villager', tunic: '#5f8b52', hat: '#c9a227', mark: 'hood' },
+  guard: { name: 'Guard', tunic: '#365b8c', hat: '#b9c2cc', mark: 'shield' },
+  royal: { name: 'Royal', tunic: '#8e3f96', hat: '#f4c430', mark: 'crown' },
+  merchant: { name: 'Merchant', tunic: '#b5651d', hat: '#7c3f2b', mark: 'pack' },
+};
+export const NPC_TYPES = Object.keys(NPCS);
+
+// Where a room's chairs are, in world units. The hall has two benches beside its table;
+// other rooms get one small chair against a plain wall. This is plain data so the meshes and
+// the townsfolk's behaviour agree on exactly where to sit. `L` (a sim layout) lets us skip
+// walls that have since become Archways or secret doors.
+export function seats(t, x, z, r, cell = 4, L = null) {
+  const p = PIECES[t];
+  if (!p || p.edge) return [];
+  const cells = footprint(t, x, z, r);
+  if (t === 'hall') {
+    const cx = cells.reduce((s, c) => s + c.x + 0.5, 0) / 4 * cell;
+    const cz = cells.reduce((s, c) => s + c.z + 0.5, 0) / 4 * cell;
+    const long = r % 2 === 0;             // the table runs along x at r 0 and 2
+    return [-1, 1].map((s) => ({
+      x: long ? cx : cx + s * 1.05,
+      z: long ? cz + s * 1.05 : cz,
+      y: 0.5,                             // the top of the bench
+      face: long ? [0, -s] : [-s, 0],     // look across the table
+      bench: true,
+      key: `hall:${x},${z},${r}:${s}`,
+    }));
+  }
+  const c = cells[0];
+  const side = DIRS.map((d, i) => ({
+    d, i,
+    edge: i === 0 ? { axis: 'h', gx: c.x, gz: c.z }
+      : i === 1 ? { axis: 'v', gx: c.x + 1, gz: c.z }
+        : i === 2 ? { axis: 'h', gx: c.x, gz: c.z + 1 }
+          : { axis: 'v', gx: c.x, gz: c.z },
+  })).find(({ i, edge }) => {
+    if (c.doors.includes(i)) return false;
+    const e = L && L.edges.find((b) => b.axis === edge.axis && b.gx === edge.gx && b.gz === edge.gz);
+    return !e || e.kind === 'wall';
+  });
+  if (!side) return [];
+  return [{
+    x: (c.x + 0.5) * cell + side.d[0] * 1.05,
+    z: (c.z + 0.5) * cell + side.d[1] * 1.05,
+    y: 0.5,
+    face: [-side.d[0], -side.d[1]],
+    bench: false,
+    key: `${t}:${x},${z},${r}`,
+  }];
 }

@@ -1,0 +1,41 @@
+/* The NPC button cycles through the townsfolk, arms a placement tool, and puts a little
+   figure into the room under the pointer. Remove takes the person before it takes the room,
+   Undo restores them, and the green ground runs beyond the build grid. */
+const R = window.__rooms;
+const problems = [];
+R.sim.load([]);
+R.setMode('build');
+R.pick('corridor'); R.tapCell(5, 10, true);
+R.pick('hall'); R.tapCell(3, 9, true);
+
+const btn = document.getElementById('btn-npc');
+if (!btn) problems.push('there is no NPC button');
+else {
+  const names = [];
+  for (let i = 0; i < 4; i++) { btn.click(); names.push(btn.textContent); }
+  if (!names.every((s) => /^NPC: /.test(s)) || new Set(names).size !== 4)
+    problems.push(`the button did not cycle: ${names.join(', ')}`);
+  if (R.ui.tool !== 'npc' || btn.getAttribute('aria-pressed') !== 'true') problems.push('the button did not arm placement');
+  while (R.ui.npc !== 'villager') btn.click();
+
+  R.ui.hover = { x: 5, z: 10 }; R.ui.edge = null; R.setTool('npc');
+  if (R.sim.fitsNpc('villager', 12, 12).ok) problems.push('a person could stand on bare plate');
+  R.tapCell(5, 10, true);
+  if (R.sim.npcs.length !== 1 || R.sim.npcs[0].t !== 'villager') problems.push(`placed ${JSON.stringify(R.sim.npcs)}`);
+  R.draw();
+  if (!R.castle.group.getObjectByName('npc-villager')) problems.push('the villager is not on screen');
+
+  R.setTool('delete'); R.tapCell(5, 10, true);
+  if (R.sim.npcs.length || R.sim.pieceAt(5, 10) < 0) problems.push('Remove did not take the person first');
+  R.sim.undo(); R.draw();
+  if (R.sim.npcs.length !== 1 || !R.castle.group.getObjectByName('npc-villager')) problems.push('Undo lost the person');
+}
+
+const floor = R.three.world.children[0] && R.three.world.children[0].children[0];
+if (!floor || !(floor.scale.x > 1000)) problems.push('the green floor still has an edge');
+
+return JSON.stringify({
+  pass: !problems.length,
+  detail: (problems.length ? problems.join(' | ') + ' -- ' : '') +
+    `${R.sim.npcs.length} people, tool ${R.ui.tool}, floor ${floor && floor.scale.x}`,
+});
