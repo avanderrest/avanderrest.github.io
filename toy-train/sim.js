@@ -53,13 +53,15 @@ export function poseOn(p, d) {
 }
 
 // The position `dist` further along the track from pos (or back along it, if negative).
-export function along(layout, pos, dist) {
+// onCross, when given, sees every piece boundary passed: (piece left, piece entered).
+export function along(layout, pos, dist, onCross = null) {
   let p = layout.pieces[pos.piece], d = pos.d + dist;
   let laps = 0;
   while (d > p.len) {
     d -= p.len;
     const next = p.switchId != null && layout.switches[p.switchId] ? p.next[1] : p.next[0];
-    if (next == null) return { piece: p.id, d: p.len, ended: true, laps, travelled: dist - (d - p.len) };
+    if (next == null) return { piece: p.id, d: p.len, ended: true, laps, travelled: dist - d };
+    if (onCross) onCross(p.id, next);
     if (p.id === layout.mainLast && next === layout.mainFirst) laps++;
     p = layout.pieces[next];
   }
@@ -322,8 +324,8 @@ function validScenery(items) {
 // ---------- the train ----------
 export function createTrain({ seed = 1, saved = null, on = () => {} } = {}) {
   const layout = buildLayout(seed);
-  let restored = false;
-  if (saved && (saved.v === 2 || saved.v === 3) && saved.seed === seed) {
+  let restored = false, tookPosition = false;
+  if (saved && (saved.v === 2 || saved.v === 3 || saved.v === 4) && saved.seed === seed) {
     const branches = validBranches(layout, saved.branches), scenery = validScenery(saved.scenery);
     if (branches && scenery) {
       layout.branches = branches;
@@ -346,10 +348,61 @@ export function createTrain({ seed = 1, saved = null, on = () => {} } = {}) {
     S.piece = saved.piece; S.d = saved.d; S.odo = saved.odo;
     S.laps = restored && Number.isInteger(saved.laps) && saved.laps >= 0 ? saved.laps : Math.floor(S.odo / layout.length);
     S.ended = !!saved.ended && layout.pieces[S.piece].next.length === 0;
+    tookPosition = true;
   }
 
   let trackPreview = null;
   const clamp01 = (v) => Math.min(1, Math.max(0, +v || 0));
+
+  /* At a merge a piece has two predecessors, and `prev[0]` is not necessarily the one the
+     train came by. Keep the nose's last crossings so the vehicles behind it follow the same
+     route instead of hopping onto the other track. Only a few pieces back are ever needed. */
+  const TRAIL_MAX = 32;
+  let trail = [{ piece: S.piece, from: null }];
+  let trailD = S.d;
+  if (saved && saved.v === 4 && tookPosition && Array.isArray(saved.route) && saved.route.length
+    && saved.route.every((cross) => cross && Number.isInteger(cross.piece) && layout.pieces[cross.piece]
+      && (cross.from == null || (Number.isInteger(cross.from) && layout.pieces[cross.from])))
+    && saved.route[saved.route.length - 1].piece === S.piece) {
+    trail = saved.route.slice(-TRAIL_MAX).map((cross) => ({ piece: cross.piece, from: cross.from ?? null }));
+    trailD = S.d;
+  }
+
+  function resetTrail() {
+    trail = [{ piece: S.piece, from: null }];
+    trailD = S.d;
+  }
+
+  // Track edits and the tests can move the nose without going through step().
+  function syncTrail() {
+    const last = trail[trail.length - 1];
+    if (last.piece !== S.piece || Math.abs(S.d - trailD) > 1e-6) resetTrail();
+  }
+
+  function noteCross(from, to) {
+    trail.push({ piece: to, from });
+    if (trail.length > TRAIL_MAX) trail.shift();
+  }
+
+  function previousPiece(id) {
+    for (let i = trail.length - 1; i >= 0; i--) {
+      if (trail[i].piece !== id) continue;
+      return trail[i].from != null ? trail[i].from : layout.pieces[id].prev[0];
+    }
+    return layout.pieces[id].prev[0];
+  }
+
+  // How far back along the route actually travelled, not just along the first prev.
+  function backAlong(dist) {
+    syncTrail();
+    let p = layout.pieces[S.piece], d = S.d - dist;
+    for (let guard = 0; d < 0 && guard < TRAIL_MAX * 2; guard++) {
+      const prev = previousPiece(p.id);
+      if (prev == null) return { piece: p.id, d: 0, ended: true };
+      p = layout.pieces[prev]; d += p.len;
+    }
+    return { piece: p.id, d: Math.max(0, d), ended: false };
+  }
 
   function positionKey() {
     const p = layout.pieces[S.piece];
@@ -367,6 +420,7 @@ export function createTrain({ seed = 1, saved = null, on = () => {} } = {}) {
       p = branchEndPiece(layout, key.branchId);
       if (p) {
         S.piece = p.id; S.d = p.len;
+        resetTrail();
         return;
       }
     }
@@ -376,6 +430,7 @@ export function createTrain({ seed = 1, saved = null, on = () => {} } = {}) {
     } else {
       S.piece = layout.start.piece; S.d = layout.start.d;
     }
+    resetTrail();
   }
 
   function distanceToTrack(x, z) {
@@ -666,13 +721,15 @@ export function createTrain({ seed = 1, saved = null, on = () => {} } = {}) {
 
   function step(dt) {
     if (S.ended) return;
+    syncTrail();
     const was = S.speed;
     const a = S.throttle * POWER - DRAG * S.speed - ROLL - S.brake * BRAKE;
     S.speed = Math.max(0, S.speed + a * dt);
     const dist = S.speed * dt;
     if (dist > 0) {
-      const to = along(layout, S, dist);
+      const to = along(layout, S, dist, noteCross);
       S.piece = to.piece; S.d = to.d;
+      trailD = S.d;
       const beat = Math.floor(S.odo / CHUFF);
       S.odo += to.travelled == null ? dist : to.travelled;
       if (S.throttle > 0 && Math.floor(S.odo / CHUFF) !== beat) on('chuff', { speed: S.speed });
@@ -686,12 +743,13 @@ export function createTrain({ seed = 1, saved = null, on = () => {} } = {}) {
   }
 
   // Each vehicle rides on two bogies; it sits midway between them and points from the
-  // back one to the front one, which is what swings it through a curve.
+  // back one to the front one, which is what swings it through a curve. Both bogies walk
+  // back along the route the nose actually took, so a merge cannot strand a carriage.
   function cars() {
     let back = 0;                                   // how far behind the nose this one starts
     return CARS.map((c) => {
       const mid = back + c.len / 2, wb = c.len * 0.6;
-      const f = poseOn2(along(layout, S, -(mid - wb / 2))), r = poseOn2(along(layout, S, -(mid + wb / 2)));
+      const f = poseOn2(backAlong(mid - wb / 2)), r = poseOn2(backAlong(mid + wb / 2));
       back += c.len + COUPLING;
       return { kind: c.kind, len: c.len, x: (f.x + r.x) / 2, z: (f.z + r.z) / 2, h: Math.atan2(f.z - r.z, f.x - r.x) };
     });
@@ -705,7 +763,8 @@ export function createTrain({ seed = 1, saved = null, on = () => {} } = {}) {
     setBrake(v) { S.brake = clamp01(v); },
     whistle() { on('whistle', {}); },
     save: () => ({
-      v: 3, seed, piece: S.piece, d: +S.d.toFixed(3), odo: +S.odo.toFixed(3), laps: S.laps, ended: S.ended,
+      v: 4, seed, piece: S.piece, d: +S.d.toFixed(3), odo: +S.odo.toFixed(3), laps: S.laps, ended: S.ended,
+      route: trail.map((cross) => ({ ...cross })),
       branches: layout.branches.map((b) => ({ ...b, path: copyPath(b.path) })),
       scenery: layout.scenery.map((item) => ({ ...item })),
     }),

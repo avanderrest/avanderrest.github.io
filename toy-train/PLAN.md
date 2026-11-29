@@ -22,6 +22,9 @@ sixpence when you want to.
 - **The track is a graph.** The seeded main track is a loop of straights and quarter
   curves; an edited siding adds a second outgoing route at a straight junction. A position
   is `{ piece, d }`, and clicking the switch lever chooses the main loop or the siding.
+- **The cars follow the engine's route.** At a merge the graph has two ways back; the sim
+  remembers which piece the nose came from and saves the last few crossings, so the carriages
+  stay with the train instead of hopping onto the other track.
 - **The loop is a rectangle of 8-unit cells, usually with a corner notched out** (an L),
   mirrored and run either way round: 99 different loops in the first 400 seeds, 70 to 121
   units round. Every corner is a curve of radius 4, so two can meet back to back.
@@ -33,9 +36,10 @@ sixpence when you want to.
 - **The engine only chuffs under power.** Coasting is quiet and steamless, which is also
   how you can tell the throttle is shut.
 - **What is saved** is where the train stands and how far it has run, for this seed only
-  (`toy-train-save-v3`): branch IDs and track paths, switch settings and scenery are saved too.
-  Old v1 and v2 train saves migrate to the new format. The train comes back at rest with
-  the throttle shut. A save from another layout is ignored.
+  (`toy-train-save-v4`): branch IDs and track paths, switch settings, the route the engine
+  last took through the junctions, and scenery are saved too. Old v1 to v3 train saves migrate
+  to the new format. The train comes back at rest with the throttle shut. A save from another
+  layout is ignored.
 - **Build on the table.** Drag anywhere along a straight to add a siding or from a siding's
   end to extend it. Move left or right by at least 8 units to add a quarter-turn; track appears
   in 8-unit snapped pieces as you drag, and pulling back removes the latest pieces and turns
@@ -82,9 +86,6 @@ sixpence when you want to.
 
 - **Reversing.** Stations and cargo may want the train to back up. The sim's walk along
   the track already goes both ways; the throttle would need a direction.
-- **Carriages through points.** The carriages find their place by walking back from the
-  nose along the first way at every joint. Once a joint has two ways they must follow the
-  way the nose actually came, so the train will need to remember its path.
 - The driver's eye is above the cab, not in it: the cab is a solid block with no inside.
   A modelled cab interior (and a carriage interior for the passenger) would be the next
   step if the views want to feel more enclosed.
@@ -106,7 +107,7 @@ sixpence when you want to.
   `three`, `view`, `setView(name)`, `setThrottle`, `brake`, `build(seed)`, `draw()`.
 - Tests in `test/toy-train/`: `layout.node.js` (400 seeds all close into a loop),
   `bot.node.js` (two laps and a stop on five seeds), `builder.node.js` (editing, switches,
-  end-of-track stopping and save round-trips), `builder.js` (real drag and switch input),
-  `save.node.js`, `scene.js` (the
+  end-of-track stopping and save round-trips), `route.node.js` (cars through a rejoined track),
+  `builder.js` (real drag and switch input), `save.node.js`, `scene.js` (the
   picture matches the sim, and the real slider and brake drive it) and `views.js` (the
   riding views sit in the right vehicle, face the right way and follow it).

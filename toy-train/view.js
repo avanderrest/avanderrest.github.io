@@ -35,7 +35,7 @@ const LOOK = 0.005;                             // radians of looking round per 
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('screen'), stage = $('stage'), slider = $('throttle');
-const save = store('toy-train-save-v3', { was: [{ key: 'toy-train-save-v2' }, { key: 'toy-train-save-v1' }] });
+const save = store('toy-train-save-v4', { was: [{ key: 'toy-train-save-v3' }, { key: 'toy-train-save-v2' }, { key: 'toy-train-save-v1' }] });
 const audio = createAudio('toy-train-sound');
 
 // ---------- the scene ----------
