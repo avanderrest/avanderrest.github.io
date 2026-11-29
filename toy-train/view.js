@@ -251,6 +251,17 @@ function place() {
     cars[i].position.set(p.x, models.RAIL_TOP, p.z);
     cars[i].rotation.y = -p.h;
     models.roll(cars[i], sim.S.odo);
+    // back coupler points along the back of this car (toward the car behind)
+    cars[i].traverse((o) => {
+      if (!o.userData || !o.userData.isCoupler || o.userData.isCoupler !== 'back') return;
+      const j = i + 1;
+      if (j >= 0 && j < poses.length) {
+        o.rotation.y = Math.PI;
+        o.visible = true;
+      } else {
+        o.visible = false;
+      }
+    });
   });
 }
 
@@ -290,7 +301,7 @@ function hud(force) {
   const mph = Math.round(sim.S.speed * MPH);
   const pax = sim && sim.S ? (sim.S.passengers || 0) : 0;
   if (force || mph !== hudSpeed) { hudSpeed = mph; $('tt-speed').textContent = mph + ' mph'; }
-  if (force || pax !== hudPassengers) { hudPassengers = pax; const el = $('tt-passengers'); if (el) el.textContent = `Passengers ${pax}/32`; }
+  if (force || pax !== hudPassengers) { hudPassengers = pax; const el = $('tt-passengers'); if (el) el.textContent = `Passengers ${pax}/16`; }
   // show interior passengers in carriages (split across 2 carriages)
   if (cars && cars.length > 1) {
     const perCar = Math.ceil(pax / 2);
@@ -377,10 +388,9 @@ function ride() {
 // the passenger's own carriage is not drawn; the window frame on the page stands in for it.
 function seatCars() {
   cars.forEach((c) => { c.visible = true; });
-  const hideWindows = view === 'passenger';
   cars.forEach((c) => {
     c.traverse((o) => {
-      if (o.userData && o.userData.isCarriageWindow) o.visible = !hideWindows;
+      if (o.userData && o.userData.isCarriageWindow) o.visible = false;
     });
   });
 }
@@ -695,34 +705,38 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     return;
   }
-  // Table (including build tools): WASD / arrows move the camera (pan). Riding views: W/S throttle.
+  // Table: WASD/arrows pan camera.
   if (view === 'table') {
     const panStep = Math.max(1.5, fit * 0.02);
     const angle = controls.getAzimuthalAngle();
-    if (k === 'a' || k === 'arrowleft') {
-      controls.target.x += Math.cos(angle) * panStep * 1;
-      controls.target.z += Math.sin(angle) * panStep * 1;
-      controls.update();
-      e.preventDefault();
-      return;
-    }
-    if (k === 'd' || k === 'arrowright') {
-      controls.target.x += Math.cos(angle) * panStep * -1;
-      controls.target.z += Math.sin(angle) * panStep * -1;
-      controls.update();
-      e.preventDefault();
-      return;
-    }
+    const forwardX = Math.sin(angle);
+    const forwardZ = Math.cos(angle);
+    const rightX = Math.cos(angle);
+    const rightZ = -Math.sin(angle);
     if (k === 'w' || k === 'arrowup') {
-      controls.target.x += Math.cos(angle + Math.PI / 2) * panStep * -1;
-      controls.target.z += Math.sin(angle + Math.PI / 2) * panStep * -1;
+      controls.target.x += forwardX * panStep;
+      controls.target.z += forwardZ * panStep;
       controls.update();
       e.preventDefault();
       return;
     }
     if (k === 's' || k === 'arrowdown') {
-      controls.target.x += Math.cos(angle + Math.PI / 2) * panStep * 1;
-      controls.target.z += Math.sin(angle + Math.PI / 2) * panStep * 1;
+      controls.target.x -= forwardX * panStep;
+      controls.target.z -= forwardZ * panStep;
+      controls.update();
+      e.preventDefault();
+      return;
+    }
+    if (k === 'a' || k === 'arrowleft') {
+      controls.target.x -= rightX * panStep;
+      controls.target.z -= rightZ * panStep;
+      controls.update();
+      e.preventDefault();
+      return;
+    }
+    if (k === 'd' || k === 'arrowright') {
+      controls.target.x += rightX * panStep;
+      controls.target.z += rightZ * panStep;
       controls.update();
       e.preventDefault();
       return;

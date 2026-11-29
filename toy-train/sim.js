@@ -362,7 +362,7 @@ export function createTrain({ seed = 1, saved = null, on = () => {} } = {}) {
     }
   }
   let stationTimer = 0;
-  const CAPACITY = 32;
+  const CAPACITY = 16;
   const S = {
     seed,
     piece: layout.start.piece, d: layout.start.d,   // the locomotive's nose

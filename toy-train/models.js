@@ -97,42 +97,30 @@ export function makeCarriage(colour = PAL.carriages[0]) {
   const wheels = [];
   g.add(
     box(3.0, 0.18, 1.1, PAL.under, 0, 0.55, 0),
-    box(2.9, 1.05, 1.2, colour, 0, 1.16, 0),
     box(3.1, 0.12, 1.36, PAL.cream, 0, 1.75, 0),
     box(2.5, 0.1, 0.8, PAL.cream, 0, 1.85, 0),
-    box(0.3, 0.1, 0.16, PAL.under, -1.65, 0.55, 0),
-    box(0.3, 0.1, 0.16, PAL.under, 1.65, 0.55, 0),
   );
-  // side interior walls (red) - match glass window band y=1.34 h=0.42
-  const wpD = 0.08, wpZ1 = 0.56, wpZ2 = -0.56;
-  const wallTop = 1.7, wallBot = 0.6;
+  // coupler (bends toward car behind)
+  const couplerBack = box(0.7, 0.08, 0.18, PAL.locoDark, -1.65, 0.55, 0);
+  couplerBack.userData.isCoupler = 'back';
+  g.add(couplerBack);
+  // outer walls with window gaps (passenger-style) in all views
+  const wallCol = colour || '#d9694a';
+  const bodyBottom = 0.635, bodyTop = 1.685, bodyDepth = 1.2;
   const winY = 1.34, winH = 0.42;
-  const bottomPanelH = winY - winH / 2 - wallBot;
-  const topPanelH = wallTop - (winY + winH / 2);
-  g.add(box(3.0, bottomPanelH, wpD, colour, 0, wallBot + bottomPanelH / 2, wpZ1));
-  g.add(box(3.0, bottomPanelH, wpD, colour, 0, wallBot + bottomPanelH / 2, wpZ2));
-  g.add(box(3.0, topPanelH, wpD, colour, 0, wallTop - topPanelH / 2, wpZ1));
-  g.add(box(3.0, topPanelH, wpD, colour, 0, wallTop - topPanelH / 2, wpZ2));
-  // uprights in window band (align gaps with glass panes at x=-1.05,-0.35,0.35,1.05 w=0.44)
+  const bottomH = winY - winH / 2 - bodyBottom;
+  const topH = bodyTop - (winY + winH / 2);
+  if (bottomH > 0.01) g.add(box(2.9, bottomH, bodyDepth, wallCol, 0, bodyBottom + bottomH / 2, 0));
+  if (topH > 0.01) g.add(box(2.9, topH, bodyDepth, wallCol, 0, winY + winH / 2 + topH / 2, 0));
   const uprights = [
-    { x: -1.45, w: 0.22 },
+    { x: -1.35, w: 0.2 },
     { x: -0.7, w: 0.18 },
     { x: 0, w: 0.18 },
     { x: 0.7, w: 0.18 },
-    { x: 1.45, w: 0.22 },
+    { x: 1.35, w: 0.2 },
   ];
   for (const u of uprights) {
-    g.add(box(u.w, winH, wpD, colour, u.x, winY, wpZ1));
-    g.add(box(u.w, winH, wpD, colour, u.x, winY, wpZ2));
-  }
-  // end interior walls (red) - match side top/base width
-  g.add(box(0.16, wallTop - wallBot, 1.12, colour, -1.47, (wallBot + wallTop) / 2, 0));
-  g.add(box(0.16, wallTop - wallBot, 1.12, colour, 1.47, (wallBot + wallTop) / 2, 0));
-  // window panes: visible outside passenger view
-  for (const x of [-1.05, -0.35, 0.35, 1.05]) {
-    const w = box(0.44, 0.42, 1.22, PAL.glass, x, 1.34, 0);
-    w.userData.isCarriageWindow = true;
-    g.add(w);
+    g.add(box(u.w, winH, bodyDepth, wallCol, u.x, winY, 0));
   }
   for (const z of [0.5, -0.5]) for (const x of [-0.95, 0.95]) { const w = wheel(0.3, PAL.under, x, z, 0.14); wheels.push(w); g.add(w); }
   g.add(
