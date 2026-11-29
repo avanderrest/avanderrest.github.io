@@ -291,6 +291,20 @@ function hud(force) {
   const pax = sim && sim.S ? (sim.S.passengers || 0) : 0;
   if (force || mph !== hudSpeed) { hudSpeed = mph; $('tt-speed').textContent = mph + ' mph'; }
   if (force || pax !== hudPassengers) { hudPassengers = pax; const el = $('tt-passengers'); if (el) el.textContent = `Passengers ${pax}/32`; }
+  // show interior passengers in carriages (split across 2 carriages)
+  if (cars && cars.length > 1) {
+    const perCar = Math.ceil(pax / 2);
+    const inCar1 = Math.min(perCar, pax);
+    const inCar2 = Math.max(0, pax - inCar1);
+    const counts = [inCar1, inCar2];
+    for (let ci = 1; ci < cars.length && ci <= 2; ci++) {
+      const car = cars[ci];
+      const interior = car.userData && car.userData.interiorPassengers;
+      if (!interior) continue;
+      const show = counts[ci - 1] || 0;
+      for (let k = 0; k < interior.length; k++) interior[k].visible = k < show;
+    }
+  }
 }
 
 let last = 0;
@@ -361,7 +375,15 @@ function ride() {
 
 // From a seat inside it a carriage is only its roof and window panes seen from behind, so
 // the passenger's own carriage is not drawn; the window frame on the page stands in for it.
-function seatCars() { cars.forEach((c, i) => { c.visible = !(view === 'passenger' && i === POV.passenger.car); }); }
+function seatCars() {
+  cars.forEach((c) => { c.visible = true; });
+  const hideWindows = view === 'passenger';
+  cars.forEach((c) => {
+    c.traverse((o) => {
+      if (o.userData && o.userData.isCarriageWindow) o.visible = !hideWindows;
+    });
+  });
+}
 
 function setView(v) {
   if (!VIEWS.includes(v) || v === view) return;
@@ -372,7 +394,7 @@ function setView(v) {
   controls.enabled = v === 'table' && !buildTool;
   camera.fov = v === 'table' ? FOV : POV_FOV;
   camera.updateProjectionMatrix();
-  $('tt-window').hidden = v !== 'passenger';
+
   $('tt-builder').hidden = v !== 'table';
   seatCars();
   for (const b of document.querySelectorAll('.tt-view')) {

@@ -75,7 +75,8 @@ export function makeLoco() {
     cyl(0.18, 0.24, 0.3, 8, PAL.brass, 0.45, 1.8, 0),                 // dome
     box(1.15, 1.35, 1.25, PAL.loco, -1.1, 1.38, 0),                   // cab
     box(1.45, 0.12, 1.45, PAL.cream, -1.1, 2.1, 0),                   //   roof
-    box(0.5, 0.45, 1.27, PAL.glass, -1.0, 1.65, 0),                   //   side windows, through both walls
+  // (cab side windows removed for visibility)
+
     box(0.16, 0.3, 1.25, PAL.wheel, 1.75, 0.62, 0),                   // buffer beam
     cyl(0.09, 0.09, 0.16, 6, PAL.locoDark, 1.88, 0.62, 0.4, 'x'),
     cyl(0.09, 0.09, 0.16, 6, PAL.locoDark, 1.88, 0.62, -0.4, 'x'),
@@ -102,9 +103,60 @@ export function makeCarriage(colour = PAL.carriages[0]) {
     box(0.3, 0.1, 0.16, PAL.under, -1.65, 0.55, 0),
     box(0.3, 0.1, 0.16, PAL.under, 1.65, 0.55, 0),
   );
-  for (const x of [-1.05, -0.35, 0.35, 1.05]) g.add(box(0.44, 0.42, 1.22, PAL.glass, x, 1.34, 0));
+  // side interior walls (red) - match glass window band y=1.34 h=0.42
+  const wpD = 0.08, wpZ1 = 0.56, wpZ2 = -0.56;
+  const wallTop = 1.7, wallBot = 0.6;
+  const winY = 1.34, winH = 0.42;
+  const bottomPanelH = winY - winH / 2 - wallBot;
+  const topPanelH = wallTop - (winY + winH / 2);
+  g.add(box(3.0, bottomPanelH, wpD, colour, 0, wallBot + bottomPanelH / 2, wpZ1));
+  g.add(box(3.0, bottomPanelH, wpD, colour, 0, wallBot + bottomPanelH / 2, wpZ2));
+  g.add(box(3.0, topPanelH, wpD, colour, 0, wallTop - topPanelH / 2, wpZ1));
+  g.add(box(3.0, topPanelH, wpD, colour, 0, wallTop - topPanelH / 2, wpZ2));
+  // uprights in window band (align gaps with glass panes at x=-1.05,-0.35,0.35,1.05 w=0.44)
+  const uprights = [
+    { x: -1.45, w: 0.22 },
+    { x: -0.7, w: 0.18 },
+    { x: 0, w: 0.18 },
+    { x: 0.7, w: 0.18 },
+    { x: 1.45, w: 0.22 },
+  ];
+  for (const u of uprights) {
+    g.add(box(u.w, winH, wpD, colour, u.x, winY, wpZ1));
+    g.add(box(u.w, winH, wpD, colour, u.x, winY, wpZ2));
+  }
+  // end interior walls (red) - match side top/base width
+  g.add(box(0.16, wallTop - wallBot, 1.12, colour, -1.47, (wallBot + wallTop) / 2, 0));
+  g.add(box(0.16, wallTop - wallBot, 1.12, colour, 1.47, (wallBot + wallTop) / 2, 0));
+  // window panes: visible outside passenger view
+  for (const x of [-1.05, -0.35, 0.35, 1.05]) {
+    const w = box(0.44, 0.42, 1.22, PAL.glass, x, 1.34, 0);
+    w.userData.isCarriageWindow = true;
+    g.add(w);
+  }
   for (const z of [0.5, -0.5]) for (const x of [-0.95, 0.95]) { const w = wheel(0.3, PAL.under, x, z, 0.14); wheels.push(w); g.add(w); }
-  g.userData = { wheels, rods: [] };
+  g.add(
+    box(2.6, 0.18, 0.35, '#7b5437', 0, 0.64, 0.32),
+    box(2.6, 0.18, 0.35, '#7b5437', 0, 0.64, -0.32),
+  );
+  const interior = [];
+  const shirtColors = ['#e35a4a', '#4a7fe3', '#e3b34d', '#6ab04c', '#9b59b6', '#1abc9c', '#ff8c42', '#5dade2'];
+  const seats = [
+    { x: -1.0, z: 0.25 }, { x: -0.5, z: 0.25 }, { x: 0.0, z: 0.25 }, { x: 0.5, z: 0.25 },
+    { x: -1.0, z: -0.25 }, { x: -0.5, z: -0.25 }, { x: 0.0, z: -0.25 }, { x: 0.5, z: -0.25 },
+  ];
+  for (let i = 0; i < seats.length; i++) {
+    const pg = new THREE.Group();
+    pg.add(
+      cyl(0.14, 0.16, 0.4, 6, shirtColors[i % shirtColors.length], 0, 0.2, 0),
+      cyl(0.16, 0.16, 0.12, 6, '#f0c9a0', 0, 0.48, 0),
+    );
+    pg.position.set(seats[i].x, 0.72, seats[i].z);
+    pg.visible = false;
+    g.add(pg);
+    interior.push(pg);
+  }
+  g.userData = { wheels, rods: [], interiorPassengers: interior };
   return g;
 }
 

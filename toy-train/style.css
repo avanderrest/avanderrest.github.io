@@ -195,16 +195,7 @@ body {
   .tt-tool { padding-inline: 5px; font-size: 0.82rem; }
 }
 
-/* the passenger's window: the carriage wall, with a rounded hole to look through */
-.tt-window { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 
-.tt-window div {
-  position: absolute;
-  inset: 64px 5% 118px;
-  border: 10px solid #f3ead6;
-  border-radius: 34px;
-  box-shadow: 0 0 0 100vmax #d9694a, inset 0 0 0 2px rgba(74, 59, 51, 0.25), inset 0 10px 24px rgba(74, 59, 51, 0.18);
-}
 
 .tt-oops {
   position: absolute;
