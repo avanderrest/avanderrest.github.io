@@ -9,7 +9,7 @@
 
 import * as THREE from 'three';
 import { GRID, CELL, STOREY, WALL, DOOR, PILLAR } from './sim.js';
-import { PIECES, NPCS, footprint, DIRS, edgeInfo, secretInfo, seats } from './pieces.js';
+import { PIECES, NPCS, ROYALS, footprint, DIRS, edgeInfo, secretInfo, seats, turn } from './pieces.js';
 
 // ---------- constants ----------
 export const PAL = {
@@ -25,6 +25,9 @@ export const PAL = {
   glass: '#7fb7d9',
   flame: '#ffc24a',
   cloth: '#b4372f',
+  linen: '#e8e1ce',         // bedding in the dormitory and barracks
+  apron: '#fffaf0',         // the chef's apron
+  gem: '#4fa8c7',           // a cool stone in the queen's crown
   secret: '#ffe6a3',        // the faint glow inside a room once its secret is found
   ghostOk: '#57c26a', ghostLoose: '#f0b53a', ghostBad: '#e2544a', ghostDel: '#e2544a',
   // the figure: our own little peg person
@@ -298,7 +301,7 @@ export function buildCastle(L, pieces, npcs = []) {
   }
   // People stand in rooms, not on the wall batches, so the cutaway never hides them.
   npcs.forEach((n) => {
-    const person = npc(n.t);
+    const person = npc(n.t, n.v);
     person.position.set((n.x + 0.5) * CELL, FLOOR_T, (n.z + 0.5) * CELL);
     person.rotation.y = -(n.r & 3) * Math.PI / 2;
     person.userData.npc = n;              // the view keeps each person's behaviour by identity
@@ -336,13 +339,72 @@ function furnish(p, batch, L) {
     // a red runner on the table
     batch.add('h', boxAt(cx, 0.9, cz, long ? 2.6 : 0.4, 0.02, long ? 0.4 : 2.6), PAL.cloth);
   } else {
-    // Every other room gets one little chair, turned to look into the room.
-    for (const seat of seats(p.t, p.x, p.z, p.r, CELL, L)) {
-      batch.add('h', boxAt(seat.x, 0.45, seat.z, 0.55, 0.1, 0.55), PAL.wood);
-      for (const ox of [-0.2, 0.2]) for (const oz of [-0.2, 0.2])
-        batch.add('h', boxAt(seat.x + ox, 0.22, seat.z + oz, 0.08, 0.44, 0.08), PAL.wood);
-      const bx = seat.x - seat.face[0] * 0.24, bz = seat.z - seat.face[1] * 0.24;
-      batch.add('h', boxAt(bx, 0.78, bz, seat.face[0] ? 0.1 : 0.55, 0.6, seat.face[1] ? 0.1 : 0.55), PAL.wood);
+    // Plain rooms get a little chair; the furnished rooms draw whatever their seats
+    // describe, so where a person sits is exactly where the furniture is.
+    const roomSeats = seats(p.t, p.x, p.z, p.r, CELL, L);
+    for (const seat of roomSeats) {
+      const face = seat.face || [0, -1], alongX = face[0] === 0;
+      if (seat.kind === 'bed') {
+        const sx = alongX ? 2.2 : 0.95, sz = alongX ? 0.95 : 2.2;
+        batch.add('h', boxAt(seat.x, 0.34, seat.z, sx, 0.22, sz), PAL.wood);
+        batch.add('h', boxAt(seat.x, 0.48, seat.z, sx - 0.16, 0.12, sz - 0.16), PAL.linen);
+        const hx = seat.x - face[0] * 0.48, hz = seat.z - face[1] * 0.48;
+        batch.add('h', boxAt(hx, 0.74, hz, alongX ? 0.12 : 0.95, 0.66, alongX ? 0.95 : 0.12), PAL.wood);
+        batch.add('h', boxAt(hx - face[0] * 0.08, 0.86, hz - face[1] * 0.08,
+          alongX ? 0.52 : 0.2, 0.1, alongX ? 0.2 : 0.52), PAL.linen);
+      } else if (seat.kind === 'throne') {
+        batch.add('h', boxAt(seat.x, 0.5, seat.z, 0.85, 0.2, 0.85), PAL.wood);
+        const bx = seat.x - face[0] * 0.34, bz = seat.z - face[1] * 0.34;
+        batch.add('h', boxAt(bx, 1.02, bz, face[0] ? 0.16 : 0.85, 1.24, face[1] ? 0.16 : 0.85), PAL.cloth);
+        for (const s of [-1, 1]) {
+          const ox = face[0] ? 0 : s * 0.46, oz = face[1] ? 0 : s * 0.46;
+          batch.add('h', boxAt(seat.x + ox, 0.73, seat.z + oz, 0.14, 0.48, 0.14), PAL.belt);
+        }
+      } else if (seat.kind === 'stool') {
+        batch.add('h', boxAt(seat.x, 0.54, seat.z, 0.52, 0.1, 0.52), PAL.wood);
+        for (const ox of [-0.18, 0.18]) for (const oz of [-0.18, 0.18])
+          batch.add('h', boxAt(seat.x + ox, 0.3, seat.z + oz, 0.07, 0.48, 0.07), PAL.wood);
+      } else {
+        batch.add('h', boxAt(seat.x, 0.45, seat.z, 0.55, 0.1, 0.55), PAL.wood);
+        for (const ox of [-0.2, 0.2]) for (const oz of [-0.2, 0.2])
+          batch.add('h', boxAt(seat.x + ox, 0.22, seat.z + oz, 0.08, 0.44, 0.08), PAL.wood);
+        const bx = seat.x - face[0] * 0.24, bz = seat.z - face[1] * 0.24;
+        batch.add('h', boxAt(bx, 0.78, bz, face[0] ? 0.1 : 0.55, 0.6, face[1] ? 0.1 : 0.55), PAL.wood);
+      }
+    }
+    // The quiet clutter that makes each of these rooms read as itself in the cutaway.
+    const centreOf = (c) => [(c.x + 0.5) * CELL, (c.z + 0.5) * CELL];
+    if (p.t === 'dormitory') {
+      const [x, z] = centreOf(cells[0]), s = turn(0, 1, p.r);
+      batch.add('h', boxAt(x + s[0] * 1.3, 0.35, z + s[1] * 1.3, 0.5, 0.46, 0.5), PAL.wood);
+      batch.add('h', boxAt(x + s[0] * 1.3, 0.61, z + s[1] * 1.3, 0.16, 0.1, 0.16), PAL.flame);
+    }
+    if (p.t === 'barracks') {
+      const [x, z] = centreOf(cells[0]), w = turn(-1, 0, p.r), t = [w[1], -w[0]];
+      const rx = x + w[0] * 1.4, rz = z + w[1] * 1.4;
+      for (const s of [-1, 1])
+        batch.add('h', boxAt(rx + t[0] * s * 0.48, 0.6, rz + t[1] * s * 0.48, 0.1, 1.0, 0.1), PAL.wood);
+      batch.add('h', boxAt(rx, 1.06, rz, t[0] ? 1.1 : 0.1, 0.09, t[1] ? 1.1 : 0.1), PAL.wood);
+      batch.add('h', boxAt(x, 0.34, z, 1.0, 0.44, 0.62), PAL.wood);
+    }
+    if (p.t === 'throne_room') {
+      const mx = cells.reduce((s, c) => s + c.x + 0.5, 0) / cells.length * CELL;
+      const mz = cells.reduce((s, c) => s + c.z + 0.5, 0) / cells.length * CELL;
+      const n = turn(0, -1, p.r);
+      batch.add('h', boxAt(mx, FLOOR_T + 0.02, mz, n[0] ? 6.4 : 1.3, 0.03, n[1] ? 6.4 : 1.3), PAL.cloth);
+    }
+    if (p.t === 'kitchen') {
+      const n = (roomSeats[0] && roomSeats[0].face) || turn(0, -1, p.r), t = [n[1], -n[0]], [x, z] = centreOf(cells[0]);
+      const cx = x + n[0] * 1.45, cz = z + n[1] * 1.45;
+      batch.add('h', boxAt(cx, 0.62, cz, n[0] ? 0.75 : 2.8, 0.55, n[1] ? 0.75 : 2.8), PAL.wood);
+      batch.add('h', boxAt(cx, 0.93, cz, n[0] ? 0.8 : 2.9, 0.08, n[1] ? 0.8 : 2.9), PAL.mortar);
+      const sx = cx + t[0] * 0.9, sz = cz + t[1] * 0.9;
+      batch.add('h', boxAt(sx, 1.0, sz, 0.72, 0.05, 0.72), PAL.iron);
+      batch.add('h', boxAt(sx, 1.16, sz, 0.44, 0.26, 0.44), PAL.wall);
+      const [tx, tz] = centreOf(cells[1] || cells[0]);
+      batch.add('h', boxAt(tx, 0.64, tz, 1.5, 0.1, 1.5), PAL.wood);
+      for (const ox of [-0.58, 0.58]) for (const oz of [-0.58, 0.58])
+        batch.add('h', boxAt(tx + ox, 0.34, tz + oz, 0.1, 0.58, 0.1), PAL.wood);
     }
   }
   if (p.t === 'gate') {
@@ -449,11 +511,14 @@ export function figure() {
 }
 
 // A townsperson: the same little peg shape, with a colour and one badge so a villager,
-// guard, royal and merchant read apart even in the cutaway view. The body, limbs and head
-// are separate so the view can make them walk, talk, sit and stand. A chat is shown by the
-// two turning towards each other and gesturing, not by a floating label.
-export function npc(kind) {
-  const spec = NPCS[kind] || NPCS.villager;
+// guard, royal, merchant or chef reads apart even in the cutaway view. A royal takes one
+// of four looks (king, queen, duke, baron) but stays the same kind of person. The body,
+// limbs and head are separate so the view can make them walk, talk, sit and stand. A chat
+// is shown by the two turning towards each other and gesturing, not by a bubble.
+export function npc(kind, variant) {
+  const spec = kind === 'royal' && ROYALS[variant]
+    ? { ...NPCS.royal, ...ROYALS[variant] }
+    : (NPCS[kind] || NPCS.villager);
   const g = new THREE.Group();
   g.name = 'npc-' + kind;
   const body = new THREE.Group(); g.add(body);
@@ -492,11 +557,50 @@ export function npc(kind) {
       add(BOX, spec.hat, Math.cos(a) * 0.16, 1.96, Math.sin(a) * 0.16).scale.set(0.08, 0.2, 0.08);
     }
     add(BOX, PAL.cloth, 0, 0.98, -0.18).scale.set(0.5, 0.65, 0.04);     // a royal sash
+  } else if (spec.mark === 'king') {
+    add(BOX, spec.hat, 0, 1.83, 0).scale.set(0.46, 0.15, 0.46);
+    for (let i = 0; i < 5; i++) {
+      const a = i * Math.PI * 2 / 5;
+      add(BOX, spec.hat, Math.cos(a) * 0.18, 2.02, Math.sin(a) * 0.18).scale.set(0.09, 0.3, 0.09);
+    }
+    add(BOX, PAL.cloth, 0, 0.98, 0.2).scale.set(0.58, 0.7, 0.06);      // a cape behind
+    add(BOX, PAL.belt, 0, 0.92, -0.18).scale.set(0.42, 0.1, 0.04);      // a chain of office
+  } else if (spec.mark === 'queen') {
+    add(BOX, spec.hat, 0, 1.82, 0).scale.set(0.44, 0.12, 0.44);
+    for (let i = 0; i < 7; i++) {
+      const a = i * Math.PI * 2 / 7;
+      add(BOX, spec.hat, Math.cos(a) * 0.17, 1.97, Math.sin(a) * 0.17).scale.set(0.06, 0.18, 0.06);
+    }
+    add(BOX, PAL.gem, 0, 1.95, -0.19).scale.set(0.1, 0.12, 0.04);
+    add(BOX, PAL.cloth, 0, 0.96, 0.22).scale.set(0.62, 0.74, 0.06);    // a long cape
+    add(BOX, PAL.gem, 0, 0.86, -0.19).scale.set(0.12, 0.12, 0.04);
+  } else if (spec.mark === 'duke') {
+    add(new THREE.CylinderGeometry(0.27, 0.27, 0.1, 10), spec.hat, 0, 1.8, 0);
+    for (let i = 0; i < 4; i++) {
+      const a = i * Math.PI / 2;
+      add(BOX, spec.hat, Math.cos(a) * 0.18, 1.92, Math.sin(a) * 0.18).scale.set(0.06, 0.12, 0.06);
+    }
+    add(BOX, PAL.cloth, 0, 0.98, 0.2).scale.set(0.52, 0.66, 0.05);     // a shorter cloak
+    add(BOX, PAL.belt, 0, 0.9, -0.18).scale.set(0.34, 0.08, 0.04);
+  } else if (spec.mark === 'baron') {
+    add(new THREE.CylinderGeometry(0.25, 0.25, 0.08, 8), spec.hat, 0, 1.78, 0);
+    for (let i = 0; i < 6; i++) {
+      const a = i * Math.PI / 3;
+      add(BOX, spec.hat, Math.cos(a) * 0.17, 1.87, Math.sin(a) * 0.17).scale.set(0.05, 0.11, 0.05);
+    }
+    add(BOX, PAL.linen, 0, 0.97, 0.2).scale.set(0.5, 0.6, 0.05);      // a fur-edged mantle
+    add(BOX, PAL.belt, 0, 0.88, -0.19).scale.set(0.3, 0.07, 0.04);
+  } else if (spec.mark === 'chef') {
+    add(new THREE.CylinderGeometry(0.24, 0.24, 0.22, 12), spec.hat, 0, 1.86, 0);
+    add(new THREE.CylinderGeometry(0.3, 0.26, 0.18, 12), spec.hat, 0, 2.04, 0);
+    add(BOX, PAL.apron, 0, 0.98, -0.18).scale.set(0.48, 0.64, 0.04);
+    add(BOX, PAL.iron, 0.5, 1.15, -0.05).scale.set(0.05, 0.5, 0.05);   // a ladle
+    add(BOX, PAL.iron, 0.5, 0.92, -0.05).scale.set(0.16, 0.08, 0.12);
   } else {
     add(new THREE.CylinderGeometry(0.25, 0.25, 0.08, 10), spec.hat, 0, 1.79, 0);
     add(BOX, PAL.wood, 0, 1.1, 0.3).scale.set(0.46, 0.56, 0.3);         // a pack on the back
     add(BOX, PAL.cloth, 0.45, 0.86, 0).scale.set(0.3, 0.34, 0.24);      // a satchel
   }
-  g.userData = { body, legs, arms, head };
+  g.userData = { body, legs, arms, head, variant: kind === 'royal' ? variant : null };
   return g;
 }

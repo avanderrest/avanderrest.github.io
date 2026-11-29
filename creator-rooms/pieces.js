@@ -25,6 +25,31 @@ export const PIECES = {
       { x: 1, z: 1, doors: [] }, { x: 0, z: 1, doors: [] },
     ],
   },
+  // The furnished rooms: same plain cells as the hall underneath, but each one carries
+  // its own furniture in models.js and its own places to sit in seats() below. No room
+  // comes with a doorway; connect them with an Arch or a Hidden door.
+  dormitory: {
+    name: 'Dormitory',
+    cells: [{ x: 0, z: 0, doors: [] }, { x: 1, z: 0, doors: [] }],
+  },
+  barracks: {
+    name: 'Barracks',
+    cells: [
+      { x: 0, z: 0, doors: [] }, { x: 1, z: 0, doors: [] },
+      { x: 1, z: 1, doors: [] }, { x: 0, z: 1, doors: [] },
+    ],
+  },
+  throne_room: {
+    name: 'Throne room',
+    cells: [
+      { x: 0, z: 0, doors: [] }, { x: 1, z: 0, doors: [] },
+      { x: 1, z: 1, doors: [] }, { x: 0, z: 1, doors: [] },
+    ],
+  },
+  kitchen: {
+    name: 'Kitchen',
+    cells: [{ x: 0, z: 0, doors: [] }, { x: 1, z: 0, doors: [] }],
+  },
   // An edge, not a room: pick a wall in the build view and this marks it as a secret.
   // r's bits: 0/1 wall line, +2 the side holding the switch, +4 the far end of the wall.
   // The switch itself sits on the wall that meets that end of the door.
@@ -37,8 +62,12 @@ export const PIECES = {
 };
 
 // Append only: these indices are the first character of every shared-link piece.
-export const TYPES = ['gate', 'corridor', 'corner', 'hall', 'junction', 'crossing', 'hidden_door', 'arch'];
-export const PALETTE = ['corridor', 'corner', 'junction', 'crossing', 'hall', 'arch', 'hidden_door'];
+export const TYPES = ['gate', 'corridor', 'corner', 'hall', 'junction', 'crossing', 'hidden_door', 'arch',
+  'dormitory', 'barracks', 'throne_room', 'kitchen'];
+// Rooms first, then the two wall tools; the strip grew past nine pieces, so the last
+// rooms are clicked rather than reached with a number key.
+export const PALETTE = ['corridor', 'corner', 'junction', 'crossing', 'hall',
+  'dormitory', 'barracks', 'throne_room', 'kitchen', 'arch', 'hidden_door'];
 
 // Turn a cell offset a quarter turn clockwise (seen from above) r times: north becomes east.
 export function turn(x, z, r) {
@@ -102,12 +131,21 @@ export function secretInfo(p, cell = 4) {
 }
 
 // People are not pieces: they stand in a room's cell without owning it. NPC_TYPES is the
-// order used in a link, so append to it and never reorder it.
+// order used in a link, so append to it and never reorder it. A Royal is one entry in the
+// strip; placing one picks a look from ROYALS below. The chef is a separate role.
+export const ROYALS = {
+  king: { name: 'King', tunic: '#732b70', hat: '#f4c430', mark: 'king' },
+  queen: { name: 'Queen', tunic: '#a43277', hat: '#f4c430', mark: 'queen' },
+  duke: { name: 'Duke', tunic: '#4b3f8f', hat: '#d9b84a', mark: 'duke' },
+  baron: { name: 'Baron', tunic: '#6b3c52', hat: '#d9b84a', mark: 'baron' },
+};
+export const ROYAL_VARIANTS = Object.keys(ROYALS);
 export const NPCS = {
   villager: { name: 'Villager', tunic: '#5f8b52', hat: '#c9a227', mark: 'hood' },
   guard: { name: 'Guard', tunic: '#365b8c', hat: '#b9c2cc', mark: 'shield' },
   royal: { name: 'Royal', tunic: '#8e3f96', hat: '#f4c430', mark: 'crown' },
   merchant: { name: 'Merchant', tunic: '#b5651d', hat: '#7c3f2b', mark: 'pack' },
+  chef: { name: 'Chef', tunic: '#f2ecdf', hat: '#ffffff', mark: 'chef' },  // appended
 };
 export const NPC_TYPES = Object.keys(NPCS);
 
@@ -119,6 +157,20 @@ export function seats(t, x, z, r, cell = 4, L = null) {
   const p = PIECES[t];
   if (!p || p.edge) return [];
   const cells = footprint(t, x, z, r);
+  // A wall is plain only if no Arch or opened secret has cut through it since the room
+  // was placed. Furniture that needs a wall uses the first one it can find.
+  const plainSide = (c) => DIRS.map((d, i) => ({
+    d, i,
+    edge: i === 0 ? { axis: 'h', gx: c.x, gz: c.z }
+      : i === 1 ? { axis: 'v', gx: c.x + 1, gz: c.z }
+        : i === 2 ? { axis: 'h', gx: c.x, gz: c.z + 1 }
+          : { axis: 'v', gx: c.x, gz: c.z },
+  })).find(({ d, i, edge }) => {
+    if (c.doors.includes(i)) return false;
+    if (cells.some((o) => o.x === c.x + d[0] && o.z === c.z + d[1])) return false;
+    const e = L && L.edges.find((b) => b.axis === edge.axis && b.gx === edge.gx && b.gz === edge.gz);
+    return !e || e.kind === 'wall';
+  });
   if (t === 'hall') {
     const cx = cells.reduce((s, c) => s + c.x + 0.5, 0) / 4 * cell;
     const cz = cells.reduce((s, c) => s + c.z + 0.5, 0) / 4 * cell;
@@ -132,18 +184,49 @@ export function seats(t, x, z, r, cell = 4, L = null) {
       key: `hall:${x},${z},${r}:${s}`,
     }));
   }
-  const c = cells[0];
-  const side = DIRS.map((d, i) => ({
-    d, i,
-    edge: i === 0 ? { axis: 'h', gx: c.x, gz: c.z }
-      : i === 1 ? { axis: 'v', gx: c.x + 1, gz: c.z }
-        : i === 2 ? { axis: 'h', gx: c.x, gz: c.z + 1 }
-          : { axis: 'v', gx: c.x, gz: c.z },
-  })).find(({ i, edge }) => {
-    if (c.doors.includes(i)) return false;
-    const e = L && L.edges.find((b) => b.axis === edge.axis && b.gx === edge.gx && b.gz === edge.gz);
-    return !e || e.kind === 'wall';
-  });
+  // Beds and the throne sit against a plain wall and look into the room. With no cut
+  // walls about, that is the north side; if an Arch is put there, they move to another.
+  const north = turn(0, -1, r);
+  if (t === 'dormitory' || t === 'barracks') {
+    return cells.map((c, i) => {
+      const side = plainSide(c) || { d: north };
+      return {
+        x: (c.x + 0.5) * cell + side.d[0] * 1.15,
+        z: (c.z + 0.5) * cell + side.d[1] * 1.15,
+        y: 0.5,
+        face: [-side.d[0], -side.d[1]],
+        kind: 'bed',
+        bench: false,
+        key: `${t}:${x},${z},${r}:${i}`,
+      };
+    });
+  }
+  if (t === 'throne_room') {
+    const c = cells[0], side = plainSide(c) || { d: north };
+    return [{
+      x: (c.x + 0.5) * cell + side.d[0] * 1.1,
+      z: (c.z + 0.5) * cell + side.d[1] * 1.1,
+      y: 0.62,
+      face: [-side.d[0], -side.d[1]],
+      kind: 'throne',
+      bench: false,
+      key: `${t}:${x},${z},${r}`,
+    }];
+  }
+  if (t === 'kitchen') {
+    const side = plainSide(cells[0]) || { d: north };
+    const c = cells[1] || cells[0];
+    return [{
+      x: (c.x + 0.5) * cell - side.d[0] * 1.2,
+      z: (c.z + 0.5) * cell - side.d[1] * 1.2,
+      y: 0.55,
+      face: side.d.slice(),              // look across the table towards the stove
+      kind: 'stool',
+      bench: false,
+      key: `${t}:${x},${z},${r}`,
+    }];
+  }
+  const c = cells[0], side = plainSide(c);
   if (!side) return [];
   return [{
     x: (c.x + 0.5) * cell + side.d[0] * 1.05,

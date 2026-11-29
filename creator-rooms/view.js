@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
 import { createCastle, decodeAll, GRID, CELL } from './sim.js';
-import { PIECES, PALETTE, NPCS, NPC_TYPES, footprint, DIRS, edgeInfo, seats } from './pieces.js';
+import { PIECES, PALETTE, NPCS, NPC_TYPES, ROYALS, footprint, DIRS, edgeInfo, seats } from './pieces.js';
 import * as models from './models.js';
 import { store } from '../lib/save.js';
 import { createAudio } from '../lib/audio.js';
@@ -388,7 +388,11 @@ function animateNpcs(dt) {
 // ---------- events from the sim ----------
 function event(name, data) {
   if (name === 'place') { sfx('clack'); adopt(); }
-  else if (name === 'npc') { sfx('pop'); toast(`${NPCS[data.t].name} moved in`); adopt(); }
+  else if (name === 'npc') {
+    sfx('pop');
+    const who = data.t === 'royal' && data.v ? ROYALS[data.v].name : NPCS[data.t].name;
+    toast(`${who} moved in`); adopt();
+  }
   else if (name === 'remove' || name === 'npcRemove' || name === 'undo') { sfx('pop'); adopt(); }
   else if (name === 'blocked') { sfx('nope'); toast(data.why === 'taken' ? 'Something is already there' : data.why === 'off the plate' ? 'That runs off the plate' : data.why); }
   else if (name === 'secret') { sfx('secret'); toast('A hidden door swung open'); persist(); syncSecrets(); }
@@ -486,6 +490,18 @@ function cutaway() {
 }
 
 // ---------- the strip ----------
+// A few strokes in the middle of the footprint tell a dormitory from a barracks before
+// you put it down; the outline below still shows which cells it covers.
+function roomMark(t, x, y) {
+  if (t === 'dormitory') return `<rect x="${x - 6}" y="${y - 3}" width="5" height="6" rx="1" fill="#365b8c"/>` +
+    `<rect x="${x + 1}" y="${y - 3}" width="5" height="6" rx="1" fill="#365b8c"/>`;
+  if (t === 'barracks') return [[-6, -3], [1, -3], [-6, 1], [1, 1]].map(([dx, dy]) =>
+    `<rect x="${x + dx}" y="${y + dy}" width="5" height="3" rx="0.6" fill="#365b8c"/>`).join('');
+  if (t === 'throne_room') return `<path d="M${x - 5} ${y + 3}L${x - 4} ${y - 3}L${x} ${y}L${x + 4} ${y - 3}L${x + 5} ${y + 3}Z" fill="#c9a227" stroke="#7c3f2b" stroke-width="0.8"/>`;
+  if (t === 'kitchen') return `<circle cx="${x}" cy="${y}" r="3.1" fill="#5d636a"/>` +
+    `<path d="M${x + 3} ${y - 1}h4" stroke="#5d636a" stroke-width="1.4" stroke-linecap="round"/>`;
+  return '';
+}
 function icon(t) {
   if (PIECES[t].edge) {
     const s = 28, y = s / 2;
@@ -509,13 +525,15 @@ function icon(t) {
       svg += `<path d="M${a} ${b}L${mx - gx} ${my - gy}M${mx + gx} ${my + gy}L${c2} ${e}" stroke="#5d636a" stroke-width="2.4" stroke-linecap="square"/>`;
     } else svg += `<path d="M${ends[0]} ${ends[1]}L${ends[2]} ${ends[3]}" stroke="#5d636a" stroke-width="2.4" stroke-linecap="square"/>`;
   }
+  svg += roomMark(t, ox + w * s / 2, oy + h * s / 2);
   return svg + '</svg>';
 }
 for (const t of PALETTE) {
   const b = document.createElement('button');
   b.className = 'lr-piece'; b.dataset.piece = t;
   b.innerHTML = icon(t) + `<span>${PIECES[t].name}</span>`;
-  b.title = `${PIECES[t].name} (${PALETTE.indexOf(t) + 1})`;
+  const key = PALETTE.indexOf(t) + 1;
+  b.title = key <= 9 ? `${PIECES[t].name} (${key})` : PIECES[t].name;
   b.addEventListener('click', () => pick(t));
   $('lr-pieces').appendChild(b);
 }
@@ -544,7 +562,9 @@ function syncStrip() {
   const btn = $('btn-npc');
   btn.setAttribute('aria-pressed', String(ui.tool === 'npc'));
   btn.textContent = `NPC: ${NPCS[ui.npc].name}`;
-  btn.title = `Add a ${NPCS[ui.npc].name.toLowerCase()} to a room (N cycles)`;
+  btn.title = ui.npc === 'royal'
+    ? 'Add a royal (king, queen, duke or baron at random) to a room (N cycles)'
+    : `Add a ${NPCS[ui.npc].name.toLowerCase()} to a room (N cycles)`;
   $('btn-undo').disabled = !sim.canUndo();
 }
 function cycleNpc() {

@@ -13,7 +13,7 @@
      castle.enter() / walk(dx, dz, dt) / player
      castle.save() / castle.link() and decode(str) */
 
-import { PIECES, TYPES, NPCS, NPC_TYPES, DIRS, footprint, edgeInfo, secretInfo } from './pieces.js';
+import { PIECES, TYPES, NPCS, NPC_TYPES, ROYALS, ROYAL_VARIANTS, DIRS, footprint, edgeInfo, secretInfo } from './pieces.js';
 
 // ---------- constants ----------
 export const GRID = 12;            // cells across the plate, each way
@@ -165,14 +165,22 @@ export function createCastle({ saved = null, on = () => {} } = {}) {
     return { ok: true, why: '' };
   }
 
+  // Royals are one kind of person in the strip, but each one looks different. The chosen
+  // look lives on the person, so a save or a link keeps the same king/queen/duke/baron.
+  // Old links carry no variant: those royals pick one when they arrive.
+  function royalVariant(v) {
+    return ROYALS[v] ? v : ROYAL_VARIANTS[Math.floor(Math.random() * ROYAL_VARIANTS.length)];
+  }
+
   function placeNpc(t, x, z, r = 0) {
     const f = fitsNpc(t, x, z);
     if (!f.ok) { on('blocked', { why: f.why }); return -1; }
     const npc = { t, x, z, r: r & 3 };
+    if (t === 'royal') npc.v = royalVariant();
     const i = S.npcs.push(npc) - 1;
     changed();
     history.push({ do: 'placeNpc', npc });
-    on('npc', { i, t });
+    on('npc', { i, t, v: npc.v });
     return i;
   }
 
@@ -450,7 +458,9 @@ export function createCastle({ saved = null, on = () => {} } = {}) {
     if (Array.isArray(npcs)) for (const n of npcs) {
       if (!n || !isInt(n.x) || !isInt(n.z) || !isInt(n.r) || n.r < 0 || n.r > 3) continue;
       if (!fitsNpc(n.t, n.x, n.z).ok) continue;
-      S.npcs.push({ t: n.t, x: n.x, z: n.z, r: n.r });
+      const person = { t: n.t, x: n.x, z: n.z, r: n.r };
+      if (n.t === 'royal') person.v = royalVariant(n.v);
+      S.npcs.push(person);
     }
     changed();
   }
@@ -458,7 +468,9 @@ export function createCastle({ saved = null, on = () => {} } = {}) {
   function save() {
     return {
       pieces: S.pieces.map(({ t, x, z, y, r }) => ({ t, x, z, y, r })),
-      npcs: S.npcs.map(({ t, x, z, r }) => ({ t, x, z, r })),
+      npcs: S.npcs.map((n) => n.t === 'royal'
+        ? { t: n.t, x: n.x, z: n.z, r: n.r, v: n.v }
+        : { t: n.t, x: n.x, z: n.z, r: n.r }),
       found: S.found,
       player: { x: +P.x.toFixed(3), z: +P.z.toFixed(3), yaw: +P.yaw.toFixed(3) },
     };
@@ -487,11 +499,16 @@ export function createCastle({ saved = null, on = () => {} } = {}) {
 }
 
 // Five base-36 characters a piece: type, x, z, storey, turn. People follow after a dot,
-// four characters each: type, x, z, turn. Old links have no dot and still decode.
+// four characters each: type, x, z, turn. A royal's turn character also carries the look:
+// 0-3 are old links with no variant, 4+ say which crown (and keep the turn in the low bits).
+// Old links have no dot and still decode.
 export function encode(pieces, npcs = []) {
   const rooms = pieces.map((p) => [TYPES.indexOf(p.t), p.x, p.z, p.y || 0, p.r].map((n) => n.toString(36)).join('')).join('');
   if (!npcs.length) return rooms;
-  const people = npcs.map((n) => [NPC_TYPES.indexOf(n.t), n.x, n.z, n.r].map((v) => v.toString(36)).join('')).join('');
+  const people = npcs.map((n) => {
+    const turn = (n.r & 3) + (n.t === 'royal' ? 4 * (ROYAL_VARIANTS.indexOf(n.v) + 1) : 0);
+    return [NPC_TYPES.indexOf(n.t), n.x, n.z, turn].map((v) => v.toString(36)).join('');
+  }).join('');
   return rooms + '.' + people;
 }
 export function decode(str) {
@@ -512,9 +529,14 @@ export function decodeNpcs(str) {
   if (!people) return [];
   const out = [];
   for (let i = 0; i < people.length; i += 4) {
-    const [t, x, z, r] = [...people.slice(i, i + 4)].map((c) => parseInt(c, 36));
+    const [t, x, z, code] = [...people.slice(i, i + 4)].map((c) => parseInt(c, 36));
     if (!NPC_TYPES[t]) return null;
-    out.push({ t: NPC_TYPES[t], x, z, r });
+    const person = { t: NPC_TYPES[t], x, z, r: code & 3 };
+    if (person.t === 'royal' && code >= 4) {
+      const v = ROYAL_VARIANTS[Math.floor(code / 4) - 1];
+      if (v) person.v = v;
+    }
+    out.push(person);
   }
   return out;
 }

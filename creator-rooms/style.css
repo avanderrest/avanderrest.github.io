@@ -133,6 +133,7 @@ body {
 }
 
 .lr-pieces, .lr-tools { display: flex; gap: 6px; }
+.lr-pieces { flex-wrap: wrap; justify-content: center; }
 
 .lr-piece, .lr-tool {
   font: inherit; font-size: 0.8rem; color: var(--ink);
