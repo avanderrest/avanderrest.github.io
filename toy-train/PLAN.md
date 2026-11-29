@@ -1,15 +1,15 @@
 # Toy Train: plan
 
 A cosy 3D toy train to drive round a layout on a green grass plane under a pale blue sky.
-three.js, every model built in code. The seeded loop can be edited with sidings, switches
-and trees; the train can be driven from the table or ridden from either seat.
+three.js, every model built in code. The seeded loop can be edited with sidings, switches,
+trees, and stations; the train can be driven from the table or ridden from either seat.
 
 ## The one loop
 
-**Open the throttle, watch it go round, bring it to a stand where you meant to.** Today
-that is all: a slider for the throttle, a brake to hold, a whistle. The train takes about
-three seconds to get up to speed and six to coast to rest, so stopping at a chosen spot
-takes a little judgement, which is what stations will ask for.
+**Open the throttle, watch it go round, bring it to a stand at a station where you meant to.**
+Today that is a slider for the throttle, a brake to hold, and a whistle. The train takes about
+three seconds to get up to speed and six to coast to rest, so stopping beside a platform to pick
+up and drop off passengers takes a little judgement.
 
 Good feels like: a toy you leave running in the corner of the screen, and can stop on a
 sixpence when you want to.
@@ -37,41 +37,42 @@ sixpence when you want to.
   how you can tell the throttle is shut.
 - **What is saved** is where the train stands and how far it has run, for this seed only
   (`toy-train-save-v5`): branch IDs and track paths, switch settings, the route the engine
-  last took through the junctions, scenery and stations are saved too. Old v1 to v4 train saves migrate
-  to the new format. The train comes back at rest with the throttle shut. A save from another
-  layout is ignored.
+  last took through the junctions, scenery and stations (including waiting passenger counts)
+  are saved too. Old v1 to v4 train saves migrate to the new format. The train comes back at
+  rest with the throttle shut. A save from another layout is ignored.
 - **Build on the table.** Drag anywhere along a straight to add a siding or from a siding's
   end to extend it. Move left or right by at least 8 units to add a quarter-turn; track appears
   in 8-unit snapped pieces as you drag, and pulling back removes the latest pieces and turns
   until release commits the route. A siding that ends on an aligned main-track straight
   reconnects automatically instead of stopping there. The train pauses while placing track.
   Click a switch lever itself to toggle its route. The other right-side tools plant a tree on
-  clear grass or delete a siding, station or scenery. Press R to flip which side a new siding curves
-  toward. The train stops at an unconnected siding end. You can orbit and zoom (and slide with
-  `A`/`D` or left/right arrows) while build tools are selected.
-- **Stations start off the rails.** **Add station** drops a platform on a 4-unit invisible grid,
-  clear of track, scenery and other stations. It shows a stop board at the grid point to aim for.
-  When a siding's end comes within six units the station snaps onto that end and turns its platform
-  to face the rails; the train stops there because that siding ends, not because it knows about the
-  station. Delete takes a station away without disturbing the track.
+  clear grass, preview and place a station beside an existing track, or delete a siding,
+  station or scenery. Press R to flip which side a new siding curves toward. The train stops
+  at an unconnected siding end. You can orbit, zoom, and pan (`W`/`A`/`S`/`D` or arrow keys)
+  while build tools are selected.
+- **Stations & passengers.** **Add station** shows a ghost platform beside the nearest track
+  and places it on click (up to 20 stations). Waiting passengers spawn over time on station
+  platforms (up to 12 per station). Stopping the train (`speed < 0.35`) within 7 units of a
+  station boards waiting passengers into the two carriages (capacity 16 total) and assigns
+  a destination station; stopping at that destination alights them, with miniature figures
+  walking between the platform and carriages and appearing in carriage seats.
 - Top speed is 7 units a second; the dial calls that 42 mph.
-- **Three views** (2026-11-15, Amber's ask): Table, Driver and Passenger, on the buttons
-  top right or V. Driver is you driving the train: the eye is up beside the cab roof on
-  the side facing the middle of the loop, looking along the boiler past the chimney at
-  the line ahead. Passenger is a window seat in the first carriage, looking out towards
-  the middle of the loop. In both, a drag looks round from the seat and the driving
-  controls work as ever. Table comes back to where the camera was left.
+- **Three views** (Table, Driver and Passenger, on the buttons top right or V). Driver is you
+  driving the train: the eye is up beside the cab roof on the side facing the middle of the
+  loop, looking along the boiler past the chimney at the line ahead. Passenger is a window
+  seat in the first carriage, looking out towards the middle of the loop. In both, a drag
+  looks round from the seat and the driving controls work as ever. Table comes back to where
+  the camera was left.
 
 ## Art bible
 
 - **Projection:** a real 3D scene, perspective camera at 38 degrees, orbiting the middle
-  of the layout. Drag turns it, pinch or wheel zooms; it cannot go under the layout.
-  The two riding views are 62 degrees, from a point fixed in the vehicle (`POV` in
-  `view.js`), with a slight bob at speed.
-- **The passenger's window** is drawn by the page, not the scene: a terracotta wall
-  with a cream-rimmed rounded opening over the canvas. The passenger's own carriage is
-  not drawn while you sit in it, since from inside it is only roof and panes seen from
-  behind.
+  of the layout. Drag turns it, pinch or wheel zooms, `W`/`A`/`S`/`D` or arrow keys pan; it
+  cannot go under the layout. The two riding views are 62 degrees, from a point fixed in the
+  vehicle (`POV` in `view.js`), with a slight bob at speed.
+- **Carriage interiors & windows:** Carriages are built with open window cutouts along the
+  sides and wooden bench seats inside so passengers are visible from outside and from the
+  Passenger seat; the passenger's carriage remains visible in 3D.
 - **Models:** painted wooden toys. Only `BoxGeometry` and `CylinderGeometry` (a cone is a
   cylinder with no top), flat shaded, low sides (5 to 12), no textures, no model files.
   Everything is in `models.js`; a vehicle faces +x with y = 0 at the rail top.
@@ -83,20 +84,13 @@ sixpence when you want to.
 - **Light:** one warm sun with soft-edged shadows and a hemisphere fill; the grass fades
   into pale blue fog without a hard horizon.
 - **Motion:** wheels turn with distance run, the coupling rods go round with the driving
-  wheels, steam is boxes that tumble, swell and fade.
+  wheels, steam is boxes that tumble, swell and fade, and station passengers walk to and
+  from the carriages during stops.
 - **Briefing a new model:** say what toy it is, its size in rail gauges, and which PAL
   colours it wears. If it needs a new colour, add one to PAL rather than a literal.
-- Blender scripts and AI mesh generators are a later experiment. Not started.
 
 ## Open questions
 
-- **Reversing.** Stations and cargo may want the train to back up. The sim's walk along
-  the track already goes both ways; the throttle would need a direction. Today a station is a
-  terminus, so the train stops at the buffer there.
-- The driver's eye is above the cab, not in it: the cab is a solid block with no inside.
-  A modelled cab interior (and a carriage interior for the passenger) would be the next
-  step if the views want to feel more enclosed.
-- The controls card can cover the near edge of the layout on a short, wide window.
 - From the bot: two laps at full throttle take 24 to 37 s depending on the loop; braking
   from top speed takes 0.8 s (about 3 units), coasting 6.3 s. Vehicles sit at 0.933 of
   their straight-line spacing on a curve, which is the corner being cut, not a fault.
@@ -104,14 +98,17 @@ sixpence when you want to.
 ## Code
 
 - `sim.js`: `buildLayout(seed)` (track pieces, layout bounds, scenery), `poseOn`, `along`,
-  and `createTrain({ seed, saved, on })`: `addTrackAt`, `addTrackFromDrag`, `switchAt`, `addTreeAt`,
-  `addStationAt`, `stationPose`, `deleteAt`, `setThrottle`, `setBrake`, `whistle`, `step(dt)`, `cars()`, `save()`.
-  No page access. Events: `chuff`, `whistle`, `lap`, `stop`, `end`.
-- `models.js`: every mesh. Imports three.js, so the page only.
-- `view.js`: the scene, lights and camera, steam, sound, the controls and keys, the save.
+  and `createTrain({ seed, saved, on })`: `addTrackAt`, `addTrackFromDrag`, `beginTrackDrag`,
+  `updateTrackDrag`, `finishTrackDrag`, `switchAt`, `addTreeAt`, `stationPreviewAt`,
+  `addStationAt`, `stationPose`, `deleteAt`, `setThrottle`, `setBrake`, `whistle`, `step(dt)`,
+  `cars()`, `save()`. No page access. Events: `chuff`, `whistle`, `lap`, `stop`, `end`.
+- `models.js`: every mesh (`makeLoco`, `makeCarriage`, `makeTrack`, `makeGround`,
+  `makeScenery`, `makeStation`, `makePuff`, `roll`). Imports three.js, so the page only.
+- `view.js`: the scene, lights and camera, steam, boarding/alighting walkers, sound, the
+  controls and keys, the save.
 - `vendor/three/`: Toy Train's own copy of three.js r186 and `OrbitControls`.
-- Debug handle `window.__train` (also `window.__game`): `sim`, `S`, `layout`, `cars`,
-  `three`, `view`, `setView(name)`, `setThrottle`, `brake`, `build(seed)`, `draw()`.
+- Debug handle `window.__train`: `sim`, `S`, `layout`, `cars`, `three`, `view`, `stations`,
+  `setView(name)`, `setThrottle`, `brake`, `build(seed)`, `draw()`, `text()`.
 - Tests in `test/toy-train/`: `layout.node.js` (400 seeds all close into a loop),
   `bot.node.js` (two laps and a stop on five seeds), `builder.node.js` (editing, switches,
   end-of-track stopping and save round-trips), `route.node.js` (cars through a rejoined track),

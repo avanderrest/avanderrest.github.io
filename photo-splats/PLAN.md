@@ -140,21 +140,6 @@ node tools/splat-surround.js gallery/<id>.splat gallery/surrounds/<id>.jpg galle
 object?, surround? }`; `img` is the photo the photo-derived surround is built from. The
 .splat format has no room for the photo's size and lens, so they live in the JSON.
 
-## Open questions
-
-- Gallery files are 10.7 MB each at 350,000 splats. The .spz format would be about a
-  quarter of that, but v3/v4 differ in rotation packing and axes, so it was left for now.
-- The turn depth is a depth-only guess: nearness to the background times a bias to the
-  middle of the frame. A flat scene, or a subject that is neither near nor central, falls
-  back to the splat-count percentile. A real subject mask (or a small segmentation model)
-  would be the next step; no model is downloaded for this today.
-- SHARP on a phone or a small GPU: the page asks first and says 8 GB, but nothing measures
-  the GPU's memory before the 2.6 GB download. `maxBufferSize` is only a hint.
-- The photo-derived surround smears a photo's own colours behind it; an in-browser
-  inpainting model that imagines (rather than smears) the hinterland is still not to hand.
-- A simpler 2D path that reaches a similar oil / pointillist still without Full 3D is parked
-  in `ideas/for later`.
-
 ## The wall tile
 
 `wall/partials/photo-splats.html`, a partial rather than a plain game tile, so the thumbnail

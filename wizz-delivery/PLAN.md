@@ -66,9 +66,7 @@ the corner.
 
 - None from the bot: carrying two orders going the same way out-earns one at a time.
 - 3D: about 400 draw calls and 340k triangles in view; headless (software GL) gives 12-24
-  fps, a real GPU should be well over 60, but it is untested on her Surface. If it is slow,
-  merge each house's meshes into one, or drop the shadow map to 1024.
-- 3D: is it the default? Today the painted town is; `?3d` is opt-in.
+  fps, a real GPU should be well over 60, but it is untested on her Surface.
 
 ## Code
 

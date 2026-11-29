@@ -61,15 +61,6 @@ and a quip. Nothing should ever be stuck without the game saying so.
 - **A new sheet:** drawn from directly above, on a solid background far from cream and
   terracotta (mid grey works), laid out in a grid. A machine has to read inside one square.
 
-## Open questions
-
-- The specials board pays double for one recipe at a time; there is no sign yet of
-  whether players notice it.
-- Free play after the twelfth order is standing orders only.
-- Each machine keeps a 30s moving share of working / waiting / backed up (`usage()`), shown on
-  its bench, and `slowest()` tags the machine holding the line up on the floor (added
-  2026-10-15). Does the tag get noticed, and does it make the hints about the fryer redundant?
-
 ## Code
 
 - `sim.js`: the factory (`createFactory({ saved, rnd, on })`), no page access.

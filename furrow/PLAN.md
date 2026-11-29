@@ -65,11 +65,6 @@ the barn and water at the well, and you having made all three happen.
 - **Light:** day and night tint over the whole valley; the small hours run fast when
   everyone is abed.
 
-## Open questions
-
-- None from the bot: three valleys grow to 13-15 in twenty days with nobody hungry, when
-  the player builds for what the evening notice asks for.
-
 ## Code
 
 - `sim.js`: `createVillage({ rnd, on })`, the valley, buildings, villagers, their AI, living

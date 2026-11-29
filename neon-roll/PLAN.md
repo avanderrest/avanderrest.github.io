@@ -57,10 +57,6 @@ Good feels like: a chain of Perfects where the ball barely touches down between 
   slams red, fever orange.
 - **Type:** wide display face for the title and grades, mono for numbers.
 
-## Open questions
-
-- None from the bot.
-
 ## Code
 
 - `sim.js`: `createRoll({ save, on, pickSeed })`: the track builder, the ball's physics,

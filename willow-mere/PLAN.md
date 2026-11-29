@@ -79,10 +79,6 @@ plops from frogs, chimes for every homecoming. The music is a slow D-major penta
 wander over D-Bm-G-A whose tempo (62-92) and density follow how fast you are rowing,
 an octave lower and sparser at night; birdsong by day, crickets and an owl by night.
 
-## Open questions
-
-- The bot tidies a lake in 4-6 minutes of game time; a person will take longer.
-
 ## Code layout
 
 - `sim.js`: the lake (`buildLake`), what lives on it (`populate`), and `createMere`

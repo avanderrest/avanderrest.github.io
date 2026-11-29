@@ -5,9 +5,8 @@ one card for every step, one step for every card, from a hand of three. Every
 lighthouse you light stays lit, forever, and pays you back in cards — the tenth
 walk can lay roads the first could only see by signpost.
 
-This note is the plan of record. It describes what is built now (a solo walk and
-a collaborative walk with an AI companion) and the competitive walk that is
-planned but not yet built. Anything marked *planned* is not in the code.
+This note describes what is built now: a solo walk and a collaborative walk with an AI
+companion. Plans for what is not built yet are in `ideas/for later`.
 
 ## The one rule
 
@@ -27,8 +26,6 @@ The walk starts with a choice, made again from "New journey".
 - **Walk alone.** The road is yours, and so is every risk on it.
 - **Walk together.** Maren walks beside you (see *The partner*). One pad's worth
   of attention, two pairs of hands; she is a helper, not a second hero.
-- **A race (planned, WS-6).** An NPC walks the same coast a little faster than
-  you would like. See *The competitive walk*.
 
 ## The land
 
@@ -100,7 +97,7 @@ carry an encounter: they open their dialogue when you try to step onto them.
   comes to you; one of your cards takes its place.
 - **Crossed deck** — swap one of your hand cards with one card from another
   deck: Maren's hand on a collaborative walk, or the deck itself when you walk
-  alone. (In the planned competitive walk: the opponent's deck.)
+  alone.
 
 Action cards can be played at any time (moving *or* laying), including to
 interrupt nothing — you play the card, its pick targets light up, Esc cancels
@@ -180,30 +177,12 @@ of the land into two or three "someone should…" lines, updated as the walk goe
 chapter; the last of them is general advice. All of it is advice, none of it is
 script: every chapter is solvable blind by walking the land.
 
-## The competitive walk (planned, WS-6)
-
-Not in the code. Design in brief, so it can be read off:
-
-- A second walker (`Rival`) holds a second road, a second hand and a second
-  progress marker, racing east to a shared finish (e.g. the same lamp count).
-  The two roads share the coast: a tile I lay, you may step on and vice versa,
-  but the road that opens a chapter barrier belongs to whoever passed it first.
-- Turns alternate quickly (the rival acts on the same timer cadence as Maren's
-  battle turns) — nobody blocks a screen for long.
-- Interaction verbs reuse the existing action-card machinery rather than new
-  systems: **Rival's rework** moves a card from *your* deck into theirs;
-  **Rival's slip** swaps one of *your* placed cards for theirs; an applied
-  counter-slip can hand a river card to a shore that needs oars. Only a placed
-  confront cost: pages of the help text already name the mode, the choice screen
-  says it is "on the way", and the mode select is the design's front door.
-
 ## The feel
 
 One pad's screen is the whole game: WASD/mouse/d-pad, keys 1–3 for the hand and
 for dialogs, Esc to cancel. Everything reads at a glance — card kind as a dot,
 hearts as icons, your card-of-the-road as a yellow mark on the tile it would be
-laid. Text is VT323; the pixel font is "Press Start 2P". No sound (planned:
-a small hum of wind, a huff of fire).
+laid. Text is VT323; the pixel font is "Press Start 2P". No sound.
 
 ## Technical shape
 
@@ -226,8 +205,5 @@ generated from a seed (`#seed=` in the address), one stream per chapter.
 
 ## Open design debt
 
-- The rival needs its own portrait, name pool and win/lose treatment (WS-6).
-- Action cards have no admission cost; a cost (a heart, a coin, one fewer draw)
-  is a balance lever held in reserve if they read too strong.
 - Tutorial readings of cards appear only through rumour text; a "How to play"
   page covers modes, action cards and fights, which was enough for phase one.

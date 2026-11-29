@@ -71,11 +71,6 @@ Good feels like: the riff from a song you know, coming out of your own taps.
 - **Sound is the art:** everything is synthesised (drums from noise and swept sines,
   guitar by Karplus-Strong, the singer by a sawtooth through three formant filters).
 
-## Open questions
-
-- None from the bot: every song plays through to the whole band, and every part solves
-  on the timeline.
-
 ## Code
 
 - `sim.js`: `INST`, `SPEEDS`, the songs as data and how they are parsed (`parsePart`,

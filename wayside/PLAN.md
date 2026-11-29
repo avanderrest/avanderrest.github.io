@@ -43,10 +43,6 @@ north for a while because something up there is worth it.
 - **A new card** needs a sprite, a spent sprite if it can be used up, and a base ground. The
   `art` test fails on any name that draws nothing.
 
-## Open questions
-
-- None from the bot: five seeds walk six chapters and light a lamp.
-
 ## Code
 
 - `sim.js`: `createWayside({ saved, best, seed, rnd, on })`, no page access. Dialogues are
