@@ -3,7 +3,7 @@
 // Several weathers can be picked (none means any), a time of day narrows the slot,
 // and weekdays start ignored.
 const iso = (n) => new Date(Date.UTC(2026, 10, 28 + n)).toISOString().slice(0, 10);
-const hours = (code, wind, feel, prob) => Array.from({ length: 12 }, (_, k) => ({
+const hours = (code, wind, feel, prob) => Array.from({ length: 14 }, (_, k) => ({
   hr: 8 + k, code, wind, feel, prob, rain: 0
 }));
 const days = [
@@ -57,13 +57,36 @@ checks.pairFits = firstPlan.together && firstPlan.i === 0 &&
     firstPlan.todoSlot.to <= firstPlan.activitySlot.from) &&
   planCards[0].textContent.includes('Together');
 
+// M–S buttons above the suggestions narrow them to one day; tapping the chosen
+// day again clears the filter and brings the week back.
+const dayFilterEl = document.getElementById('ca-day-filter');
+const dayBtns = () => [...dayFilterEl.querySelectorAll('.ca-day-filter-btn')];
+const filterBox = dayBtns()[0].getBoundingClientRect();
+const filterHit = 2 * (parseFloat(getComputedStyle(dayBtns()[0]).getPropertyValue('--touch-hit')) || 0);
+checks.dayButtons = dayBtns().length === days.length &&
+  dayBtns().map((b) => b.textContent).join('') === 'SSMTWTF' &&
+  dayBtns().every((b) => b.getAttribute('aria-pressed') === 'false') &&
+  new Set(dayBtns().map((b) => Math.round(b.getBoundingClientRect().top))).size === 1 &&
+  filterBox.width + filterHit >= 40 && filterBox.height + filterHit >= 40;
+dayBtns()[0].click();
+checks.dayFiltered = a.selectedDay === iso(0) &&
+  document.getElementById('ca-suggest-label').textContent === 'Suggested for Saturday' &&
+  dayBtns()[0].getAttribute('aria-pressed') === 'true' &&
+  [...document.querySelectorAll('#ca-suggestion .ca-line')].every((p) => p.textContent.includes('Sat 28 Nov')) &&
+  !!document.querySelector('#ca-suggestion .ca-day.is-selected');
+dayBtns()[0].click();
+checks.dayCleared = a.selectedDay === null &&
+  document.getElementById('ca-suggest-label').textContent === 'Suggested for the week' &&
+  dayBtns().every((b) => b.getAttribute('aria-pressed') === 'false');
+
 // Filtering belongs to the all-activities view; plans always show both cards.
 checks.plansNoFilter = a.view === 'plans' && !document.querySelector('#ca-view-plans [data-plan-filter]') &&
   document.querySelector('#ca-suggestion').getAttribute('aria-label') === 'Suggested activity and to-do';
 
 const lunch = a.slotFor(days[0], ['sunny'], 2, 'lunchtime');
 const evening = a.slotFor(days[0], ['sunny'], 3, 'evening');
-checks.timeOfDay = !!lunch && lunch.from === 12 && lunch.to === 14 && evening === null;
+checks.timeOfDay = !!lunch && lunch.from === 12 && lunch.to === 14 &&
+  !!evening && evening.from === 18 && evening.to === 21;
 
 // The built-in presets cover every feasible weather/temperature pair and window.
 const ideas = a.ideas;
@@ -375,6 +398,27 @@ checks.weekdayIgnored = a.dayState(iso(2)) === 'ignore' && a.dayState(iso(0)) ==
   a.slotFor({ date: iso(2), hourly: daytime }, ['sunny'], 2) === null &&
   !!a.slotFor({ date: iso(0), hourly: daytime }, ['sunny'], 2);
 
+// A day can be narrowed to the hours you are free. Runs must be continuous, so
+// one free hour at 08:00 and two at lunchtime make a two-hour lunchtime plan,
+// not a three-hour morning one. To-dos obey the same hours without needing weather.
+a.setHours(iso(0), [8, 12, 13, 18]);
+const lunchSlot = a.slotFor(days[0], ['sunny'], 2);
+const todoByHour = a.slotsFor(
+  { date: iso(0), hourly: hours(0, 12, 22, 0) }, { type: 'todo', hours: 1, time: 'any' });
+checks.partialHours = a.hoursFor(iso(0)).join(',') === '8,12,13,18' &&
+  a.dayState(iso(0)) === '' && !!lunchSlot && lunchSlot.from === 12 &&
+  a.slotFor(days[0], ['sunny'], 3) === null &&
+  todoByHour.map((s) => s.from).join(',') === '8,12,13,18';
+a.setDayState(iso(0), '');
+checks.hoursRestored = a.hoursFor(iso(0)).length === 14 &&
+  a.slotFor(days[0], ['sunny'], 2).from === 8;
+
+// The evening runs to 22:00, so a plan can use the two hours after 20:00.
+a.setHours(iso(0), [20, 21]);
+const lateSlot = a.slotFor(days[0], ['sunny'], 2, 'evening');
+checks.lateEvening = !!lateSlot && lateSlot.from === 20 && lateSlot.to === 22;
+a.setDayState(iso(0), '');
+
 // Even when Monday comes first in the week, the idea lands on the free weekend day.
 a.feed([
   { date: iso(2), hourly: hours(0, 12, 22, 0) },
@@ -383,42 +427,173 @@ a.feed([
 const weekendLine = document.querySelector('#ca-suggestion .ca-line').textContent;
 checks.suggestWeekend = weekendLine.includes('Sat 28 Nov') && !weekendLine.includes('Mon 30 Nov');
 
-// The cog opens its own view: only day switches and Confirm, no plans or form.
+// The cog opens a day chooser. Picking a day hides the others until Confirm.
 a.feed(days);
 listBtn.click(); // close the list so the header is back to its resting labels
+const daysEl = document.getElementById('ca-days');
+const pick = () => document.querySelector('#ca-days .ca-day-pick[data-pick-day="' + iso(0) + '"]');
 const chip = () => document.querySelector('#ca-days .ca-day-toggle[data-date="' + iso(0) + '"]');
 checks.headerIcons = !!document.querySelector('.ca-head-actions > #ca-edit-days') &&
-  editBtn.getAttribute('aria-label') === 'Set ignore days' &&
+  editBtn.getAttribute('aria-label') === 'Set plan days' &&
   !!document.querySelector('.ca-head-actions > #ca-list-open') &&
   listBtn.getAttribute('aria-label') === 'See all activities';
 editBtn.click();
 checks.editOpens = a.view === 'days' && !daysView.hidden && plansView.hidden && listView.hidden &&
-  editBtn.getAttribute('aria-expanded') === 'true' && !!chip();
+  editBtn.getAttribute('aria-expanded') === 'true' &&
+  daysEl.querySelectorAll('.ca-day-pick').length === days.length &&
+  !daysEl.querySelector('.ca-day-editor') && !daysEl.querySelector('input[type="range"]');
 checks.cogOn = editBtn.classList.contains('is-on') &&
   editBtn.getAttribute('aria-label') === 'Done editing days' &&
-  !!document.querySelector('#ca-view-days #ca-confirm');
+  !confirmBtn.hidden && confirmBtn.textContent === 'Done';
+pick().click();
+const win = (key) => daysEl.querySelector('.ca-window[data-window="' + key + '"]');
+const slider = (key, bound) => win(key).querySelector('input[data-bound="' + bound + '"]');
+const winKeys = () => [...daysEl.querySelectorAll('.ca-window')].map((w) => w.dataset.window);
+checks.dayPicked = !!chip() && !daysEl.querySelector('.ca-day-pick') &&
+  winKeys().join(',') === 'morning,lunchtime,afternoon,evening' &&
+  daysEl.querySelectorAll('input[type="range"]').length === 8 &&
+  !!daysEl.querySelector('.ca-edit-day') && confirmBtn.textContent === 'Confirm day';
+checks.fullRanges = ['morning:8:12', 'lunchtime:12:15', 'afternoon:15:18', 'evening:18:22']
+  .every((s) => { const [k, from, to] = s.split(':'); return slider(k, 'start').value === from && slider(k, 'end').value === to; }) &&
+  win('morning').querySelector('.ca-range-readout').textContent === '08:00 – 12:00' &&
+  win('evening').querySelector('.ca-range-readout').textContent === '18:00 – 22:00';
+const handles = () => [...win('evening').querySelectorAll('.ca-range-handle')];
+const blocks = handles();
+checks.twoBlocks = blocks.length === 2 &&
+  blocks.map((b) => b.textContent).join(',') === '18,22' &&
+  blocks[0].classList.contains('ca-range-handle-start') &&
+  blocks[1].classList.contains('ca-range-handle-end') &&
+  blocks[0].getBoundingClientRect().left < blocks[1].getBoundingClientRect().left;
+const winBtn = win('lunchtime').querySelector('.ca-window-toggle').getBoundingClientRect();
+checks.sliderTargets = winBtn.width >= 40 && winBtn.height >= 40;
+
+// The visible block, not the invisible native thumb, takes the drag. It can be
+// pulled back to 20:00 and all the way out to 22:00 without losing the grab.
+const endHandle = blocks[1];
+const dragTo = (hour) => {
+  const input = slider('evening', 'end');
+  const rect = input.getBoundingClientRect();
+  const grip = endHandle.getBoundingClientRect();
+  const x = rect.left + 16 + (rect.width - 32) * (hour - Number(input.min)) /
+    (Number(input.max) - Number(input.min));
+  const y = rect.top + rect.height / 2;
+  const opts = (cx) => ({ bubbles: true, cancelable: true, clientX: cx, clientY: y,
+    pointerId: 1, button: 0, isPrimary: true });
+  endHandle.dispatchEvent(new PointerEvent('pointerdown', opts(grip.left + grip.width / 2)));
+  endHandle.dispatchEvent(new PointerEvent('pointermove', opts(x)));
+  endHandle.dispatchEvent(new PointerEvent('pointerup', opts(x)));
+};
+checks.handleHit = getComputedStyle(endHandle).pointerEvents === 'auto' &&
+  endHandle.getBoundingClientRect().width >= 32 &&
+  endHandle.getBoundingClientRect().height >= 40;
+dragTo(20);
+checks.endDragBack = slider('evening', 'end').value === '20' &&
+  win('evening').querySelector('.ca-range-readout').textContent === '18:00 – 20:00' &&
+  a.hoursFor(iso(0)).join(',') === '8,9,10,11,12,13,14,15,16,17,18,19';
+dragTo(22);
+checks.endDragToTen = slider('evening', 'end').value === '22' &&
+  slider('evening', 'end').min === '19' && slider('evening', 'end').max === '22' &&
+  win('evening').querySelector('.ca-range-readout').textContent === '18:00 – 22:00' &&
+  a.hoursFor(iso(0)).join(',') === '8,9,10,11,12,13,14,15,16,17,18,19,20,21';
+
+const morningStart = slider('morning', 'start');
+morningStart.value = '10';
+morningStart.dispatchEvent(new Event('input', { bubbles: true }));
+checks.rangeNarrowed = a.hoursFor(iso(0)).join(',') ===
+  '10,11,12,13,14,15,16,17,18,19,20,21' &&
+  a.dayState(iso(0)) === '' && a.slotFor(days[0], ['sunny'], 2).from === 10 &&
+  win('morning').querySelector('.ca-range-readout').textContent === '10:00 – 12:00' &&
+  win('morning').querySelector('.ca-range-handle-start').textContent === '10' &&
+  slider('morning', 'start').max === '11' && chip().lastElementChild.textContent === '12h';
+
+win('lunchtime').querySelector('.ca-window-toggle').click();
+checks.windowOff = a.hoursFor(iso(0)).join(',') === '10,11,15,16,17,18,19,20,21' &&
+  win('lunchtime').classList.contains('is-off') &&
+  win('lunchtime').querySelector('.ca-range').hidden &&
+  win('lunchtime').querySelector('.ca-window-toggle').getAttribute('aria-pressed') === 'false' &&
+  a.slotFor(days[0], ['sunny'], 8) === null;
+win('lunchtime').querySelector('.ca-window-toggle').click();
+checks.windowOn = a.hoursFor(iso(0)).join(',') === '10,11,12,13,14,15,16,17,18,19,20,21' &&
+  !win('lunchtime').classList.contains('is-off') && slider('lunchtime', 'start').value === '12';
+
 chip().click();
 checks.toggleIgnore = a.dayState(iso(0)) === 'ignore' && chip().classList.contains('is-ignore') &&
-  (localStorage.getItem('ca-days-v1') || '').includes(iso(0)) &&
-  a.slotFor(days[0], ['sunny'], 2) === null;
+  (localStorage.getItem('ca-days-v2') || '').includes(iso(0)) &&
+  a.slotFor(days[0], ['sunny'], 2) === null &&
+  winKeys().every((k) => win(k).classList.contains('is-off'));
 chip().click();
-checks.toggleBack = a.dayState(iso(0)) === '' && !!a.slotFor(days[0], ['sunny'], 2);
+checks.toggleBack = a.dayState(iso(0)) === '' && !!a.slotFor(days[0], ['sunny'], 2) &&
+  winKeys().every((k) => !win(k).classList.contains('is-off'));
 
-// Ignoring the whole week must not take the editor or the suggested card with it.
+// Ignoring the whole week leaves the editor, but no activity or to-do to show.
 for (const d of days) a.setDayState(d.date, 'ignore');
 checks.allIgnored = a.suggestion === null && !!chip() &&
-  !!document.querySelector('#ca-suggestion .ca-item') &&
-  document.querySelector('#ca-suggestion').textContent.includes('No weather like that');
+  !document.querySelector('#ca-suggestion .ca-item') &&
+  document.querySelector('#ca-suggestion .ca-empty').textContent.includes('Nothing suitable this week');
 for (const d of days) a.setDayState(d.date, '');
 
 confirmBtn.click();
+checks.confirmReturns = a.view === 'days' &&
+  daysEl.querySelectorAll('.ca-day-pick').length === days.length &&
+  !daysEl.querySelector('.ca-day-editor') && confirmBtn.textContent === 'Done';
+confirmBtn.click();
 checks.confirmed = a.view === 'plans' && !plansView.hidden && daysView.hidden && listView.hidden &&
-  editBtn.getAttribute('aria-label') === 'Set ignore days' && !editBtn.classList.contains('is-on');
+  editBtn.getAttribute('aria-label') === 'Set plan days' && !editBtn.classList.contains('is-on');
 
 // A breezy day puts the kite first, as on the weather tile.
 a.feed([{ date: iso(0), hourly: hours(1, 25, 18, 10) }].concat(days.slice(1)));
 checks.kite = !!a.suggestion && a.suggestion.name === 'Fly a kite' &&
   document.querySelector('#ca-suggestion').textContent.includes('Fly a kite');
+for (const item of a.list.slice()) a.remove(item.id);
+
+// A wet, cold, still day suits no built-in activity, but a to-do still fits.
+// Only that to-do gets a card; no placeholder activity is left behind.
+const dull = { date: iso(0), hourly: hours(63, 5, 10, 90) };
+a.feed([dull]);
+dayBtns()[0].click();
+const dullCards = [...document.querySelectorAll('#ca-suggestion .ca-item')];
+checks.noActivity = dullCards.length === 1 &&
+  dullCards[0].textContent.includes('To-do') &&
+  !dullCards[0].textContent.includes('Activity') &&
+  !document.querySelector('#ca-suggestion').textContent.includes('Nothing like that');
+a.setDayState(iso(0), 'ignore');
+checks.noCards = !document.querySelector('#ca-suggestion .ca-item') &&
+  document.querySelector('#ca-suggestion .ca-empty').textContent.includes('Nothing suitable for this day');
+a.setDayState(iso(0), '');
+dayBtns()[0].click();
+
+// The week keeps the best activity and most urgent to-do. A chosen day rotates
+// through its matches, so two breezy days need not both suggest the kite.
+a.add('Sunday errand', [], 1, 'morning', [], 'todo', iso(1), 'once');
+a.add('Saturday errand', [], 1, 'morning', [], 'todo', iso(0), 'once');
+a.feed([
+  { date: iso(0), hourly: hours(1, 25, 18, 10) },
+  { date: iso(1), hourly: hours(1, 25, 18, 10) },
+  { date: iso(2), hourly: hours(0, 12, 24, 0) }
+]);
+for (const n of [0, 1, 2]) a.setDayState(iso(n), '');
+const weekly = a.plan;
+checks.weeklyBest = weekly.activity.name === 'Fly a kite' &&
+  weekly.todo.name === 'Saturday errand' && weekly.together;
+dayBtns()[0].click();
+const satCards = [...document.querySelectorAll('#ca-suggestion .ca-item')];
+checks.differentSat = satCards.length === 2 &&
+  satCards[0].textContent.includes('Fly a kite') &&
+  satCards[1].textContent.includes('Saturday errand') &&
+  satCards.every((c) => c.querySelector('.ca-line').textContent.includes('Sat 28 Nov'));
+dayBtns()[1].click();
+const sunCards = [...document.querySelectorAll('#ca-suggestion .ca-item')];
+checks.differentSun = sunCards.length === 2 &&
+  sunCards[0].textContent.includes('Play tennis') &&
+  sunCards[1].textContent.includes('Sunday errand') &&
+  sunCards.every((c) => c.querySelector('.ca-line').textContent.includes('Sun 29 Nov'));
+dayBtns()[2].click();
+const monCards = [...document.querySelectorAll('#ca-suggestion .ca-item')];
+checks.differentMon = monCards.length === 2 &&
+  monCards[0].textContent.includes('Have a barbecue') &&
+  monCards[1].textContent.includes('Tidy up') &&
+  monCards.every((c) => c.querySelector('.ca-line').textContent.includes('Mon 30 Nov'));
+dayBtns()[2].click();
 
 for (const item of a.list.slice()) a.remove(item.id);
 checks.removed = a.list.length === 0 && !document.querySelector('#ca-list .ca-row:not(.ca-preset)') &&
@@ -428,5 +603,5 @@ const failed = Object.keys(checks).filter((k) => !checks[k]);
 return JSON.stringify({
   pass: !failed.length,
   detail: failed.length ? failed.join(', ') + ' failed; line=' + line :
-    'all-activities dropdown, paired plans, spacing, monthly repeats, one-off deadlines and day states all correct; ' + line,
+    'all-activities dropdown, weekly best/urgent pair, rotating per-day suggestions, omitted missing cards, day buttons, spacing, monthly repeats, one-off deadlines, day picker, two-ended draggable sliders, 10pm evenings and hourly availability all correct; ' + line,
 });

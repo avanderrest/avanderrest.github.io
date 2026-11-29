@@ -962,10 +962,9 @@ a:focus-visible {
    The gallery wall
    --------------------------------------------------------------------------
    The wall is painted plaster, not a panel grid: deep plum, a pool of light
-   from above, a vignette at the edges. Every tile is a picture hung on it —
-   a frame, a mat, sometimes a title — and the frames are deliberately not a
-   matching set. Photographs are hung unlabelled; a game is a flat poster with
-   its title on the picture unless its tile says caption: false.
+   from above, a vignette at the edges. Every tile is a picture hung on it,
+   and the frames are deliberately not a matching set. Photographs and games
+   hang unlabelled; a game's title is its accessible name, not text over the picture.
 
    main.js measures the frames and packs them by height into the columns, so
    the forecast can run past the shorter frames beside it instead of pushing a
@@ -1323,43 +1322,6 @@ main {
 
 .tile-game .tile-art::after {
   display: none;
-}
-
-/* ---------- captions on the pictures ---------- */
-
-.tile-cap {
-  z-index: 2;
-}
-
-/* A game's title sits on the picture itself, with no shade over the image. */
-.tile-game .tile-cap {
-  position: absolute;
-  left: var(--mat-w, 10px);
-  right: var(--mat-w, 10px);
-  bottom: var(--mat-w, 10px);
-  padding: 0 clamp(8px, 1vw, 13px) clamp(7px, 0.8vw, 11px);
-  background: none;
-  text-align: left;
-}
-
-.tile-game .tile-cap h3 {
-  margin: 0;
-  padding: 0;
-  width: auto;
-  background: none;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-  font-family: var(--display);
-  font-variation-settings: 'SOFT' 100, 'WONK' 1;
-  font-weight: 600;
-  font-size: clamp(0.72rem, 0.34vw + 0.56rem, 1.06rem);
-  line-height: 1.12;
-  letter-spacing: 0.005em;
-  text-transform: none;
-  color: #fff8ea;
-  -webkit-text-fill-color: currentColor;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95), 0 0 6px rgba(0, 0, 0, 0.8), 0 0 18px rgba(0, 0, 0, 0.5);
 }
 
 /* ---------- the name card ---------- */
@@ -1898,10 +1860,6 @@ main {
     border-width: 5px;
   }
 
-  .tile-game .tile-cap h3 {
-    font-size: 0.68rem;
-  }
-
   .ab-card {
     padding: 14px;
   }
@@ -2038,8 +1996,11 @@ main {
   gap: 7px 8px;
 }
 
+.ca-confirm[hidden],
+.ca-day-filter[hidden],
 .ca-deadline[hidden],
 .ca-form[hidden],
+.ca-hours[hidden],
 .ca-icon[hidden],
 .ca-kinds[hidden],
 .ca-repeat[hidden],
@@ -2049,17 +2010,65 @@ main {
   display: none;
 }
 
-/* The cog's whole view: one switch per day, then a way back to the plans. */
+/* One letter per forecast day above the suggestions. Tap again to clear it. */
+.ca-day-filter {
+  display: flex;
+  gap: 2px;
+  margin: 0 0 6px;
+}
+
+/* Seven letters share one narrow row. The glyph stays small; a transparent
+   strip extends the tap area up and down without stealing a neighbour's tap. */
+.ca-day-filter-btn {
+  position: relative;
+  --touch-hit: 11px;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 18px;
+  padding: 2px 0;
+  font: inherit;
+  font-size: 0.62rem;
+  line-height: 1;
+  color: #c9bca3;
+  background: rgba(239, 230, 212, 0.06);
+  border: 1px solid rgba(239, 230, 212, 0.18);
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.ca-day-filter-btn::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 100%;
+  height: 40px;
+  transform: translateY(-50%);
+}
+
+.ca-day-filter-btn.is-on {
+  color: #f5efe1;
+  background: #526b43;
+  border-color: #526b43;
+}
+
+.ca-day-filter-btn:hover {
+  border-color: rgba(239, 230, 212, 0.55);
+}
+
+/* The cog view starts as a day chooser; picking a day replaces it with one
+   day switch and four start/end sliders, so the other days stay out of the way. */
 .ca-day-list {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
   gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.ca-day-toggle {
+.ca-day-pick {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2076,19 +2085,242 @@ main {
   cursor: pointer;
 }
 
+.ca-day-pick.is-free,
 .ca-day-toggle.is-free {
   color: #f5efe1;
   background: rgba(82, 107, 67, 0.3);
   border-color: #526b43;
 }
 
+.ca-day-pick.is-partial,
+.ca-day-toggle.is-partial {
+  color: #f5efe1;
+  background: rgba(176, 138, 90, 0.25);
+  border-color: #b08a5a;
+}
+
+.ca-day-pick.is-ignore,
 .ca-day-toggle.is-ignore {
   color: #9a8270;
   background: rgba(60, 45, 35, 0.28);
 }
 
+.ca-day-editor {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.ca-edit-day {
+  margin: 0 0 6px;
+}
+
+.ca-day-row {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ca-day-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: 1;
+  gap: 6px;
+  width: auto;
+  min-width: 0;
+  min-height: 44px;
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 0.7rem;
+  color: #eee5d2;
+  background: rgba(239, 230, 212, 0.06);
+  border: 1px solid rgba(239, 230, 212, 0.18);
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.ca-day-pick:hover,
 .ca-day-toggle:hover {
   border-color: rgba(239, 230, 212, 0.55);
+}
+
+.ca-hours {
+  display: grid;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 7px;
+  background: rgba(10, 10, 8, 0.35);
+  border: 1px solid rgba(239, 230, 212, 0.12);
+  border-radius: 2px;
+}
+
+.ca-window {
+  min-width: 0;
+  padding: 5px 6px 3px;
+  background: rgba(239, 230, 212, 0.05);
+  border: 1px solid rgba(239, 230, 212, 0.14);
+  border-radius: 2px;
+}
+
+.ca-window.is-off {
+  background: transparent;
+  border-style: dashed;
+}
+
+.ca-window-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.ca-window-name {
+  margin: 0;
+  font-size: 0.56rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #b9ae99;
+}
+
+.ca-window-toggle {
+  flex: none;
+  min-width: 48px;
+  min-height: 40px;
+  padding: 4px 8px;
+  font: inherit;
+  font-size: 0.62rem;
+  color: #eee5d2;
+  background: rgba(82, 107, 67, 0.3);
+  border: 1px solid #526b43;
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.ca-window-toggle[aria-pressed="false"] {
+  color: #c9bca3;
+  background: rgba(239, 230, 212, 0.06);
+  border-color: rgba(239, 230, 212, 0.18);
+}
+
+.ca-window-toggle:hover {
+  border-color: rgba(239, 230, 212, 0.55);
+}
+
+.ca-range-readout {
+  margin: 2px 0 0;
+  font-size: 0.62rem;
+  color: #eee5d2;
+}
+
+.ca-range {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 40px;
+}
+
+.ca-range[hidden] {
+  display: none;
+}
+
+.ca-range-track,
+.ca-range-fill {
+  position: absolute;
+  height: 6px;
+  border-radius: 3px;
+  pointer-events: none;
+}
+
+.ca-range-track {
+  right: 16px;
+  left: 16px;
+  background: rgba(239, 230, 212, 0.14);
+}
+
+.ca-range-fill {
+  background: #526b43;
+}
+
+/* One block per end so it reads as a range with two draggable boundaries. The
+   native thumbs stay underneath for keyboard use; these blocks take the drag. */
+.ca-range-handle {
+  position: absolute;
+  top: 50%;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 40px;
+  font-size: 0.58rem;
+  font-variant-numeric: tabular-nums;
+  color: #1c1b16;
+  border: 1px solid #526b43;
+  border-radius: 3px;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  touch-action: none;
+  cursor: grab;
+}
+
+.ca-range-handle-start {
+  background: #e8d7b6;
+}
+
+.ca-range-handle-end {
+  background: #b9cf9f;
+}
+
+.ca-range:focus-within .ca-range-handle {
+  outline: 2px solid #e8d7b6;
+  outline-offset: 2px;
+}
+
+/* Two native sliders share the track. They stay transparent and keyboard-usable;
+   the blocks above own pointer events, so dragging either end never grabs the other. */
+.ca-range input[type="range"] {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  height: 40px;
+  margin: 0;
+  appearance: none;
+  background: transparent;
+  pointer-events: none;
+}
+
+.ca-range input[type="range"]::-webkit-slider-runnable-track,
+.ca-range input[type="range"]::-moz-range-track {
+  height: 6px;
+  background: transparent;
+  border: 0;
+}
+
+.ca-range-start {
+  z-index: 1;
+}
+
+.ca-range-end {
+  z-index: 2;
+}
+
+.ca-range input[type="range"]::-webkit-slider-thumb {
+  width: 32px;
+  height: 40px;
+  appearance: none;
+  pointer-events: auto;
+  opacity: 0;
+  border: 0;
+  cursor: grab;
+}
+
+.ca-range input[type="range"]::-moz-range-thumb {
+  width: 32px;
+  height: 40px;
+  pointer-events: auto;
+  opacity: 0;
+  border: 0;
+  cursor: grab;
 }
 
 .ca-field {
@@ -2246,7 +2478,10 @@ main {
 .ca-new:focus-visible,
 .ca-delete:focus-visible,
 .ca-edit-item:focus-visible,
+.ca-day-filter-btn:focus-visible,
+.ca-day-pick:focus-visible,
 .ca-day-toggle:focus-visible,
+.ca-window-toggle:focus-visible,
 button.ca-day:focus-visible {
   outline: 2px solid #e8d7b6;
   outline-offset: 2px;
@@ -2468,16 +2703,27 @@ button.ca-day:focus-visible {
   border-radius: 2px;
 }
 
-/* Ignored days are struck through in the small card strips too. */
+/* Ignored days are struck through in the small card strips too; a partly free
+   day keeps its normal colour so it still reads as a day plans can use. */
 .ca-day.is-ignore {
   color: #9a8270;
   background: rgba(60, 45, 35, 0.2);
   text-decoration: line-through;
 }
 
+.ca-day.is-partial {
+  color: #f5efe1;
+  background: rgba(176, 138, 90, 0.28);
+}
+
 .ca-day.is-good {
   color: #f5efe1;
   background: #526b43;
+}
+
+.ca-day.is-selected {
+  outline: 1px solid #e8d7b6;
+  outline-offset: -1px;
 }
 
 /* The forecast's place field can be squeezed to a sliver in a narrow column;

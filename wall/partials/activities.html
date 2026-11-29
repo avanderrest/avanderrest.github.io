@@ -4,13 +4,14 @@
       <h3>Make plans</h3>
       <div class="ca-head-actions">
         <button type="button" class="ca-icon ca-list-icon" id="ca-list-open" aria-label="See all activities" aria-expanded="false" aria-controls="ca-view-list" title="See all activities"><span aria-hidden="true">&#9776;</span></button>
-        <button type="button" class="ca-icon ca-cog" id="ca-edit-days" aria-label="Set ignore days" aria-expanded="false" aria-controls="ca-view-days" title="Set ignore days"><span aria-hidden="true">&#9881;</span></button>
+        <button type="button" class="ca-icon ca-cog" id="ca-edit-days" aria-label="Set plan days" aria-expanded="false" aria-controls="ca-view-days" title="Set plan days"><span aria-hidden="true">&#9881;</span></button>
       </div>
     </div>
     <p class="ca-status" id="ca-status" aria-live="polite">Waiting for the forecast&hellip;</p>
 
     <div class="ca-view" id="ca-view-plans">
       <p class="ca-label" id="ca-suggest-label">Suggested for the week</p>
+      <div class="ca-day-filter" id="ca-day-filter" role="group" aria-label="Show suggestions for one day"></div>
       <ul class="ca-list" id="ca-suggestion" aria-label="Suggested activity and to-do"></ul>
     </div>
 

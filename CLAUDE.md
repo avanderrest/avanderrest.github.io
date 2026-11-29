@@ -145,15 +145,13 @@ with its markup in `wall/partials/`. Any tile can take a size hint: `"size": "wi
 `"wide3"`, `"tall"`, `"lg"`, `"wx"` or `"3"`. `node tools/build-wall.js --check` checks
 without writing. `build-wall.js` gives every picture a frame and hanging height from a
 hash of its slug, so there is nothing to choose per tile. Photographs carry no caption.
-A photo with `"landscape": true` hangs in a 3:2 landscape frame, with the picture contained rather than cropped. A game's title is written on its picture; add `"caption": false` to its tile to hang it
-unlabelled (then the tile's own `title` becomes its accessible name). Games hang as
+A photo with `"landscape": true` hangs in a 3:2 landscape frame, with the picture contained rather than cropped. A game's `title` is its accessible name, not text over the picture. Games hang as
 flat portrait posters — a 3:4 crop with a narrow paper margin, no mat or moulding — while
 photographs hang in frames with mats. Add `"framed": true` to a game tile to hang that one
 landscape in a photograph frame instead of as a poster. A portrait poster dropped at
-`images/posters/<slug>.jpg` is used whole as a 3:4 poster, and its title replaces the
-caption on the tile.
+`images/posters/<slug>.jpg` is used whole as a 3:4 poster in place of the thumbnail.
 
-Every folder is named after its game's display name, so the slug and the tile's `<h3>`
+Every folder is named after its game's display name, so the slug and the tile's `title`
 agree: `backing-band`, `blackout`, `creator-rooms`, `donut-works`, `furrow`, `hollowmarch`, `image-studio`, `lantern-deep`, `letters-to-ashfield`, `machine-imaginaire`, `marble-run`, `my-little-kitchen`, `neon-roll`, `physics-playground`, `pocket-pal`, `route-builder`,
 `the-wizards-muddle`, `tithe`, `toy-racers`, `toy-train`, `wayside`, `willow-mere`, `wizz-delivery`. Name a new folder the same way.
 

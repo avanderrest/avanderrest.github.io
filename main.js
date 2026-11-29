@@ -942,12 +942,12 @@ function watchVisible(el, cb) {
   const DEFAULT_PLACE = { name: "London, UK", lat: 51.5072, lon: -0.1276 };
   const STORE_KEY = "wx-place";
   const DAYS = 7;
-  // The hours someone is likely to be out, 8am to 8pm. The scene shows the
+  // The hours someone is likely to be out, 8am to 10pm. The scene shows the
   // weather they'll mostly get in them; the girl is dressed for the worst of it.
   // Open-Meteo's daily code is the worst hour of all 24, so a shower at 3am
   // used to paint the whole day wet.
   const OUT_FROM = 8;
-  const OUT_TO = 20;
+  const OUT_TO = 22;
 
   const CODES = {
     0: "Clear sky", 1: "Mainly clear", 2: "Partly cloudy", 3: "Overcast",
@@ -1522,7 +1522,7 @@ function watchVisible(el, cb) {
   }
 
   // Sums up the hours out on one day. Today starts at the current hour, so
-  // rain that has been and gone doesn't count; after 8pm it's the rest of
+  // rain that has been and gone doesn't count; after 10pm it's the rest of
   // the evening.
   function outHours(h, date, now) {
     let from = OUT_FROM;
@@ -1678,7 +1678,8 @@ function watchVisible(el, cb) {
 // Custom activities: the same week of weather, planned by hand. The tile leads with
 // one idea picked from the forecast, then lists activities added by the visitor.
 // Each has a name, any set of the four weathers (none means all) and a number of hours;
-// the tile looks for a continuous stretch that suits it in the calendar's forecast.
+// the tile looks for a continuous stretch that suits it inside the hours marked free
+// on each day of the calendar's forecast. To-dos need no weather, only time.
 (() => {
   const tile = document.getElementById("activities-widget");
   if (!tile) return;
@@ -1710,6 +1711,7 @@ function watchVisible(el, cb) {
   const daysEl = document.getElementById("ca-days");
   const suggestEl = document.getElementById("ca-suggestion");
   const suggestLabel = document.getElementById("ca-suggest-label");
+  const filterEl = document.getElementById("ca-day-filter");
   const listEl = document.getElementById("ca-list");
   const statusEl = document.getElementById("ca-status");
 
@@ -1737,10 +1739,10 @@ function watchVisible(el, cb) {
   };
   const repeatOf = (value) =>
     value && Object.prototype.hasOwnProperty.call(REPEATS, value) ? value : "once";
-  // The calendar runs from 08:00 to 20:00. A time-of-day choice keeps the whole
+  // The calendar runs from 08:00 to 22:00. A time-of-day choice keeps the whole
   // activity inside one of these stretches, not just its starting hour.
   const TIMES = {
-    morning: [8, 12], lunchtime: [12, 15], afternoon: [15, 18], evening: [18, 20]
+    morning: [8, 12], lunchtime: [12, 15], afternoon: [15, 18], evening: [18, 22]
   };
   const TIME_LABELS = {
     any: "Any time", morning: "Morning", lunchtime: "Lunchtime",
@@ -1805,36 +1807,77 @@ function watchVisible(el, cb) {
     return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   }
 
-  const DAY_KEY = "ca-days-v1";
-  let dayStates = {};
+  const DAY_KEY = "ca-days-v2";
+  const OLD_DAY_KEY = "ca-days-v1";
+  // A day now holds the hours you are free, rather than one ignore/free switch.
+  // 08:00–22:00 is the calendar's whole day, split into four windows below.
+  const ALL_HOURS = Array.from({ length: 14 }, (_, i) => 8 + i);
+  let dayHours = {};
+  function normalizeHours(value) {
+    const chosen = Array.isArray(value) ? value : [];
+    return ALL_HOURS.filter((hr) => chosen.some((v) => Number(v) === hr));
+  }
+  function saveDays() {
+    try { localStorage.setItem(DAY_KEY, JSON.stringify(dayHours)); } catch (e) { /* ignore */ }
+  }
   try {
-    const saved = JSON.parse(localStorage.getItem(DAY_KEY) || "{}");
-    if (saved && typeof saved === "object" && !Array.isArray(saved)) {
-      for (const date of Object.keys(saved)) {
-        // The old three-state version called this "work"; it means ignored now.
-        dayStates[date] = saved[date] === "ignore" || saved[date] === "work" ? "ignore" : "";
+    const raw = localStorage.getItem(DAY_KEY);
+    if (raw) {
+      const saved = JSON.parse(raw);
+      if (saved && typeof saved === "object" && !Array.isArray(saved)) {
+        for (const date of Object.keys(saved)) dayHours[date] = normalizeHours(saved[date]);
+      }
+    } else {
+      // Carry the old ignore/free days across: ignored has no hours, free has all.
+      const old = JSON.parse(localStorage.getItem(OLD_DAY_KEY) || "{}");
+      if (old && typeof old === "object" && !Array.isArray(old)) {
+        for (const date of Object.keys(old)) {
+          const ignored = old[date] === "ignore" || old[date] === "work";
+          dayHours[date] = ignored ? [] : ALL_HOURS.slice();
+        }
       }
     }
   } catch (e) { /* ignore */ }
 
-  // Plans start on weekends: Monday to Friday are ignored until switched on.
-  function dayState(date) {
-    if (Object.prototype.hasOwnProperty.call(dayStates, date)) return dayStates[date];
+  // Plans start on weekends: Monday to Friday have no hours until switched on.
+  function defaultHours(date) {
     const day = new Date(date + "T12:00:00").getDay();
-    return day >= 1 && day <= 5 ? "ignore" : "";
+    return day >= 1 && day <= 5 ? [] : ALL_HOURS.slice();
   }
-
-  function setDayState(date, state) {
-    dayStates[date] = state === "ignore" ? "ignore" : "";
-    try { localStorage.setItem(DAY_KEY, JSON.stringify(dayStates)); } catch (e) { /* ignore */ }
+  function hoursFor(date) {
+    return Object.prototype.hasOwnProperty.call(dayHours, date)
+      ? normalizeHours(dayHours[date]) : defaultHours(date);
+  }
+  function dayState(date) {
+    return hoursFor(date).length ? "" : "ignore";
+  }
+  function setHoursQuiet(date, hours) {
+    dayHours[date] = normalizeHours(hours);
+    saveDays();
+  }
+  function setHours(date, hours) {
+    setHoursQuiet(date, hours);
     render();
+  }
+  function setHourAvailable(date, hr, available) {
+    if (!ALL_HOURS.includes(Number(hr))) return;
+    const hours = hoursFor(date);
+    const i = hours.indexOf(Number(hr));
+    if (available && i === -1) hours.push(Number(hr));
+    if (!available && i !== -1) hours.splice(i, 1);
+    setHours(date, hours);
+  }
+  // A partly picked day counts as free, so the same switch ignores it; switching
+  // back gives the whole day.
+  function setDayState(date, state) {
+    setHours(date, state === "ignore" ? [] : ALL_HOURS);
   }
 
   // The chosen presets, checked hour by hour. Any one of them is enough; none
   // selected means any weather. Codes 51 and up are rain or snow, and a clear
   // night isn't a sunny afternoon, so plans stay in the calendar's day.
   function goodHour(kinds, h, temps) {
-    if (!h || typeof h.code !== "number" || h.hr < 8 || h.hr >= 20) return false;
+    if (!h || typeof h.code !== "number" || h.hr < 8 || h.hr >= 22) return false;
     if (!tempGood(temps, h)) return false;
     const list = kindsOf(kinds);
     if (!list.length) return true;
@@ -1849,10 +1892,13 @@ function watchVisible(el, cb) {
     });
   }
 
-  // Every run of hours long enough for the plan. Ignored days are out, a chosen
-  // time of day has to fit the whole run, and a to-do ignores weather entirely.
+  // Every run of hours long enough for the plan. Only the hours marked free on
+  // that day count, a chosen time of day has to hold the whole run, and a to-do
+  // ignores weather entirely.
   function slotsFor(day, a) {
-    if (!day || day.date && dayState(day.date) === "ignore") return [];
+    if (!day) return [];
+    const free = day.date ? hoursFor(day.date) : null;
+    if (free && !free.length) return [];
     let hours = day.hourly || [];
     const span = TIMES[timeOf(a.time)];
     if (span) hours = hours.filter((h) => h.hr >= span[0] && h.hr < span[1]);
@@ -1863,7 +1909,9 @@ function watchVisible(el, cb) {
     let run = 0;
     const slots = [];
     for (const h of hours) {
-      run = goodHour(wanted, h, wantedTemps) ? run + 1 : 0;
+      // A free hour breaks the run just like bad weather: gaps are not hours.
+      const usable = goodHour(wanted, h, wantedTemps) && (!free || free.includes(h.hr));
+      run = usable ? run + 1 : 0;
       if (run >= length) slots.push({ from: h.hr - length + 1, to: h.hr + 1 });
     }
     return slots;
@@ -1880,6 +1928,8 @@ function watchVisible(el, cb) {
     const date = d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
     return (i === 0 ? "Today · " : "") + date;
   }
+  const weekday = (iso) =>
+    new Date(iso + "T12:00:00").toLocaleDateString(undefined, { weekday: "long" });
   function initial(iso) {
     const d = new Date(iso + "T12:00:00");
     return d.toLocaleDateString(undefined, { weekday: "narrow" });
@@ -1890,6 +1940,8 @@ function watchVisible(el, cb) {
   // The tile has one view at a time: plans, the day editor, or the saved list.
   // Inside the list, the form doubles as an editor for one saved activity.
   let view = "plans";
+  let editDay = null;              // the one day being edited; null shows the day chooser
+  let selectedDay = null;          // day whose suggestions are shown; null means the week
   let editingId = null;
   let listFilter = "both";
   try {
@@ -1960,14 +2012,15 @@ function watchVisible(el, cb) {
     saveBtn.textContent = editingId ? "Save changes" : todo ? "Save to-do" : "Save activity";
   }
 
-  // Ignored days yield no slot, so the first match is the first free day. A
-  // to-do's deadline only allows days up to and including that date.
-  function matchesFor(a) {
+  // A to-do's deadline only allows days up to and including that date.
+  function slotsOn(day, a) {
     const deadline = typeOf(a) === "todo" ? deadlineOf(a.deadline) : "";
+    return deadline && day.date > deadline ? [] : slotsFor(day, a);
+  }
+  // Ignored days yield no slot, so the first match is the first free day.
+  function matchesFor(a) {
     return forecast
-      .map((d, i) => ({ d, i }))
-      .filter((x) => !deadline || x.d.date <= deadline)
-      .map((x) => ({ i: x.i, slot: slotsFor(x.d, a)[0] || null }))
+      .map((d, i) => ({ i, slot: slotsOn(d, a)[0] || null }))
       .filter((x) => x.slot);
   }
 
@@ -1999,25 +2052,153 @@ function watchVisible(el, cb) {
   function dayChips(matches) {
     return forecast.map((d, i) => {
       const hit = matches.some((m) => m.i === i);
-      const state = dayState(d.date);
+      const free = hoursFor(d.date).length;
       const tip = dayLabel(d.date, i) + " · " +
-        (state === "ignore" ? "ignored" : "free");
-      const cls = "ca-day" + (state ? " is-" + state : "") + (hit ? " is-good" : "");
+        (!free ? "ignored" : free === ALL_HOURS.length ? "free all day" : free + "h free");
+      const cls = "ca-day" + (!free ? " is-ignore" : free < ALL_HOURS.length ? " is-partial" : "") +
+        (hit ? " is-good" : "") + (d.date === selectedDay ? " is-selected" : "");
       return `<span class="${cls}" title="${esc(tip)}">${esc(initial(d.date))}</span>`;
     }).join("");
   }
 
-  // The cog's view is just these day switches and Confirm. A tap toggles ignore
-  // on or off, so any day can be turned back on again.
+  // A window's hours become one continuous range, with the end thumb just past
+  // the last free hour so the two thumbs never have to sit on the same spot.
+  function rangeFor(date, key) {
+    const span = TIMES[key];
+    const present = hoursFor(date).filter((hr) => hr >= span[0] && hr < span[1]);
+    return present.length ? { start: Math.min(...present), end: Math.max(...present) + 1 } : null;
+  }
+  function hoursFromRanges(ranges) {
+    return ALL_HOURS.filter((hr) => Object.keys(ranges).some((key) => {
+      const r = ranges[key];
+      return r && hr >= r.start && hr < r.end;
+    }));
+  }
+  function windowRange(row) {
+    return {
+      start: Number(row.querySelector('input[data-bound="start"]').value),
+      end: Number(row.querySelector('input[data-bound="end"]').value)
+    };
+  }
+  function rangesFromEditor() {
+    const ranges = {};
+    for (const key of Object.keys(TIMES)) {
+      const row = daysEl.querySelector('.ca-window[data-window="' + key + '"]');
+      if (!row || row.classList.contains("is-off")) continue;
+      ranges[key] = windowRange(row);
+    }
+    return ranges;
+  }
+  // Each end gets its own visible block; the native thumb underneath stays
+  // transparent for keyboard use. Positions match the thumb centres, leaving room
+  // for the blocks at either end of the track.
+  function paintRange(row) {
+    const from = Number(row.dataset.from);
+    const to = Number(row.dataset.to);
+    const start = Number(row.querySelector('input[data-bound="start"]').value);
+    const end = Number(row.querySelector('input[data-bound="end"]').value);
+    const place = (hr) => "calc(16px + (100% - 32px) * " + ((hr - from) / (to - from)).toFixed(4) + ")";
+    row.querySelector(".ca-range-fill").style.left = place(start);
+    row.querySelector(".ca-range-fill").style.width =
+      "calc((100% - 32px) * " + ((end - start) / (to - from)).toFixed(4) + ")";
+    row.querySelector(".ca-range-handle-start").style.left = place(start);
+    row.querySelector(".ca-range-handle-end").style.left = place(end);
+    row.querySelector(".ca-range-handle-start").textContent = String(start).padStart(2, "0");
+    row.querySelector(".ca-range-handle-end").textContent = String(end).padStart(2, "0");
+    row.querySelector(".ca-range-readout").textContent = clock(start) + " – " + clock(end);
+  }
+  // The two thumbs always leave at least one hour between them. Their min/max stay
+  // fixed to the window so the native thumbs and the visible blocks share one scale;
+  // clamping the values is enough, and keeps the drag under the block you grabbed.
+  function paintBound(input) {
+    const start = input.closest(".ca-range").querySelector('input[data-bound="start"]');
+    const end = input.closest(".ca-range").querySelector('input[data-bound="end"]');
+    let from = Number(start.value);
+    let to = Number(end.value);
+    if (from >= to) {
+      if (input.dataset.bound === "start") { from = to - 1; start.value = String(from); }
+      else { to = from + 1; end.value = String(to); }
+    }
+    paintRange(input.closest(".ca-window"));
+  }
+  // Sliders write straight to storage and update the visible labels in place.
+  // Rebuilding the editor on every tick would drop the thumb being dragged.
+  function syncEditor(date) {
+    setHoursQuiet(date, hoursFromRanges(rangesFromEditor()));
+    const free = hoursFor(date);
+    const ignored = !free.length;
+    const label = ignored ? "Ignore" : free.length === ALL_HOURS.length ? "Free" : free.length + "h";
+    const cls = ignored ? "ignore" : free.length === ALL_HOURS.length ? "free" : "partial";
+    const btn = daysEl.querySelector('.ca-day-toggle[data-date="' + date + '"]');
+    if (!btn) return;
+    btn.className = "ca-day-toggle is-" + cls;
+    btn.lastElementChild.textContent = label;
+    btn.setAttribute("aria-pressed", String(!ignored));
+    const tip = dayLabel(date, -1) + " · " + label + ". Tap to change.";
+    btn.setAttribute("aria-label", tip);
+    btn.title = tip;
+  }
+
+  // The cog starts with one button per day. Picking a day replaces that list with
+  // just that day's switch and two sliders per window; the other days come back
+  // on Confirm. The windows are the same four the planner uses for time of day.
   function editorDays() {
-    return forecast.map((d) => {
-      const state = dayState(d.date);
-      const label = state === "ignore" ? "Ignore" : "Free";
-      const tip = dayLabel(d.date, -1) + " · " + label + ". Tap to change.";
-      return `<li><button type="button" class="ca-day-toggle is-${state || "free"}" ` +
-        `data-date="${esc(d.date)}" title="${esc(tip)}" aria-label="${esc(tip)}">` +
-        `<span>${esc(initial(d.date))}</span><span>${label}</span></button></li>`;
+    if (!editDay) {
+      return forecast.map((d) => {
+        const free = hoursFor(d.date).length;
+        const summary = !free ? "Ignore" : free === ALL_HOURS.length ? "Free" : free + "h";
+        const stateClass = !free ? "ignore" : free === ALL_HOURS.length ? "free" : "partial";
+        const tip = dayLabel(d.date, -1) + " · " + summary + ". Tap to edit.";
+        return `<li><button type="button" class="ca-day-pick is-${stateClass}" data-pick-day="${esc(d.date)}"
+          title="${esc(tip)}" aria-label="${esc(tip)}">
+          <span>${esc(initial(d.date))}</span><span>${esc(summary)}</span></button></li>`;
+      }).join("");
+    }
+    const day = forecast.find((d) => d.date === editDay);
+    if (!day) return "";
+    const free = hoursFor(editDay);
+    const ignored = !free.length;
+    const label = ignored ? "Ignore" : free.length === ALL_HOURS.length ? "Free" : free.length + "h";
+    const stateClass = ignored ? "ignore" : free.length === ALL_HOURS.length ? "free" : "partial";
+    const tip = dayLabel(editDay, -1) + " · " + label + ". Tap to change.";
+    const windows = Object.keys(TIMES).map((time) => {
+      const span = TIMES[time];
+      const range = rangeFor(editDay, time);
+      const start = range ? range.start : span[0];
+      const end = range ? range.end : span[1];
+      const action = range ? "Clear" : "Set";
+      const actionTip = action + " " + TIME_LABELS[time] + " hours";
+      return `<div class="ca-window${range ? "" : " is-off"}" data-window="${time}"
+        data-from="${span[0]}" data-to="${span[1]}" role="group" aria-label="${TIME_LABELS[time]} hours">
+        <div class="ca-window-head">
+          <p class="ca-window-name">${TIME_LABELS[time]}</p>
+          <button type="button" class="ca-window-toggle" data-window-toggle="${time}"
+            aria-label="${actionTip}" aria-pressed="${!!range}">${action}</button>
+        </div>
+        <p class="ca-range-readout">${clock(start)} – ${clock(end)}</p>
+        <div class="ca-range"${range ? "" : " hidden"}>
+          <div class="ca-range-track"></div>
+          <div class="ca-range-fill"></div>
+          <div class="ca-range-handle ca-range-handle-start" aria-hidden="true"></div>
+          <div class="ca-range-handle ca-range-handle-end" aria-hidden="true"></div>
+          <input type="range" class="ca-range-start" data-bound="start" data-date="${esc(editDay)}"
+            min="${span[0]}" max="${span[1] - 1}" step="1" value="${start}"
+            aria-label="${TIME_LABELS[time]} start" />
+          <input type="range" class="ca-range-end" data-bound="end" data-date="${esc(editDay)}"
+            min="${span[0] + 1}" max="${span[1]}" step="1" value="${end}"
+            aria-label="${TIME_LABELS[time]} end" />
+        </div>
+      </div>`;
     }).join("");
+    return `<li class="ca-day-editor">
+      <p class="ca-label ca-edit-day">Editing ${esc(dayLabel(editDay, -1))}</p>
+      <div class="ca-day-row">
+        <button type="button" class="ca-day-toggle is-${stateClass}" data-date="${esc(editDay)}"
+          title="${esc(tip)}" aria-label="${esc(tip)}" aria-pressed="${!ignored}">
+          <span>${esc(initial(editDay))}</span><span>${label}</span></button>
+      </div>
+      <div class="ca-hours" id="ca-hours-edit">${windows}</div>
+    </li>`;
   }
 
   // The full list uses one compact row per activity. Presets and saved entries
@@ -2048,7 +2229,7 @@ function watchVisible(el, cb) {
       ? `${chosen && plan.together ? "Together" : "Best"}: ` +
         `${dayLabel(forecast[first.i].date, first.i)} · ` +
         `${clock(first.slot.from)}–${clock(first.slot.to)}`
-      : "No weather like that in the next week.";
+      : selectedDay ? "Nothing like that on this day." : "No weather like that in the next week.";
     const week = dayChips(matches);
     const action = editable
       ? `<button type="button" class="ca-edit-item" data-id="${esc(a.id)}" aria-label="Edit ${esc(a.name)}">Edit</button>`
@@ -2067,12 +2248,13 @@ function watchVisible(el, cb) {
     </li>`;
   }
 
-  // The earliest free day that suits a candidate. Earlier entries win a tie, so
-  // built-in ideas keep their lead over anything saved later.
-  function earliest(candidates) {
+  // The earliest free day that suits a candidate, or the match on one chosen
+  // day. Earlier entries win a tie, so built-ins keep their lead over later saves.
+  function earliest(candidates, only) {
     let best = null;
     candidates.forEach((item, rank) => {
-      const first = matchesFor(item)[0];
+      const matches = matchesFor(item);
+      const first = only == null ? matches[0] : matches.find((m) => m.i === only);
       if (first && (!best || first.i < best.i)) best = { item, i: first.i, rank };
     });
     return best;
@@ -2095,29 +2277,95 @@ function watchVisible(el, cb) {
     return false;
   }
 
-  // Find an activity and a to-do that fit on the same day without overlapping.
-  // Failing that, show each one's own best day as before rather than dropping one.
-  function pickPlan() {
+  // Dated to-dos are the most urgent, then repeats from daily to monthly, then
+  // anything without a due date. Ties keep saved order ahead of the built-ins.
+  const REPEAT_RANK = { daily: 0, weekly: 1, monthly: 2 };
+  function todoOrder(a) {
+    const due = deadlineOf(a.deadline);
+    if (due) return [0, due];
+    const repeat = repeatOf(a.repeat);
+    if (repeat !== "once") return [1, REPEAT_RANK[repeat]];
+    return [2, ""];
+  }
+  function rankedTodos() {
+    return items.filter((a) => typeOf(a) === "todo")
+      .concat(TODO_IDEAS)
+      .map((a, i) => ({ a, i, key: todoOrder(a) }))
+      .sort((x, y) => x.key[0] - y.key[0] ||
+        (x.key[1] === y.key[1] ? x.i - y.i : x.key[1] < y.key[1] ? -1 : 1))
+      .map((x) => x.a);
+  }
+
+  const overlaps = (a, b) => a.to > b.from && b.to > a.from;
+  function emptyPlan(activity, todo, score) {
+    return {
+      activity, todo, together: false, i: null,
+      activitySlot: null, todoSlot: null, score
+    };
+  }
+
+  // A chosen day rotates through what suits it: activities take the next idea
+  // each day, to-dos the next one in the most urgent tier that fits. Two days
+  // with the same weather therefore need not show the same pair.
+  function dayChoice(candidates, only, day, urgent) {
+    const ranked = candidates
+      .map((a, rank) => {
+        const slots = slotsOn(day, a);
+        return slots.length ? { a, rank, slots, key: urgent ? todoOrder(a) : [0, rank] } : null;
+      })
+      .filter(Boolean)
+      .sort((x, y) => x.key[0] - y.key[0] ||
+        (x.key[1] === y.key[1] ? x.rank - y.rank : x.key[1] < y.key[1] ? -1 : 1));
+    if (!ranked.length) return null;
+    const tier = ranked[0].key[0];
+    const peers = ranked.filter((x) => x.key[0] === tier);
+    return peers[Math.max(0, only) % peers.length];
+  }
+
+  // The week keeps its best activity and most urgent to-do, paired when their
+  // hours allow. A single day uses that day's own rotation instead.
+  function pickPlan(only) {
     const activities = IDEAS.concat(items.filter((a) => typeOf(a) === "activity"));
-    const todos = items.filter((a) => typeOf(a) === "todo").concat(TODO_IDEAS);
+    const todos = rankedTodos();
+    if (only != null) {
+      const day = forecast[only];
+      if (!day) return emptyPlan(null, null, [only, 0, 0, 0, 0]);
+      const activityPick = dayChoice(activities, only, day, false);
+      const todoPick = dayChoice(todos, only, day, true);
+      if (!activityPick || !todoPick) {
+        return emptyPlan(
+          activityPick ? activityPick.a : null,
+          todoPick ? todoPick.a : null,
+          [only, activityPick ? activityPick.rank : 99, todoPick ? todoPick.rank : 99, 0, 0]
+        );
+      }
+      for (const activitySlot of activityPick.slots) {
+        for (const todoSlot of todoPick.slots) {
+          if (!overlaps(activitySlot, todoSlot)) {
+            return {
+              activity: activityPick.a, todo: todoPick.a, together: true, i: only,
+              activitySlot, todoSlot,
+              score: [only, activityPick.rank, todoPick.rank, activitySlot.from, todoSlot.from]
+            };
+          }
+        }
+      }
+      return emptyPlan(activityPick.a, todoPick.a,
+        [only, activityPick.rank, todoPick.rank, 0, 0]);
+    }
     let best = null;
     activities.forEach((activity, ai) => {
       todos.forEach((todo, ti) => {
-        const deadline = deadlineOf(todo.deadline);
         forecast.forEach((day, i) => {
-          if (deadline && day.date > deadline) return;
-          const activitySlots = slotsFor(day, activity);
+          const activitySlots = slotsOn(day, activity);
           if (!activitySlots.length) return;
-          const todoSlots = slotsFor(day, todo);
+          const todoSlots = slotsOn(day, todo);
           for (const activitySlot of activitySlots) {
             for (const todoSlot of todoSlots) {
-              if (activitySlot.to > todoSlot.from && todoSlot.to > activitySlot.from) continue;
+              if (overlaps(activitySlot, todoSlot)) continue;
               const score = [i, ai, ti, activitySlot.from, todoSlot.from];
               if (!best || before(score, best.score)) {
-                best = {
-                  activity, todo, together: true, i,
-                  activitySlot, todoSlot, score
-                };
+                best = { activity, todo, together: true, i, activitySlot, todoSlot, score };
               }
             }
           }
@@ -2125,14 +2373,13 @@ function watchVisible(el, cb) {
       });
     });
     if (best) return best;
-    const activityHit = earliest(activities);
-    const todoHit = earliest(todos);
-    return {
-      activity: activityHit ? activityHit.item : IDEAS[0],
-      todo: todoHit ? todoHit.item : TODO_IDEAS[0],
-      together: false, i: null, activitySlot: null, todoSlot: null,
-      score: [forecast.length + 1, 0, 0, 0, 0]
-    };
+    const activityHit = earliest(activities, null);
+    const todoHit = earliest(todos, null);
+    return emptyPlan(
+      activityHit ? activityHit.item : null,
+      todoHit ? todoHit.item : null,
+      [forecast.length + 1, 0, 0, 0, 0]
+    );
   }
 
   function render() {
@@ -2141,7 +2388,7 @@ function watchVisible(el, cb) {
     plansView.hidden = view !== "plans";
     daysView.hidden = view !== "days";
     listView.hidden = view !== "list";
-    const cogLabel = view === "days" ? "Done editing days" : "Set ignore days";
+    const cogLabel = view === "days" ? "Done editing days" : "Set plan days";
     editBtn.setAttribute("aria-label", cogLabel);
     editBtn.setAttribute("title", cogLabel);
     editBtn.classList.toggle("is-on", view === "days");
@@ -2151,13 +2398,30 @@ function watchVisible(el, cb) {
     listBtn.setAttribute("title", listLabel);
     listBtn.classList.toggle("is-on", view === "list");
     listBtn.setAttribute("aria-expanded", String(view === "list"));
-    if (view === "days") daysEl.innerHTML = editorDays();
+    if (editDay && !forecast.some((d) => d.date === editDay)) editDay = null;
+    if (selectedDay && !forecast.some((d) => d.date === selectedDay)) selectedDay = null;
+    if (view === "days") {
+      daysEl.innerHTML = editorDays();
+      for (const row of daysEl.querySelectorAll(".ca-window")) paintRange(row);
+    }
+    confirmBtn.hidden = view !== "days";
+    confirmBtn.textContent = editDay ? "Confirm day" : "Done";
     if (view !== "list") closeForm();
     // With the form open the Show dropdown, Add new and saved rows all step
     // aside, leaving the form as its own clean screen.
     listEl.hidden = view === "list" && !form.hidden;
     listHeadEl.hidden = listEl.hidden;
     suggestLabel.hidden = !forecast.length;
+    filterEl.hidden = !forecast.length;
+    filterEl.innerHTML = forecast.map((d) => {
+      const on = d.date === selectedDay;
+      const tip = dayLabel(d.date, -1) + (on ? " · show the whole week" : " · show this day");
+      return `<button type="button" class="ca-day-filter-btn${on ? " is-on" : ""}" ` +
+        `data-day-filter="${esc(d.date)}" aria-pressed="${on}" title="${esc(tip)}" ` +
+        `aria-label="${esc(tip)}">${esc(initial(d.date))}</button>`;
+    }).join("");
+    suggestLabel.textContent = selectedDay
+      ? "Suggested for " + weekday(selectedDay) : "Suggested for the week";
     // Both kinds of built-in idea stay visible in the list; saved entries follow
     // them. The dropdown in this view narrows the rows, never the plan cards.
     const presets = IDEAS.concat(TODO_IDEAS);
@@ -2168,19 +2432,34 @@ function watchVisible(el, cb) {
       suggestEl.innerHTML = "";
       return;
     }
-    // Keep both cards in place even when every day is ignored: they say so and
-    // keep the week visible instead of emptying the tile.
-    const plan = pickPlan();
+    // Only show cards for what actually fits. A chosen day can suit a different
+    // pair from the week's, so each card is picked from that day's matches.
+    const only = selectedDay ? forecast.findIndex((d) => d.date === selectedDay) : null;
+    const plan = pickPlan(only);
     const together = plan.together;
-    suggestEl.innerHTML =
-      card(plan.activity, matchesFor(plan.activity), false, {
-        tag: "Activity", together,
-        chosen: together ? { i: plan.i, slot: plan.activitySlot } : null
-      }) +
-      card(plan.todo, matchesFor(plan.todo), false, {
-        tag: "To-do", together,
-        chosen: together ? { i: plan.i, slot: plan.todoSlot } : null
-      });
+    const chosenFor = (matches, slot) => {
+      if (only != null) {
+        return together && plan.i === only
+          ? { i: only, slot }
+          : matches.find((m) => m.i === only) || null;
+      }
+      return together ? { i: plan.i, slot } : null;
+    };
+    const cards = [];
+    if (plan.activity) {
+      const matches = matchesFor(plan.activity);
+      cards.push(card(plan.activity, matches, false, {
+        tag: "Activity", together, chosen: chosenFor(matches, plan.activitySlot)
+      }));
+    }
+    if (plan.todo) {
+      const matches = matchesFor(plan.todo);
+      cards.push(card(plan.todo, matches, false, {
+        tag: "To-do", together, chosen: chosenFor(matches, plan.todoSlot)
+      }));
+    }
+    suggestEl.innerHTML = cards.join("") ||
+      `<li class="ca-empty">Nothing suitable ${selectedDay ? "for this day" : "this week"}.</li>`;
   }
 
   function addItem(name, kinds, hours, time, temps, type, deadline, repeat) {
@@ -2298,10 +2577,22 @@ function watchVisible(el, cb) {
   cancelBtn.addEventListener("click", () => { closeForm(); addNewBtn.focus(); });
 
   editBtn.addEventListener("click", () => {
+    editDay = null;
     if (view === "days") showView("plans", editBtn);
-    else showView("days", () => daysEl.querySelector(".ca-day-toggle"));
+    else showView("days", () => daysEl.querySelector(".ca-day-pick"));
   });
-  confirmBtn.addEventListener("click", () => showView("plans", editBtn));
+  // Confirm leaves one day at a time: first the other days come back, then the
+  // editor closes for good. The cog closes it from either step.
+  confirmBtn.addEventListener("click", () => {
+    if (editDay) {
+      editDay = null;
+      render();
+      const first = daysEl.querySelector(".ca-day-pick");
+      if (first) first.focus();
+    } else {
+      showView("plans", editBtn);
+    }
+  });
 
   form.addEventListener("submit", (ev) => {
     ev.preventDefault();
@@ -2324,6 +2615,56 @@ function watchVisible(el, cb) {
   });
 
   tile.addEventListener("click", (ev) => {
+    // Tapping the chosen letter again clears the filter and restores the week.
+    const dayFilter = ev.target.closest(".ca-day-filter-btn[data-day-filter]");
+    if (view === "plans" && dayFilter) {
+      selectedDay = selectedDay === dayFilter.dataset.dayFilter ? null : dayFilter.dataset.dayFilter;
+      render();
+      const again = selectedDay
+        ? filterEl.querySelector('.ca-day-filter-btn[data-day-filter="' + selectedDay + '"]')
+        : filterEl.querySelector('.ca-day-filter-btn[aria-pressed="true"]');
+      if (again) again.focus();
+      return;
+    }
+    const pick = ev.target.closest(".ca-day-pick[data-pick-day]");
+    if (view === "days" && pick) {
+      editDay = pick.dataset.pickDay;
+      render();
+      const toggle = daysEl.querySelector(".ca-day-toggle");
+      if (toggle) toggle.focus();
+      return;
+    }
+    const windowBtn = ev.target.closest(".ca-window-toggle[data-window-toggle]");
+    if (view === "days" && windowBtn) {
+      const row = windowBtn.closest(".ca-window");
+      const key = windowBtn.dataset.windowToggle;
+      const start = row.querySelector('input[data-bound="start"]');
+      const end = row.querySelector('input[data-bound="end"]');
+      if (row.classList.contains("is-off")) {
+        // Restore the last range, or the whole window if it was never set.
+        start.max = String(TIMES[key][1] - 1);
+        end.min = String(TIMES[key][0] + 1);
+        start.value = String(row.dataset.savedStart === undefined ? TIMES[key][0] : Number(row.dataset.savedStart));
+        end.value = String(row.dataset.savedEnd === undefined ? TIMES[key][1] : Number(row.dataset.savedEnd));
+        row.classList.remove("is-off");
+        row.querySelector(".ca-range").hidden = false;
+        windowBtn.textContent = "Clear";
+        windowBtn.setAttribute("aria-pressed", "true");
+        windowBtn.setAttribute("aria-label", "Clear " + TIME_LABELS[key] + " hours");
+      } else {
+        row.dataset.savedStart = start.value;
+        row.dataset.savedEnd = end.value;
+        row.classList.add("is-off");
+        row.querySelector(".ca-range").hidden = true;
+        windowBtn.textContent = "Set";
+        windowBtn.setAttribute("aria-pressed", "false");
+        windowBtn.setAttribute("aria-label", "Set " + TIME_LABELS[key] + " hours");
+      }
+      paintBound(start);
+      syncEditor(editDay);
+      windowBtn.focus();
+      return;
+    }
     const day = ev.target.closest(".ca-day-toggle[data-date]");
     if (view === "days" && day) { cycleDay(day.dataset.date, daysEl); return; }
     const edit = ev.target.closest(".ca-edit-item");
@@ -2336,6 +2677,47 @@ function watchVisible(el, cb) {
         if (idea) openForm(idea);
       }
     }
+  });
+
+  // Dragging a slider updates storage as it moves; a full render here would drop
+  // the thumb. "input" also fires while dragging, "change" only after release.
+  tile.addEventListener("input", (ev) => {
+    const input = ev.target.closest(".ca-range input[data-bound][data-date]");
+    if (view !== "days" || !input) return;
+    paintBound(input);
+    syncEditor(input.dataset.date);
+  });
+
+  // The visible blocks are the pointer targets. The native thumbs underneath stay
+  // transparent for keyboard use, but only the pseudo thumbs were taking pointer
+  // events and they were not reliably hittable. Drive the matching input instead;
+  // pointer capture keeps the grab while the block moves under the finger.
+  tile.addEventListener("pointerdown", (ev) => {
+    const handle = ev.target.closest(".ca-range-handle");
+    if (view !== "days" || !handle || ev.button !== 0) return;
+    const input = handle.closest(".ca-window")
+      .querySelector('input[data-bound="' +
+        (handle.classList.contains("ca-range-handle-end") ? "end" : "start") + '"]');
+    if (!input) return;
+    ev.preventDefault();
+    input.focus();
+    try { handle.setPointerCapture(ev.pointerId); } catch (e) { /* synthetic pointer */ }
+    const move = (e) => {
+      const rect = input.getBoundingClientRect();
+      const spread = Math.max(1, rect.width - 32);
+      const ratio = Math.min(1, Math.max(0, (e.clientX - rect.left - 16) / spread));
+      input.value = String(Math.round(Number(input.min) + ratio * (Number(input.max) - Number(input.min))));
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    const stop = () => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", stop);
+      handle.removeEventListener("pointercancel", stop);
+      try { handle.releasePointerCapture(ev.pointerId); } catch (e) { /* already gone */ }
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", stop);
+    handle.addEventListener("pointercancel", stop);
   });
 
   document.addEventListener("wx-forecast", (ev) => {
@@ -2358,8 +2740,11 @@ function watchVisible(el, cb) {
     get days() { return forecast; },
     get suggestion() { return pickSuggestion(); },
     get todoSuggestion() { return pickTodo(); },
-    get plan() { return pickPlan(); },
+    get plan() {
+      return pickPlan(selectedDay ? forecast.findIndex((d) => d.date === selectedDay) : null);
+    },
     get listFilter() { return listFilter; },
+    get selectedDay() { return selectedDay; },
     get view() { return view; },
     get editing() { return view === "days"; },
     get editingId() { return editingId; },
@@ -2370,6 +2755,9 @@ function watchVisible(el, cb) {
     remove: removeItem,
     dayState,
     setDayState,
+    hoursFor,
+    setHours,
+    setHourAvailable,
     slotFor,
     slotsFor,
     matchesFor,

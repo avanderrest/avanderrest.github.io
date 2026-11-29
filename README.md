@@ -27,7 +27,7 @@ wall/tiles.json     the tiles, in order, one per line
 wall/partials/      the markup of the wall's own interactive tiles
 <slug>/             one project per folder
 images/thumbs/      the tile thumbnail for each project (760x475 JPEG)
-images/posters/     optional 3:4 portrait posters for game tiles (used whole, no caption)
+images/posters/     optional 3:4 portrait posters for game tiles (used whole in place of the thumbnail)
 images/journal/     the photo tiles' pictures
 lib/                the modules every project shares
 test/               the local test runner

@@ -230,6 +230,33 @@ function openWs(url) {
   sessionId = (await send('Target.attachToTarget', { targetId: target.result.targetId, flatten: true })).result.sessionId;
   await send('Runtime.enable', {}, true);
   await send('Page.enable', {}, true);
+  // Tests run headless and unattended: keep audio silent by default so they do not make noise.
+  // OfflineAudioContext is left alone so tests that render audio for analysis still work.
+  if (process.argv.includes('--sound')) {
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__testAllowAudio = true;' }, true);
+  } else {
+    await send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `(() => {
+  window.__testSilentAudio = true;
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  const Orig = AC;
+  function SilentAudioContext(...args) {
+    const c = new Orig(...args);
+    try {
+      const g = c.createGain();
+      g.gain.value = 0;
+      g.connect(c.destination);
+      Object.defineProperty(c, 'destination', { configurable: true, get: () => g });
+    } catch (e) { /* leave audio alone if the browser objects differently */ }
+    return c;
+  }
+  SilentAudioContext.prototype = Orig.prototype;
+  window.AudioContext = SilentAudioContext;
+  if (window.webkitAudioContext) window.webkitAudioContext = SilentAudioContext;
+})();`,
+    }, true);
+  }
 
   const results = [];
   const record = (out, label) => {

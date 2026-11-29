@@ -75,7 +75,7 @@ function imageSize(file) {
 }
 
 // A portrait poster in images/posters/<slug>.jpg replaces the landscape thumbnail on
-// that game's tile; the poster already carries its title, so no caption is added.
+// that game's tile. Titles are accessible names, never drawn over the picture.
 function posterFor(game) {
   const rel = 'images/posters/' + game + '.jpg';
   return fs.existsSync(path.join(ROOT, rel)) ? rel : null;
@@ -108,8 +108,6 @@ function check(tiles) {
 }
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-// titles in the old markup used entities for curly quotes; keep text as written in the data
-const text = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
 // The picture is in the flow, not absolutely placed, so the frame takes the photograph's
 // own shape; width and height carry the ratio until it loads.
@@ -130,14 +128,11 @@ function render(data) {
       } else if (t.game) {
         const framed = t.framed === true;
         const poster = framed ? null : posterFor(t.game);
-        const showCaption = !framed && t.caption !== false && !poster;
-        const aria = showCaption ? '' : ` aria-label="${esc(t.title)}"`;
         const cls = framed ? 'tile-photo' : 'tile-game' + (poster ? ' has-poster' : '');
         out.push(
-          `<a class="tile tile-img ${cls}${size}${frame}"${aria} href="${t.game}/index.html">`,
+          `<a class="tile tile-img ${cls}${size}${frame}" aria-label="${esc(t.title)}" href="${t.game}/index.html">`,
           `  <div class="tile-art"><div class="tile-window">`,
           `    ${picture(poster || 'images/thumbs/' + t.game + '.jpg', '')}`,
-          ...(showCaption ? [`    <div class="tile-cap"><h3>${text(t.title)}</h3></div>`] : []),
           `  </div></div>`,
           `</a>`);
       } else {

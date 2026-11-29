@@ -10,6 +10,7 @@ node test/run.js furrow           # every case for furrow, then screenshots
 node test/run.js furrow growth    # just test/furrow/growth.js
 node test/run.js furrow bot       # just test/furrow/bot.node.js
 node test/run.js furrow --no-shots
+node test/run.js furrow --sound   # let audio play (tests are silent by default)
 node test/run.js --shots          # screenshots only, every project
 node test/run.js                   # everything, every project
 ```
