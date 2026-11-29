@@ -85,12 +85,14 @@ let puffAt = 0, idle = 0;
 function paintWorld(resetCamera = false, refitCamera = true) {
   if (world) {
     scene.remove(world);
-    // geometry is per mesh and materials are shared, except for a puff, which is the other way round
     world.traverse((o) => {
       if (o.isInstancedMesh) o.dispose();
       if (o.userData.puff) o.material.dispose(); else if (o.geometry) o.geometry.dispose();
     });
   }
+  boardingWalkers.length = 0;
+  _prevStationWaits.clear();
+  _prevPassengers = sim && sim.S ? (sim.S.passengers || 0) : 0;
   world = new THREE.Group();
   const L = sim.layout;
   const track = models.makeTrack(L, poseOn);
@@ -117,6 +119,83 @@ function paintWorld(resetCamera = false, refitCamera = true) {
   seatCars();
   frame(resetCamera, refitCamera);
   place();
+  lastStationWaitSig = '';
+}
+let lastStationWaitSig = '';
+const boardingWalkers = [];
+function spawnBoardingWalkers(station, count) {
+  if (!world || count <= 0) return;
+  const pose = sim.stationPose(station);
+  const z = 0.35;
+  const shirtColors = ['#e35a4a', '#4a7fe3', '#e3b34d', '#6ab04c', '#9b59b6', '#1abc9c'];
+  for (let i = 0; i < Math.min(count, 8); i++) {
+    const px = -2.0 + (i % 6) * 0.9;
+    const pz = z - 0.2 + (i >= 6 ? 0.3 : 0);
+    const pg = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.5, 8), new THREE.MeshStandardMaterial({ color: shirtColors[i % shirtColors.length], flatShading: true }));
+    body.position.y = 0.25;
+    const head = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.18, 8), new THREE.MeshStandardMaterial({ color: '#f0c9a0', flatShading: true }));
+    head.position.y = 0.59;
+    pg.add(body, head);
+    const localX = px, localZ = pz;
+    const cos = Math.cos(-pose.h), sin = Math.sin(-pose.h);
+    pg.position.set(pose.x + localX * cos - localZ * sin, 0.34, pose.z + localX * sin + localZ * cos);
+    pg.userData = { isWalker: true, life: 2.8 + Math.random() * 0.6, toTrain: true };
+    world.add(pg);
+    boardingWalkers.push({ mesh: pg });
+  }
+}
+function spawnAlightingWalkers(station, count) {
+  if (!world || count <= 0) return;
+  const pose = sim.stationPose(station);
+  const z = 0.35;
+  const shirtColors = ['#e35a4a', '#4a7fe3', '#e3b34d', '#6ab04c', '#9b59b6', '#1abc9c'];
+  const car = cars[1] || cars[0];
+  const startPos = car ? { x: car.position.x, z: car.position.z } : { x: pose.x, z: pose.z };
+  for (let i = 0; i < Math.min(count, 6); i++) {
+    const pg = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.5, 8), new THREE.MeshStandardMaterial({ color: shirtColors[i % shirtColors.length], flatShading: true }));
+    body.position.y = 0.25;
+    const head = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.18, 8), new THREE.MeshStandardMaterial({ color: '#f0c9a0', flatShading: true }));
+    head.position.y = 0.59;
+    pg.add(body, head);
+    pg.position.set(startPos.x + (Math.random() - 0.5) * 1.5, 0.34, startPos.z + (Math.random() - 0.5) * 1.5);
+    pg.userData = { isWalker: true, life: 1.2 + Math.random() * 0.4, toTrain: false, stationPose: pose };
+    world.add(pg);
+    boardingWalkers.push({ mesh: pg });
+  }
+}
+const _prevStationWaits = new Map();
+let _prevPassengers = 0;
+function refreshStationsIfChanged() {
+  if (!sim || !world || !sim.layout) return;
+  const stations = sim.layout.stations || [];
+  const sig = stations.map(s => `${s.id}:${s.wait || 0}`).join(',');
+  const curPax = (sim.S && sim.S.passengers) ? sim.S.passengers : 0;
+  try {
+    if (curPax < _prevPassengers && sim.S && sim.S.speed < 0.35 && sim.layout.pieces && sim.layout.pieces[sim.S.piece]) {
+      const head = poseOn(sim.layout.pieces[sim.S.piece], sim.S.d);
+      let nearest = null, nd = Infinity;
+      for (const st of stations) {
+        const d = Math.hypot(st.x - head.x, st.z - head.z);
+        if (d < nd) { nd = d; nearest = st; }
+      }
+      if (nearest && nd < 7) spawnAlightingWalkers(nearest, _prevPassengers - curPax);
+    }
+  } catch (e) { /* ignore visual-only errors */ }
+  _prevPassengers = curPax;
+  if (sig === lastStationWaitSig) return;
+  for (const st of stations) {
+    const prevWait = _prevStationWaits.get(st.id) ?? (st.wait || 0);
+    const curWait = st.wait || 0;
+    if (curWait < prevWait) spawnBoardingWalkers(st, prevWait - curWait);
+    _prevStationWaits.set(st.id, curWait);
+  }
+  const toRemove = [];
+  world.traverse((o) => { if (o.userData && o.userData.stationId != null) toRemove.push(o); });
+  for (const o of toRemove) world.remove(o);
+  for (const station of stations) world.add(models.makeStation(sim.stationPose(station)));
+  lastStationWaitSig = sig;
 }
 
 function build(seed) {
@@ -206,11 +285,12 @@ function steam(dt) {
   }
 }
 
-let hudSpeed = -1, hudLap = -1;
+let hudSpeed = -1, hudPassengers = -1;
 function hud(force) {
-  const mph = Math.round(sim.S.speed * MPH), lap = sim.S.laps + 1;
+  const mph = Math.round(sim.S.speed * MPH);
+  const pax = sim && sim.S ? (sim.S.passengers || 0) : 0;
   if (force || mph !== hudSpeed) { hudSpeed = mph; $('tt-speed').textContent = mph + ' mph'; }
-  if (force || lap !== hudLap) { hudLap = lap; $('tt-laps').textContent = 'Lap ' + lap; }
+  if (force || pax !== hudPassengers) { hudPassengers = pax; const el = $('tt-passengers'); if (el) el.textContent = `Passengers ${pax}/32`; }
 }
 
 let last = 0;
@@ -218,6 +298,46 @@ function draw(now = performance.now()) {
   const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
   place();
   steam(dt);
+  refreshStationsIfChanged();
+  // animate boarding/alighting walkers
+  for (let i = boardingWalkers.length - 1; i >= 0; i--) {
+    const w = boardingWalkers[i];
+    w.mesh.userData.life -= dt;
+    if (w.mesh.userData.toTrain) {
+      const car = cars[1] || cars[0];
+      if (car) {
+        const tx = car.position.x, tz = car.position.z;
+        const dx = tx - w.mesh.position.x, dz = tz - w.mesh.position.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.35) {
+          w.mesh.position.x += (dx / Math.max(dist, 0.001)) * dt * 2.8;
+          w.mesh.position.z += (dz / Math.max(dist, 0.001)) * dt * 2.8;
+        } else {
+          w.mesh.userData.life = Math.min(w.mesh.userData.life, 0.25);
+        }
+      } else {
+        w.mesh.userData.life = Math.min(w.mesh.userData.life, 0.25);
+      }
+    } else {
+      const sp = w.mesh.userData.stationPose;
+      if (sp) {
+        const tx = sp.x, tz = sp.z;
+        const dx = tx - w.mesh.position.x, dz = tz - w.mesh.position.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.6) {
+          w.mesh.position.x += (dx / Math.max(dist, 0.001)) * dt * 1.8;
+          w.mesh.position.z += (dz / Math.max(dist, 0.001)) * dt * 1.8;
+        }
+      }
+    }
+    const life = w.mesh.userData.life;
+    const alpha = Math.max(0, Math.min(1, life));
+    w.mesh.traverse((o) => { if (o.isMesh && o.material) { o.material.transparent = true; o.material.opacity = alpha; } });
+    if (life <= 0) {
+      world.remove(w.mesh);
+      boardingWalkers.splice(i, 1);
+    }
+  }
   hud(false);
   if (view === 'table') { if (controls.enabled) controls.update(); } else ride();
   if (renderer) renderer.render(scene, camera);
@@ -284,7 +404,7 @@ function setBuildTool(tool) {
     station: 'Click near an existing track to preview and place a station beside it.',
     delete: 'Click a branch, station or scenery to remove it.',
   };
-  $('tt-builder-status').textContent = help[buildTool] || 'Choose a tool, or click a switch lever to change its route.';
+  $('tt-builder-status').textContent = help[buildTool] || '';
 }
 
 for (const b of document.querySelectorAll('.tt-tool')) {

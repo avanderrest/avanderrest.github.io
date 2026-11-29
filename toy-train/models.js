@@ -238,9 +238,26 @@ export function makeStation(pose) {
     g.add(cyl(0.1, 0.15, 1.15, 8, PAL.cream, 0, 0.58, 0),
       cyl(0.32, 0.32, 0.1, 8, PAL.wheel, 0, 1.25, 0, 'x'));
   }
+  // waiting people: fill along the platform in front of the bench
+  const people = Number.isFinite(pose.wait) ? Math.max(0, Math.min(12, Math.floor(pose.wait))) : 0;
+  const shirtColors = ['#e35a4a', '#4a7fe3', '#e3b34d', '#6ab04c', '#9b59b6', '#1abc9c'];
+  const slots = [-2.2, -1.4, -0.6, 0.2, 1.0, 1.8, -2.0, -1.2, -0.4, 0.4, 1.2, 2.0];
+  const rowZ = [z - 0.15, z - 0.15, z - 0.15, z - 0.15, z - 0.15, z - 0.15, z + 0.15, z + 0.15, z + 0.15, z + 0.15, z + 0.15, z + 0.15];
+  for (let i = 0; i < people && i < slots.length; i++) {
+    const px = slots[i];
+    const pz = rowZ[i];
+    const pg = new THREE.Group();
+    pg.add(
+      cyl(0.22, 0.26, 0.55, 8, shirtColors[i % shirtColors.length], 0, 0.28, 0),
+      cyl(0.28, 0.28, 0.18, 8, '#3a3a3a', 0, 0.64, 0),
+      cyl(0.18, 0.18, 0.2, 8, '#f0c9a0', 0, 0.83, 0),
+    );
+    pg.position.set(px, 0.34, pz);
+    g.add(pg);
+  }
   g.position.set(pose.x, 0, pose.z);
   g.rotation.y = -pose.h;
-  g.userData = { stationId: pose.id, connected: !!pose.connected };
+  g.userData = { stationId: pose.id, connected: !!pose.connected, wait: people };
   return g;
 }
 

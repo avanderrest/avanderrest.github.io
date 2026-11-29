@@ -340,7 +340,8 @@ function validStations(items) {
   for (const item of items) {
     if (!item || !Number.isInteger(item.id) || item.id < 1 || !Number.isFinite(item.x) || !Number.isFinite(item.z) || !Number.isFinite(item.h)) return null;
     if (out.some((old) => old.id === item.id || Math.hypot(old.x - item.x, old.z - item.z) < CELL * 0.8)) return null;
-    out.push({ id: item.id, x: item.x, z: item.z, h: ((item.h % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) });
+    const wait = Number.isInteger(item.wait) ? Math.max(0, Math.min(12, item.wait)) : 0;
+    out.push({ id: item.id, x: item.x, z: item.z, h: ((item.h % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2), wait });
   }
   return out;
 }
@@ -360,6 +361,8 @@ export function createTrain({ seed = 1, saved = null, on = () => {} } = {}) {
       restored = true;
     }
   }
+  let stationTimer = 0;
+  const CAPACITY = 32;
   const S = {
     seed,
     piece: layout.start.piece, d: layout.start.d,   // the locomotive's nose
@@ -367,7 +370,10 @@ export function createTrain({ seed = 1, saved = null, on = () => {} } = {}) {
     odo: 0,                                         // distance run since it was first put down
     laps: 0,
     ended: false,
+    passengers: 0,
+    passengerDest: null,
   };
+  const stationWaitRng = streamFor(seed, 'station-wait');
   if (saved && (saved.v === 1 || restored) && saved.seed === seed && Number.isInteger(saved.piece)
     && layout.pieces[saved.piece] && Number.isFinite(saved.d) && saved.d >= 0
     && saved.d <= layout.pieces[saved.piece].len && Number.isFinite(saved.odo) && saved.odo >= 0) {
@@ -744,7 +750,7 @@ export function createTrain({ seed = 1, saved = null, on = () => {} } = {}) {
      platform to face the rails. Until then the platform stands beside the nearest straight. */
   function stationPose(station) {
     const h = Number.isFinite(station.h) ? station.h : 0;
-    return { id: station.id, x: station.x, z: station.z, h, connected: true };
+    return { id: station.id, x: station.x, z: station.z, h, connected: true, wait: station.wait || 0 };
   }
 
   function reachStation(piece) {
@@ -788,7 +794,7 @@ export function createTrain({ seed = 1, saved = null, on = () => {} } = {}) {
     if (preview.blocked) return { ok: false, reason: 'no-room' };
     if (layout.stations.length >= STATION_MAX) return { ok: false, reason: 'too-many' };
     const id = Math.max(0, ...layout.stations.map((station) => station.id)) + 1;
-    layout.stations.push({ id, x: preview.x, z: preview.z, h: preview.h });
+    layout.stations.push({ id, x: preview.x, z: preview.z, h: preview.h, wait: 0 });
     updateTableBounds(layout);
     return { ok: true, id, x: preview.x, z: preview.z };
   }
@@ -869,6 +875,68 @@ export function createTrain({ seed = 1, saved = null, on = () => {} } = {}) {
       }
     }
     if (was > 0 && S.speed === 0) on('stop', {});
+
+    // spawn waiting people at stations over time (slower)
+    const MAX_WAIT = 12;
+    if (layout.stations.length > 0) {
+      stationTimer += dt;
+      if (stationTimer > 6.67 + stationWaitRng() * 6.66) {
+        stationTimer = 0;
+        const candidates = layout.stations.filter((st) => (st.wait || 0) < MAX_WAIT);
+        if (candidates.length > 0) {
+          const st = candidates[Math.floor(stationWaitRng() * candidates.length)];
+          st.wait = Math.min(MAX_WAIT, (st.wait || 0) + 1);
+        }
+      }
+    }
+    // boarding/alighting at stations
+    if (layout.stations.length > 0) {
+      const head = poseOn(layout.pieces[S.piece], S.d);
+      for (const st of layout.stations) {
+        const dx = st.x - head.x, dz = st.z - head.z;
+        const distTo = Math.hypot(dx, dz);
+        if (distTo >= 7.0) continue;
+        if (S.speed >= 0.35) continue;
+        // debug off
+
+        // alight if this is destination (one per ~0.5s when stopped)
+        if ((S.passengers || 0) > 0 && S.passengerDest === st.id) {
+          if (!st._alightTimer) st._alightTimer = 0;
+          st._alightTimer += dt;
+          if (st._alightTimer >= 0.5) {
+            st._alightTimer = 0;
+            S.passengers -= 1;
+            
+            if (S.passengers <= 0) { S.passengers = 0; S.passengerDest = null; }
+          }
+        } else if ((S.passengers || 0) < CAPACITY && (st.wait || 0) > 0) {
+          if (!st._boardTimer) st._boardTimer = 0;
+          st._boardTimer += dt;
+          if (st._boardTimer >= 0.6) {
+            st._boardTimer = 0;
+            S.passengers = (S.passengers || 0) + 1;
+            st.wait = Math.max(0, (st.wait || 0) - 1);
+            
+            if (S.passengerDest == null && layout.stations.length > 1) {
+              const others = layout.stations.filter(s => s.id !== st.id);
+              S.passengerDest = others[Math.floor(stationWaitRng() * others.length)].id;
+            } else if (S.passengerDest == null && layout.stations.length === 1) {
+              S.passengerDest = st.id;
+            }
+          }
+        } else if ((S.passengers || 0) > 0 && S.passengerDest != null && S.passengerDest !== st.id && (st.wait || 0) > 0 && (S.passengers || 0) < CAPACITY) {
+          // allow boarding even if have a dest (different station) — this was the likely issue
+          if (!st._boardTimer) st._boardTimer = 0;
+          st._boardTimer += dt;
+          if (st._boardTimer >= 0.6) {
+            st._boardTimer = 0;
+            S.passengers = (S.passengers || 0) + 1;
+            st.wait = Math.max(0, (st.wait || 0) - 1);
+            console.log('[tt] board 1 (while enroute) at st', st.id, 'wait->', st.wait, 'pax->', S.passengers, 'dest->', S.passengerDest);
+          }
+        }
+      }
+    }
   }
 
   // Each vehicle rides on two bogies; it sits midway between them and points from the
@@ -896,7 +964,7 @@ export function createTrain({ seed = 1, saved = null, on = () => {} } = {}) {
       route: trail.map((cross) => ({ ...cross })),
       branches: layout.branches.map((b) => ({ ...b, path: copyPath(b.path) })),
       scenery: layout.scenery.map((item) => ({ ...item })),
-      stations: layout.stations.map((station) => ({ id: station.id, x: station.x, z: station.z, h: station.h || 0 })),
+      stations: layout.stations.map((station) => ({ id: station.id, x: station.x, z: station.z, h: station.h || 0, wait: station.wait || 0 })),
     }),
     text: () => JSON.stringify({
       seed, piece: S.piece, d: +S.d.toFixed(2), speed: +S.speed.toFixed(2), throttle: S.throttle, brake: S.brake, ended: S.ended,
