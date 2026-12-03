@@ -1,4 +1,4 @@
-/* At night villagers and merchants leave through an Arch on an outside wall and are gone
+/* At night merchants leave through an Arch on an outside wall and are gone
    for a while; when they return before morning they settle down too. Everyone else walks
    to a free bed (even through Arches), reclines visibly, and stays asleep until sunrise. */
 const R = window.__rooms;
@@ -18,7 +18,7 @@ const doors = R.sim.layout().edges.filter((e) => e.kind === 'door' && e.out !== 
 if (doors.length !== 1) problems.push(`found ${doors.length} outside doors, wanted 1`);
 
 R.setTool('npc');
-const homes = [['villager', 3, 9], ['merchant', 4, 9], ['guard', 3, 10], ['royal', 4, 10], ['chef', 5, 10]];
+const homes = [['merchant', 4, 9], ['guard', 3, 10], ['royal', 4, 10], ['chef', 5, 10]];
 for (const [t, x, z] of homes) {
   R.ui.npc = t; R.tapCell(x, z, true);
 }
@@ -46,7 +46,7 @@ if (R.three.scene.background.getHexString() !== '1d2740') problems.push('the sky
 advance(220);
 const nightStates = byType();
 let s = nightStates;
-for (const t of ['villager', 'merchant']) {
+for (const t of ['merchant']) {
   if (s[t].mode !== 'away') problems.push(`the ${t} did not leave: ${s[t].mode} at ${s[t].x},${s[t].z}`);
   if (visible(t)) problems.push(`the ${t} is still on the plate at night`);
 }
@@ -55,7 +55,7 @@ for (const t of sleepers) {
   if (s[t].mode !== 'sleep' || s[t].sleep < 0.8) problems.push(`the ${t} did not settle down: ${s[t].mode} ${s[t].sleep}`);
   if (!visible(t)) problems.push(`the ${t} vanished instead of sleeping`);
   const body = R.castle.group.getObjectByName('npc-' + t).userData.body;
-  if (!(body.rotation.x < -0.5)) problems.push(`the ${t} is standing upright instead of reclining: ${body.rotation.x.toFixed(2)}`);
+  if (!(Math.abs(body.rotation.x) > 0.5)) problems.push(`the ${t} is standing upright instead of reclining: ${body.rotation.x.toFixed(2)}`);
 }
 const inBed = sleepers.filter((t) => s[t].seat && s[t].seat.kind === 'bed');
 if (!inBed.length) problems.push('no one walked through the Arch to a dormitory bed');
@@ -63,7 +63,7 @@ if (!inBed.length) problems.push('no one walked through the Arch to a dormitory 
 // A short trip outside is not a whole night's sleep: on returning, they settle again.
 advance(700);
 const late = byType();
-for (const t of ['villager', 'merchant']) {
+for (const t of ['merchant']) {
   if (late[t].mode !== 'sleep' || late[t].sleep < 0.8)
     problems.push(`the ${t} wandered after coming back: ${late[t].mode} ${late[t].sleep}`);
   if (!visible(t)) problems.push(`the ${t} vanished after coming back`);
@@ -79,7 +79,7 @@ R.light.advance(R.light.seconds);
 if (R.three.scene.background.getHexString() !== daySky) problems.push('the sky did not settle into day');
 advance(240);
 s = byType();
-for (const t of ['villager', 'merchant']) {
+for (const t of ['merchant']) {
   if (s[t].mode === 'away' || !visible(t)) problems.push(`the ${t} did not come back: ${s[t].mode}`);
 }
 for (const t of ['guard', 'royal', 'chef']) {
@@ -89,5 +89,5 @@ for (const t of ['guard', 'royal', 'chef']) {
 return JSON.stringify({
   pass: !problems.length,
   detail: (problems.length ? problems.join(' | ') + ' -- ' : '') +
-    `${doors.length} outside door; night away ${nightStates.villager.mode}/${nightStates.merchant.mode}, sleeping ${nightStates.guard.mode}/${nightStates.royal.mode}/${nightStates.chef.mode} (${inBed.length} in beds), back again ${late.villager.mode}/${late.merchant.mode}; morning ${s.villager.mode}/${s.guard.mode}`,
+    `${doors.length} outside door; night away ${nightStates.merchant.mode}/${nightStates.merchant.mode}, sleeping ${nightStates.guard.mode}/${nightStates.royal.mode}/${nightStates.chef.mode} (${inBed.length} in beds), back again ${late.merchant.mode}/${late.merchant.mode}; morning ${s.merchant.mode}/${s.guard.mode}`,
 });

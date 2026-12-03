@@ -13,7 +13,7 @@
      castle.enter() / walk(dx, dz, dt) / player
      castle.save() / castle.link() and decode(str) */
 
-import { PIECES, TYPES, NPCS, NPC_TYPES, ROYALS, ROYAL_VARIANTS, DIRS, footprint, edgeInfo, secretInfo, turn } from './pieces.js';
+import { PIECES, TYPES, NPCS, NPC_LINK_TYPES, ROYALS, ROYAL_VARIANTS, DIRS, footprint, edgeInfo, secretInfo, turn } from './pieces.js';
 
 // ---------- constants ----------
 export const GRID = 12;            // cells across the plate, each way
@@ -171,12 +171,21 @@ export function createCastle({ saved = null, on = () => {} } = {}) {
   // Does piece t fit with its origin at (x, z) turned r? joins = doorways it would meet.
   // Rooms carry no doorways now: Arch and Hidden door are tools that edit a wall boundary.
   // Any room off the ground needs a room under every cell of its footprint.
-  function fits(t, x, z, r, floor = 0, owner = layout(floor).owner) {
+  function fits(t, x, z, r, floor = 0, owner = layout(floor).owner, strict = true) {
     if (!PIECES[t] || !isInt(x) || !isInt(z) || !isInt(r) || !validFloor(floor))
       return { ok: false, why: 'unknown', joins: 0 };
     if (PIECES[t].stairs && floor >= FLOORS - 1)
       return { ok: false, why: 'the stairs already reach the top', joins: 0 };
     if (PIECES[t].edge) return fitsEdge(t, x, z, r & 7, floor);
+    // A decoration sits on bare plate on the ground: no walls, no storeys above, one to a cell.
+    if (PIECES[t].deco) {
+      if (floor !== 0) return { ok: false, why: 'decorations go on the ground', joins: 0 };
+      for (const c of footprint(t, x, z, r & 3)) {
+        if (!inPlate(c.x, c.z)) return { ok: false, why: 'off the plate', joins: 0 };
+        if (owner[c.z * GRID + c.x] >= 0) return { ok: false, why: 'taken', joins: 0 };
+      }
+      return { ok: true, why: '', joins: 0 };
+    }
     const cells = footprint(t, x, z, r & 3);
     const L = layout(floor);
     let joins = 0;
@@ -195,6 +204,22 @@ export function createCastle({ saved = null, on = () => {} } = {}) {
       const landing = layout(floor + 1).owner;
       if (cells.some((c) => landing[c.z * GRID + c.x] >= 0))
         return { ok: false, why: 'the landing is taken', joins: 0 };
+    }
+    // A building stays its own kind: no leaning a house on the castle, nor a shop on either —
+    // leave a path between them. Stairs are welcome beside anything, since they take the look
+    // of the building they climb in. (Older saves are loaded without this rule.)
+    if (strict && !PIECES[t].stairs) {
+      const mine = PIECES[t].wall || 'brick';
+      for (const c of cells) for (const [dx, dz] of DIRS) {
+        const nx = c.x + dx, nz = c.z + dz;
+        if (!inPlate(nx, nz)) continue;
+        const j = owner[nz * GRID + nx];
+        if (j < 0) continue;
+        const spec = PIECES[S.pieces[j].t];
+        if (spec.edge || spec.deco || spec.stairs) continue;
+        if ((spec.wall || 'brick') !== mine)
+          return { ok: false, why: 'that touches a different building', joins: 0 };
+      }
     }
     for (const c of cells) for (const d of c.doors) {
       const nx = c.x + DIRS[d][0], nz = c.z + DIRS[d][1];
@@ -217,6 +242,16 @@ export function createCastle({ saved = null, on = () => {} } = {}) {
     if (edgePieceAt(e.axis, e.gx, e.gz, floor) >= 0) return { ok: false, why: 'there is already a door there', joins: 0 };
     if (!PIECES[t].torch && !PIECES[t].window && stairGapWall(base))
       return { ok: false, why: 'a stair only opens on its tread or landing side', joins: 0 };
+    // A shopfront is glazed into a wall that has the shop itself behind it, so it always
+    // shows a shop's wares rather than a pane onto a corridor.
+    if (PIECES[t].shopWindow) {
+      const shop = [e.a, e.b].some(([ux, uz]) => {
+        if (!inPlate(ux, uz)) return false;
+        const j = L.owner[uz * GRID + ux];
+        return j >= 0 && S.pieces[j].t === 'shop';
+      });
+      if (!shop) return { ok: false, why: 'a shop window needs a shop', joins: 0 };
+    }
     if (PIECES[t].secret) {
       const s = secretInfo({ t, x, z, r }, CELL);
       const [sx, sz] = s.cellAt;
@@ -275,6 +310,17 @@ export function createCastle({ saved = null, on = () => {} } = {}) {
     const occupied = (ux, uz, f) => inPlate(ux, uz) && layout(f).owner[uz * GRID + ux] >= 0;
     const unsupported = (q) => {
       const f = q.y || 0;
+      // A shopfront belongs to its shop: taking the shop away takes the window with it, even
+      // on the ground floor, where other wall tools are allowed to outlive their neighbour.
+      if (PIECES[q.t].shopWindow) {
+        const e = edgeInfo(q);
+        const shop = [e.a, e.b].some(([ux, uz]) => {
+          if (!occupied(ux, uz, f)) return false;
+          const j = pieceAt(ux, uz, f);
+          return j >= 0 && S.pieces[j].t === 'shop';
+        });
+        if (!shop) return true;
+      }
       if (f <= 0) return false;
       if (PIECES[q.t].edge) {
         const e = edgeInfo(q);
@@ -328,6 +374,181 @@ export function createCastle({ saved = null, on = () => {} } = {}) {
     return true;
   }
 
+  // ---------- moving a whole building ----------
+  // A building is what you can walk through, plus what holds it up: rooms joined by an Arch,
+  // a gate or an open secret door, and the rooms directly above or below a moved cell. Its
+  // wall tools travel with it when both sides come along, or when the far side is open plate;
+  // a tool that joins it to another building stays where it is. A whole move is one undo.
+
+  // The piece indices that would travel if the building around (x, z, floor) were moved.
+  function buildingAt(x, z, floor = 0) {
+    const start = pieceAt(x, z, floor);
+    if (start < 0) return null;
+    const first = S.pieces[start];
+    // a landing is owned by the stair below it: picking the landing up would carry the stair
+    if (PIECES[first.t].edge || PIECES[first.t].deco || (first.y || 0) !== floor) return null;
+    const doors = new Map();
+    const doorsOn = (f) => {
+      if (!doors.has(f)) doors.set(f, layout(f).edges.filter((e) => e.a >= 0 && e.b >= 0 &&
+        (e.kind === 'door' || e.kind === 'gate' || (e.kind === 'secret' && e.open))));
+      return doors.get(f);
+    };
+    const rooms = new Set([start]);
+    const queue = [start];
+    while (queue.length) {
+      const j = queue.pop(), p = S.pieces[j], f = p.y || 0;
+      for (const e of doorsOn(f)) {
+        const other = e.a === j ? e.b : e.b === j ? e.a : -1;
+        if (other >= 0 && !rooms.has(other)) { rooms.add(other); queue.push(other); }
+      }
+      // a room brings the room it stands on and any room standing on it
+      for (const c of footprint(p.t, p.x, p.z, pieceTurn(p))) for (const g of [f - 1, f + 1]) {
+        if (g < 0 || g >= FLOORS) continue;
+        const n = pieceAt(c.x, c.z, g);
+        if (n >= 0 && n !== j && !rooms.has(n)) { rooms.add(n); queue.push(n); }
+      }
+    }
+    const cells = new Set();
+    for (const j of rooms) {
+      const p = S.pieces[j], f = p.y || 0;
+      for (const c of footprint(p.t, p.x, p.z, pieceTurn(p))) cells.add(f + ':' + c.x + ',' + c.z);
+    }
+    const within = (ux, uz, f) => cells.has(f + ':' + ux + ',' + uz);
+    const tools = [];
+    S.pieces.forEach((p, i) => {
+      if (!PIECES[p.t].edge) return;
+      const f = p.y || 0, e = edgeInfo(p);
+      const aIn = within(e.a[0], e.a[1], f), bIn = within(e.b[0], e.b[1], f);
+      const aRoom = inPlate(e.a[0], e.a[1]) && pieceAt(e.a[0], e.a[1], f) >= 0;
+      const bRoom = inPlate(e.b[0], e.b[1]) && pieceAt(e.b[0], e.b[1], f) >= 0;
+      if (aIn && (bIn || !bRoom)) tools.push(i);
+      else if (bIn && !aRoom) tools.push(i);
+    });
+    return { rooms: [...rooms], tools };
+  }
+
+  // The building under a cell, preferring the storey being built and then looking below and
+  // above it: Move works whichever storey is selected.
+  function buildingNear(x, z, floor = 0) {
+    const order = [floor];
+    for (let f = floor - 1; f >= 0; f--) order.push(f);
+    for (let f = floor + 1; f < FLOORS; f++) order.push(f);
+    for (const f of order) {
+      const sel = buildingAt(x, z, f);
+      if (sel) return sel;
+    }
+    return null;
+  }
+
+  // A cell (or a wall corner turned the same way) turned about the anchor cell, and dropped
+  // at `to`. Cells turn about the centre of the cell they sit on; a wall corner is half a
+  // cell off that centre.
+  function shifted(x, z, anchor, to, turns) {
+    let dx = x - anchor.x, dz = z - anchor.z;
+    for (let i = 0; i < (turns & 3); i++) [dx, dz] = [-dz, dx];
+    return [to.x + dx, to.z + dz];
+  }
+  function shiftedCorner(x, z, anchor, to, turns) {
+    let u = x - anchor.x - 0.5, v = z - anchor.z - 0.5;
+    for (let i = 0; i < (turns & 3); i++) [u, v] = [-v, u];
+    return [to.x + 0.5 + u, to.z + 0.5 + v];
+  }
+  function shiftedLine(axis, gx, gz, anchor, to, turns) {
+    const ends = axis === 'v' ? [[gx, gz], [gx, gz + 1]] : [[gx, gz], [gx + 1, gz]];
+    const [a, b] = ends.map(([x, z]) => shiftedCorner(x, z, anchor, to, turns));
+    return a[0] === b[0]
+      ? { axis: 'v', gx: a[0], gz: Math.min(a[1], b[1]) }
+      : { axis: 'h', gx: Math.min(a[0], b[0]), gz: a[1] };
+  }
+
+  // What the building would become, or why it cannot be turned that way at all.
+  function shiftPlan(sel, anchor, to, turns) {
+    const plan = [];
+    for (const i of sel.rooms) {
+      const p = S.pieces[i];
+      const [x, z] = shifted(p.x, p.z, anchor, to, turns);
+      plan.push({ ...p, x, z, r: ((p.r & 3) + turns) & 3 });
+    }
+    for (const i of sel.tools) {
+      const p = S.pieces[i];
+      const e = edgeInfo(p);
+      const line = shiftedLine(e.axis, e.gx, e.gz, anchor, to, turns);
+      let r;
+      if (PIECES[p.t].secret) {
+        // The switch must land in the same room, on the turned meeting wall: pick the turn
+        // that puts it there, since the switch's bits do not rotate like the wall does.
+        const si = secretInfo(p, CELL);
+        const cell = shifted(si.cellAt[0], si.cellAt[1], anchor, to, turns);
+        const wall = shiftedLine(si.wall.axis, si.wall.gx, si.wall.gz, anchor, to, turns);
+        r = -1;
+        for (let k = 0; k < 8; k++) {
+          const s = secretInfo({ t: p.t, x: line.gx, z: line.gz, r: k }, CELL);
+          if (s && s.cellAt[0] === cell[0] && s.cellAt[1] === cell[1] &&
+            s.wall.axis === wall.axis && s.wall.gx === wall.gx && s.wall.gz === wall.gz) { r = k; break; }
+        }
+        if (r < 0) return { ok: false, why: 'the secret switch has nowhere to go that way' };
+      } else r = line.axis === 'h' ? 1 : 0;
+      plan.push({ ...p, x: line.gx, z: line.gz, r });
+    }
+    return { ok: true, plan };
+  }
+
+  // Put the building down at `to`, turned `turns` quarter turns about the cell it was picked
+  // up by. `dry` checks without changing anything, for the ghost's colour.
+  function shift(sel, { anchor, to, turns = 0 } = {}, dry = false) {
+    if (!sel || (!sel.rooms.length && !sel.tools.length)) return { ok: false, why: 'nothing to move' };
+    const made = shiftPlan(sel, anchor, to, turns);
+    if (!made.ok) return made;
+    const order = [...sel.rooms, ...sel.tools];     // plan[k] belongs to S.pieces[order[k]]
+    const moved = new Set(order);
+    const cells = new Set();                        // the cells the rooms leave, for their people
+    for (const i of sel.rooms) {
+      const p = S.pieces[i], f = p.y || 0;
+      for (const c of footprint(p.t, p.x, p.z, pieceTurn(p))) cells.add(f + ':' + c.x + ',' + c.z);
+    }
+    const keep = S.pieces;
+    const beforeVersion = S.version;
+    const restore = () => { S.pieces = keep; S.version = beforeVersion; cache = clearCache(); };
+
+    // Check the drop the way building by hand would take it: lift the building, then put a
+    // copy of the plan down storey by storey, rooms before the tools that hang on the walls.
+    S.pieces = keep.filter((_, i) => !moved.has(i));
+    changed();
+    const rooms = made.plan.filter((p) => !PIECES[p.t].edge).sort((a, b) => (a.y || 0) - (b.y || 0));
+    const tools = made.plan.filter((p) => PIECES[p.t].edge);
+    for (const p of rooms.concat(tools)) {
+      const f = fits(p.t, p.x, p.z, p.r, p.y || 0);
+      if (!f.ok) { restore(); return { ok: false, why: f.why }; }
+      if (PIECES[p.t].edge) p.both = f.joins === 2;
+      S.pieces.push({ ...p });
+      changed();
+    }
+    if (dry) { restore(); return { ok: true, why: '' }; }
+
+    // It fits: move the pieces themselves, so what the page hangs on them (books, plates,
+    // shop goods) stays with them. One history entry, and one Undo puts the lot back.
+    S.pieces = keep;
+    const from = [];
+    order.forEach((i, k) => {
+      const p = S.pieces[i], q = made.plan[k];
+      from.push({ piece: p, x: p.x, z: p.z, r: p.r, both: p.both });
+      p.x = q.x; p.z = q.z; p.r = q.r;
+      if (PIECES[p.t].edge) p.both = q.both;
+    });
+    const npcs = [];
+    for (const n of S.npcs) {
+      const f = n.y || 0;
+      if (!cells.has(f + ':' + n.x + ',' + n.z)) continue;
+      npcs.push({ npc: n, x: n.x, z: n.z, r: n.r });
+      const [x, z] = shifted(n.x, n.z, anchor, to, turns);
+      n.x = x; n.z = z; n.r = ((n.r & 3) + turns) & 3;
+    }
+    changed();
+    history.push({ do: 'shift', from, npcs });
+    on('shift', { npcs: npcs.map((q) => q.npc) });
+    return { ok: true, why: '' };
+  }
+
   // ---------- people ----------
   function npcAt(x, z, floor = 0) {
     return S.npcs.findIndex((n) => n.x === x && n.z === z && (n.y || 0) === floor);
@@ -338,7 +559,8 @@ export function createCastle({ saved = null, on = () => {} } = {}) {
   function fitsNpc(t, x, z, floor = 0) {
     if (!NPCS[t] || !validFloor(floor)) return { ok: false, why: 'unknown person' };
     const i = pieceAt(x, z, floor);
-    if (!inPlate(x, z) || i < 0 || (S.pieces[i].y || 0) !== floor || !!PIECES[S.pieces[i].t].stairs)
+    if (!inPlate(x, z) || i < 0 || (S.pieces[i].y || 0) !== floor || !!PIECES[S.pieces[i].t].stairs ||
+        !!PIECES[S.pieces[i].t].deco)
       return { ok: false, why: 'people need a room' };
     if (npcAt(x, z, floor) >= 0) return { ok: false, why: 'someone is already there' };
     return { ok: true, why: '' };
@@ -380,6 +602,11 @@ export function createCastle({ saved = null, on = () => {} } = {}) {
     if (h.do === 'place') { const i = S.pieces.indexOf(h.piece); if (i >= 0) { S.pieces.splice(i, 1); changed(); } }
     else if (h.do === 'placeNpc') { const i = S.npcs.indexOf(h.npc); if (i >= 0) { S.npcs.splice(i, 1); changed(); } }
     else if (h.do === 'removeNpc') { S.npcs.splice(Math.min(h.index, S.npcs.length), 0, h.npc); changed(); }
+    else if (h.do === 'shift') {
+      for (const q of h.from) { q.piece.x = q.x; q.piece.z = q.z; q.piece.r = q.r; q.piece.both = q.both; }
+      for (const q of h.npcs) { q.npc.x = q.x; q.npc.z = q.z; q.npc.r = q.r; }
+      changed();
+    }
     else {
       put(h.piece, Math.min(h.index, S.pieces.length));
       if (h.npcs) S.npcs.push(...h.npcs);
@@ -402,6 +629,7 @@ export function createCastle({ saved = null, on = () => {} } = {}) {
     const cellInfo = new Map(), landings = new Set();
     S.pieces.forEach((p, i) => {
       if ((p.y || 0) !== floor) return;
+      if (PIECES[p.t].deco) return;              // decoration makes no walls
       for (const c of footprint(p.t, p.x, p.z, pieceTurn(p))) {
         const gate = PIECES[p.t].gate != null ? (PIECES[p.t].gate + p.r) & 3 : -1;
         cellInfo.set(c.z * GRID + c.x, { doors: c.doors, gate, i, hidden: !!c.hidden });
@@ -456,13 +684,62 @@ export function createCastle({ saved = null, on = () => {} } = {}) {
         e.secret = i;
         e.secretPiece = p;      // so a builder can find its local index on this floor
         e.open = !!p.found && (p.secretProgress || 0) >= 1;
-      } else if (PIECES[p.t].window) e.kind = 'window';
-      else if (PIECES[p.t].torch) e.torch = i;   // a sconce does not change the wall
+      } else if (PIECES[p.t].window) {
+        e.kind = 'window';
+        // A shop window remembers which side the shop stands on, so the view can dress the
+        // pane (its shelf and pelmet) towards the shop rather than into the wall.
+        if (PIECES[p.t].shopWindow) {
+          e.shopWindow = true;
+          const isShop = (j) => j >= 0 && S.pieces[j].t === 'shop';
+          e.shopSide = isShop(e.a) ? -1 : 1;
+        }
+      } else if (PIECES[p.t].torch) e.torch = i;   // a sconce does not change the wall
       else {
         e.kind = 'door';
         e.at = stairDoorAt(e);                  // stair walls: middle of the walkable strip
       }
     });
+
+    // How each wall should read: castle stone, a house's plaster or a shop's paint. A wall
+    // between two kinds takes the sturdier one, so a shop built against the castle keeps the
+    // castle's stone and only its own walls are painted or plastered. A stair has no material
+    // of its own: it borrows the look of the rooms it stands among, on its own floor, so the
+    // flight and the landing above it match the building they climb in.
+    const LOOK_RANK = { plaster: 0, paint: 1, brick: 2 };
+    const roomOn = (nx, nz, f) => S.pieces.find((q) => {
+      const spec = PIECES[q.t];
+      return (q.y || 0) === f && !spec.edge && !spec.deco && !spec.stairs &&
+        footprint(q.t, q.x, q.z, pieceTurn(q)).some((c) => c.x === nx && c.z === nz);
+    });
+    const stairLook = new Map();
+    const stairKind = (i) => {
+      if (stairLook.has(i)) return stairLook.get(i);
+      const p = S.pieces[i], f = p.y || 0;
+      let best = null;
+      for (const c of footprint(p.t, p.x, p.z, pieceTurn(p))) for (const [dx, dz] of DIRS) {
+        const r = roomOn(c.x + dx, c.z + dz, f);
+        if (!r) continue;
+        const l = PIECES[r.t].wall || 'brick';
+        if (!best || LOOK_RANK[l] > LOOK_RANK[best]) best = l;
+      }
+      stairLook.set(i, best);
+      return best;
+    };
+    const kindOf = (i) => {
+      if (i < 0) return null;
+      const spec = PIECES[S.pieces[i].t];
+      if (spec.edge || spec.deco) return null;
+      if (spec.stairs) return stairKind(i);
+      return spec.wall && LOOK_RANK[spec.wall] !== undefined ? spec.wall : 'brick';
+    };
+    for (const e of edges) {
+      let look = null;
+      for (const i of [e.a, e.b]) {
+        const l = kindOf(i);
+        if (l && (!look || LOOK_RANK[l] > LOOK_RANK[look])) look = l;
+      }
+      e.look = look || 'brick';
+    }
 
     // the solid parts as boxes [x0, z0, x1, z1], bucketed by the cells they touch
     const boxes = [], posts = new Set();
@@ -486,6 +763,12 @@ export function createCastle({ saved = null, on = () => {} } = {}) {
       const h = PILLAR / 2;
       boxes.push([vx * CELL - h, vz * CELL - h, vx * CELL + h, vz * CELL + h]);
     }
+    // A tree is something to walk round; a path, a shrub and a flowerbed are not.
+    S.pieces.forEach((p) => {
+      if ((p.y || 0) !== floor || !PIECES[p.t].blocks) return;
+      for (const c of footprint(p.t, p.x, p.z, pieceTurn(p)))
+        boxes.push([c.x * CELL + 0.55, c.z * CELL + 0.55, (c.x + 1) * CELL - 0.55, (c.z + 1) * CELL - 0.55]);
+    });
     const buckets = Array.from({ length: GRID * GRID }, () => []);
     for (const b of boxes) {
       const cx0 = Math.max(0, Math.floor(b[0] / CELL - 0.001)), cx1 = Math.min(GRID - 1, Math.floor(b[2] / CELL));
@@ -518,7 +801,9 @@ export function createCastle({ saved = null, on = () => {} } = {}) {
 
   // The room the figure starts in: the first thing the player put down. Old links may
   // still carry a gatehouse; it is just another room here.
-  function startPiece() { return S.pieces.find((p) => footprint(p.t, p.x, p.z, pieceTurn(p)).length > 0); }
+  function startPiece() {
+    return S.pieces.find((p) => !PIECES[p.t].deco && footprint(p.t, p.x, p.z, pieceTurn(p)).length > 0);
+  }
 
   // Every cell you can walk to from the starting room. Returns a Map of cell index ->
   // previous cell index (the start maps to -1), so a path can be read back from any of them.
@@ -776,7 +1061,9 @@ export function createCastle({ saved = null, on = () => {} } = {}) {
     // Each layer needs the one below it in place before fits can check its support.
     for (const floor of Array.from({ length: FLOORS }, (_, i) => i)) for (const pass of [false, true]) list.forEach((p, old) => {
       if (!p || !PIECES[p.t] || !!PIECES[p.t].edge !== pass || (!validFloor(p.y) ? 0 : p.y) !== floor) return;
-      const fit = validTurn(p) ? fits(p.t, p.x, p.z, p.r, floor) : null;
+      // Saved castles keep whatever they were built as: the no-leaning rule is for new work,
+      // so a page loaded from a save or an older link cannot lose rooms to it.
+      const fit = validTurn(p) ? fits(p.t, p.x, p.z, p.r, floor, undefined, false) : null;
       if (!fit || !fit.ok) return;
       const piece = copy(p);
       if (PIECES[p.t].edge) piece.both = fit.joins === 2;
@@ -824,6 +1111,7 @@ export function createCastle({ saved = null, on = () => {} } = {}) {
     S, get player() { return P; }, get pieces() { return S.pieces; }, get npcs() { return S.npcs; },
     get found() { return S.found; },
     fits: (t, x, z, r, floor = 0) => fits(t, x, z, r & 7, floor), place, removeAt, removeEdge, pieceAt, undo,
+    buildingAt, buildingNear, shift,
     fitsNpc, placeNpc, removeNpc, npcAt,
     edgeAt: (axis, gx, gz, floor = 0) => edgePieceAt(axis, gx, gz, floor),
     canUndo: () => history.length > 0,
@@ -845,7 +1133,7 @@ export function encode(pieces, npcs = []) {
   if (!npcs.length) return rooms;
   const people = npcs.map((n) => {
     const turn = (n.r & 3) + (n.t === 'royal' ? 4 * (ROYAL_VARIANTS.indexOf(n.v) + 1) : 0);
-    return [NPC_TYPES.indexOf(n.t), n.x, n.z, turn].map((v) => v.toString(36)).join('');
+    return [NPC_LINK_TYPES.indexOf(n.t), n.x, n.z, turn].map((v) => v.toString(36)).join('');
   }).join('');
   const floors = npcs.some((n) => n.y) ? '.' + npcs.map((n) => (n.y || 0).toString(36)).join('') : '';
   return rooms + '.' + people + floors;
@@ -871,10 +1159,10 @@ export function decodeNpcs(str) {
   const out = [];
   for (let i = 0; i < people.length; i += 4) {
     const [t, x, z, code] = [...people.slice(i, i + 4)].map((c) => parseInt(c, 36));
-    if (!NPC_TYPES[t]) return null;
+    if (!NPC_LINK_TYPES[t]) return null;
     const y = floors ? parseInt(floors[i / 4], 36) : 0;
     if (!validFloor(y)) return null;
-    const person = { t: NPC_TYPES[t], x, z, y, r: code & 3 };
+    const person = { t: NPC_LINK_TYPES[t], x, z, y, r: code & 3 };
     if (person.t === 'royal' && code >= 4) {
       const v = ROYAL_VARIANTS[Math.floor(code / 4) - 1];
       if (v) person.v = v;

@@ -35,9 +35,9 @@ export default function () {
   for (const floor of [0, 1, 2]) if (c.place('arch', 6, 10, 0, floor) < 0)
     problems.push(`an Arch would not open the storey ${floor} landing`);
 
-  if (c.fitsNpc('villager', 6, 10, 1).ok || c.fitsNpc('villager', 6, 10, 2).ok)
+  if (c.fitsNpc('maid', 6, 10, 1).ok || c.fitsNpc('maid', 6, 10, 2).ok)
     problems.push('a person was allowed to live on a bare stair landing');
-  if (c.placeNpc('villager', 5, 10, 0, 2) < 0) problems.push('a person did not move into the third storey');
+  if (c.placeNpc('maid', 5, 10, 0, 2) < 0) problems.push('a person did not move into the third storey');
   if (c.placeNpc('guard', 5, 10, 0, 1) < 0) problems.push('a person did not move into the second storey');
 
   // A saved castle and a link both keep where every person lives.

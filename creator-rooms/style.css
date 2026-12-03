@@ -75,6 +75,7 @@ body {
 .stage { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; }
 
 #screen { display: block; width: 100%; height: 100%; touch-action: none; outline: none; }
+#screen.over-npc { cursor: pointer; }
 
 .lr-oops {
   position: absolute; inset: 30% 16px auto; margin: 0 auto; max-width: 420px;
@@ -115,26 +116,72 @@ body {
   font-size: 0.82rem; pointer-events: none; white-space: nowrap;
 }
 
+/* The dock grows with the window, so the toast is lifted above it rather than a fixed
+   120px up, where a taller dock would draw over it and swallow the reason nothing landed. */
 .lr-toast {
-  position: absolute; left: 50%; bottom: 120px; transform: translateX(-50%);
+  position: absolute; left: 50%; bottom: calc(20px + var(--strip-h, 100px)); transform: translateX(-50%);
   margin: 0; padding: 6px 14px; border-radius: 999px;
   background: rgba(47, 54, 64, 0.85); color: #fff; font-size: 0.9rem;
   opacity: 0; transition: opacity 0.25s; pointer-events: none; white-space: nowrap;
 }
 .lr-toast.on { opacity: 1; }
 
-/* ---------- the piece strip ---------- */
+/* Names the thing E would use while you are near it; tapping the pill works it too. */
+.lr-prompt {
+  position: absolute; left: 50%; bottom: 166px; transform: translateX(-50%);
+  margin: 0; padding: 10px 16px; min-height: 40px;
+  border: 2px solid var(--edge); border-radius: 999px;
+  background: rgba(250, 252, 255, 0.94); color: var(--ink);
+  font: inherit; font-weight: 600; font-size: 0.95rem;
+  cursor: pointer; white-space: nowrap;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+}
+.lr-prompt:hover { background: #fff; }
+
+/* ---------- the build dock ---------- */
+/* Three separate cards across the bottom: the piece strip, the wall tools and the
+   actions (Turn, Remove, Undo). The dock runs the full width, and the rooms spread
+   out to use it rather than bunching up in the middle of the screen. */
 .lr-strip {
-  position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%);
-  display: flex; flex-wrap: wrap; justify-content: center; align-items: stretch; gap: 10px;
-  max-width: calc(100% - 20px);
-  padding: 8px 10px;
+  position: absolute; left: 10px; right: 10px; bottom: 10px;
+  display: flex; flex-wrap: wrap; align-items: stretch; justify-content: center; gap: 10px;
+}
+
+.lr-panel {
+  display: flex; flex-direction: column; justify-content: flex-end; gap: 6px;
+  min-width: 0; padding: 7px 10px;
   background: var(--card); border: 1px solid var(--edge); border-radius: 16px;
   box-shadow: 0 3px 12px rgba(0, 0, 0, 0.12);
 }
+.lr-build { flex: 1 1 460px; }
+.lr-wallpanel, .lr-actionpanel { flex: 0 0 auto; }
 
-.lr-pieces, .lr-tools { display: flex; gap: 6px; }
-.lr-pieces { flex-wrap: wrap; justify-content: center; }
+.lr-pieces, .lr-people, .lr-toolrow { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+/* The room row takes the whole width it is given, so nine rooms share one line on a
+   wide screen rather than wrapping into a ragged second row. */
+.lr-tabbody > .lr-pieces, .lr-tabbody > .lr-people { flex: 1 1 100%; }
+/* A room button grows to share the dock's width, but never past a comfortable size. */
+.lr-pieces > .lr-piece { flex: 1 1 76px; max-width: 110px; }
+
+/* the building-type tabs above the pieces */
+.lr-tabs { flex: 1 1 100%; min-width: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.lr-tab {
+  font: inherit; font-weight: 600; font-size: 0.85rem; color: var(--ink);
+  min-height: 40px; padding: 7px 16px; border-radius: 999px;
+  background: #fff; border: 2px solid var(--edge); cursor: pointer;
+}
+.lr-tab:hover { border-color: var(--ink-soft); }
+.lr-tab[aria-selected="true"] { background: var(--brick); border-color: var(--brick-dark); color: #fff; }
+.lr-tabbody { flex: 1 1 100%; min-width: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.lr-person {
+  font: inherit; font-size: 0.8rem; color: var(--ink);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  min-width: 68px; min-height: 64px; padding: 5px 8px; white-space: nowrap;
+  background: #fff; border: 2px solid var(--edge); border-radius: 10px; cursor: pointer;
+}
+.lr-person svg { width: 36px; height: 36px; display: block; }
+.lr-person:hover { border-color: var(--ink-soft); }
+.lr-person[aria-pressed="true"] { border-color: var(--brick); background: #fbe9e7; }
 
 .lr-piece, .lr-tool {
   font: inherit; font-size: 0.8rem; color: var(--ink);
@@ -149,11 +196,42 @@ body {
 .lr-tool[aria-pressed="true"] { border-color: var(--brick); background: #fbe9e7; }
 .lr-tool:disabled { opacity: 0.45; cursor: default; }
 
+/* Below the width where all three cards fit side by side, the rooms take a full line of
+   their own and the two tool panels share the line beneath them. */
+@media (max-width: 1040px) {
+  .lr-build { flex: 1 1 100%; }
+  .lr-wallpanel { flex: 1 1 auto; }
+}
+
 @media (max-width: 560px) {
   .lr-piece, .lr-tool { min-width: 52px; padding: 4px 5px; font-size: 0.72rem; }
   .lr-piece svg { width: 28px; height: 28px; }
-  .lr-strip { gap: 6px; padding: 6px; }
+  /* One row of tabs, then one scrollable row of rooms. The two tool panels share a
+     single row beneath, scrolling sideways if they must, so the dock stays low on a
+     phone instead of covering the plate. */
+  .lr-tabs { flex-wrap: nowrap; gap: 4px; }
+  .lr-tab { flex: 1 1 0; min-width: 0; min-height: 40px; padding: 5px 6px; font-size: 0.78rem; }
+  .lr-tabbody { flex-direction: column; flex-wrap: nowrap; gap: 6px; }
+  .lr-pieces, .lr-people {
+    flex-wrap: nowrap; justify-content: flex-start; width: 100%; min-width: 0; max-width: 100%;
+    overflow-x: auto;
+  }
+  .lr-pieces > .lr-piece { flex: 0 0 auto; }
+  .lr-wallpanel { flex: 1 1 0; min-width: 0; }
+  .lr-actionpanel { flex: 0 0 auto; }
+  .lr-toolrow { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; }
+  .lr-person { min-width: 56px; min-height: 56px; padding: 4px 5px; font-size: 0.7rem; }
+  .lr-person svg { width: 28px; height: 28px; }
+  .lr-strip { left: 6px; right: 6px; bottom: 6px; gap: 6px; }
+  .lr-panel { padding: 6px; border-radius: 12px; }
   .lr-shared { right: 10px; top: auto; bottom: 130px; }
+}
+
+/* the ?debug badge: what the page thinks it is doing, in one line */
+.lr-debug {
+  position: absolute; left: 10px; top: 58px; margin: 0; padding: 4px 10px;
+  border-radius: 999px; background: rgba(47, 54, 64, 0.82); color: #fff;
+  font-size: 0.78rem; pointer-events: none; white-space: nowrap; z-index: 4;
 }
 
 /* ---------- the walking stick ---------- */

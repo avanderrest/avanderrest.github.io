@@ -15,6 +15,8 @@ import { PIECES, NPCS, ROYALS, footprint, DIRS, edgeInfo, secretInfo, seats, tur
 export const PAL = {
   sky: '#cfe3ef',
   plate: '#4f9a4a',
+  plateTop: '#57a253',      // the buildable 12 x 12, a shade up from the lawn
+  plateRim: '#3f7d3c',      // its kerb, so the edge of the build area is unmistakable
   wall: '#a7adb2',          // light bluish grey bricks
   trim: '#5d636a',          // dark grey posts, lintels, sills
   floor: '#d8bd84',         // tan tiles
@@ -24,9 +26,13 @@ export const PAL = {
   iron: '#3a3d42',
   glass: '#7fb7d9',
   flame: '#ffc24a',
+  // the decorations outside: leaf green, a sandy path, soil, and the flower colours
+  leaf: '#5f9a45', leaf2: '#4a7a36', path: '#c9b28a', soil: '#6b4a32',
+  flowers: ['#e2544a', '#f0c23a', '#f2f0e6', '#7fb7d9', '#e17fb0'],
   cloth: '#b4372f',
   linen: '#e8e1ce',         // bedding in the dormitory and barracks
   apron: '#fffaf0',         // the chef's apron
+  leather: '#4a3324',       // the blacksmith's apron
   gem: '#4fa8c7',           // a cool stone in the queen's crown
   secret: '#ffe6a3',        // the faint glow inside a room once its secret is found
   ghostOk: '#57c26a', ghostLoose: '#f0b53a', ghostBad: '#e2544a', ghostDel: '#e2544a',
@@ -41,6 +47,8 @@ const GAP = 0.035;                // the joint between bricks
 const DOOR_ROWS = 6;              // a doorway is 6 rows tall (2.25)
 const WINDOW_ROWS = [3, 5];       // first and last row of a window hole
 const WINDOW_W = 1.0;
+const SHOP_WINDOW_ROWS = [1, 4];  // a shopfront pane starts low and runs up four rows
+const SHOP_WINDOW_W = 2.6;        // wide enough to read as a shop, narrow of the corner posts
 export const FLOOR_T = 0.12;      // floor tiles sit this high on the plate
 export { LANDING_RISE };          // the landing deck clears the last stair tread by this much
 // Tread tops, from the first step of the first leg to the last step of the second. They keep
@@ -58,6 +66,28 @@ export function stairTreads() {
     : i === half
       ? { a: STAIR_TURN, b: STAIR_FOOT, height, second: true, corner: true, i }
       : { a: STAIR_TURN, b: STAIR_FOOT + (i - half) * STAIR_RUN, height, second: true, i });
+}
+
+// ---------- the shop and the stock room ----------
+// The counter, shelves and crate stack are placed from these little layouts, and the view
+// uses the same numbers to put goods on the counter and crates in the store.
+export function shopLayout(p) {
+  const cells = footprint(p.t, p.x, p.z, p.r);
+  const c = cells[1] || cells[0];
+  const cx = (c.x + 0.5) * CELL, cz = (c.z + 0.5) * CELL;
+  const n = turn(0, -1, p.r), s = [-n[0], -n[1]], along = [n[1], -n[0]];
+  return {
+    cx, cz, n, s, along,
+    counter: { x: cx + s[0] * 1.1, z: cz + s[1] * 1.1 },
+    shelf: { x: cx + n[0] * 1.55, z: cz + n[1] * 1.55 },
+  };
+}
+export function storageLayout(p) {
+  const cells = footprint(p.t, p.x, p.z, p.r);
+  const c = cells[1] || cells[0];
+  const cx = (c.x + 0.5) * CELL, cz = (c.z + 0.5) * CELL;
+  const n = turn(0, -1, p.r), along = [n[1], -n[0]];
+  return { cx, cz, n, along, back: { x: cx + n[0] * 1.5, z: cz + n[1] * 1.5 } };
 }
 
 const mat = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.42, metalness: 0, flatShading: true, ...extra });
@@ -100,6 +130,17 @@ const boxAt = (x, y, z, sx, sy, sz) => M.compose(V.set(x, y, z), Q.identity(), S
 
 // a shade either side of a colour, so a wall reads as bricks and not one slab
 function shade(hex, k) { const c = new THREE.Color(hex); c.offsetHSL(0, 0, (k - 0.5) * 0.06); return '#' + c.getHexString(); }
+// a stronger variation, so a plastered or painted wall is not one flat colour
+function vary(hex, k) { const c = new THREE.Color(hex); c.multiplyScalar(k); return '#' + c.getHexString(); }
+
+// How a room's walls read. Plaster is smooth lime with a timber skirting and a wall plate, a
+// shop is painted boards; castle rooms keep the grey stone below. `look` on each wall (sim.js)
+// picks one of these.
+export const WALL_STYLE = {
+  plaster: { body: '#e9e0ca', trim: PAL.wood, plate: true },
+  paint: { body: '#b3c1a4', trim: PAL.wood, plate: false },
+};
+const wallStyle = (e) => (e.look && e.look !== 'brick' ? WALL_STYLE[e.look] : null);
 
 // ---------- the baseplate ----------
 export function baseplate() {
@@ -111,6 +152,24 @@ export function baseplate() {
   plate.position.set(size / 2, -0.2, size / 2);
   plate.receiveShadow = true;
   g.add(plate);
+  // The 12 x 12 build area is drawn as a plate of its own. Without an edge the lawn runs on
+  // for ever, so a click a cell too far away did nothing at all and could not be told from a
+  // click that was refused.
+  const top = new THREE.Mesh(BOX, mat(PAL.plateTop));
+  top.scale.set(size, 0.09, size);
+  top.position.set(size / 2, 0.045, size / 2);
+  top.receiveShadow = true;
+  g.add(top);
+  for (const [x, z, sx, sz] of [
+    [size / 2, 0, size + 0.5, 0.5], [size / 2, size, size + 0.5, 0.5],
+    [0, size / 2, 0.5, size + 0.5], [size, size / 2, 0.5, size + 0.5],
+  ]) {
+    const rim = new THREE.Mesh(BOX, mat(PAL.plateRim));
+    rim.scale.set(sx, 0.3, sz);
+    rim.position.set(x, 0.15, z);
+    rim.castShadow = rim.receiveShadow = true;
+    g.add(rim);
+  }
   return g;
 }
 
@@ -118,30 +177,37 @@ export function baseplate() {
 // Returns { group, edgeParts: Map(edgeId -> ...), cut(edgeId, on), posts } for one storey.
 // The upper storey is built in the same local coordinates and lifted by the caller; ids are
 // prefixed so a wall above and a wall below can be cut independently.
-export function buildCastle(L, pieces, npcs = [], floor = 0, idPrefix = '') {
+export function buildCastle(L, pieces, npcs = [], floor = 0, idPrefix = '', above = null) {
   const group = new THREE.Group();
   const brickLow = new Batch(BOX, mat('#ffffff')), brickHigh = new Batch(BOX, mat('#ffffff'));
   const trimHigh = new Batch(BOX, mat('#ffffff'));
   const solid = new Batch(BOX, mat('#ffffff'));          // never cut: floors, furniture
+  // A stair's landing and second flight are the storey above's floor, so they hide and
+  // show with that storey rather than with the one the stair stands on.
+  const stairTop = new Batch(BOX, mat('#ffffff'));
   const glass = new Batch(BOX, mat(PAL.glass, { transparent: true, opacity: 0.35, roughness: 0.1 }));
 
   const edgeId = (e) => idPrefix + e.axis + e.gx + ',' + e.gz;
   const postsOf = new Map();         // post key -> [edge ids]
+  const postLook = new Map();        // post key -> the wall look of the first non-castle edge
   const secretParts = new Map();     // edge-tool index -> { panel, lever, glow }
   const extras = [];                 // secret slabs, levers and glows, added after the batches
 
-  // A secret's door is its own slab, not part of the brick batches, so it can sink.
+  // A secret's door is its own slab, not part of the brick batches, so it can sink. It takes
+  // the colour of the wall it hides in, so a bedroom's secret door is plaster, not castle stone.
   function secretPanel(e) {
     if (e.open) return;
+    const style = wallStyle(e);
     const panel = new THREE.Group(), len = CELL - PILLAR - 0.04;
     panel.name = 'secret-panel';
-    const slab = new THREE.Mesh(BOX, mat(shade(PAL.wall, 0.44)));
+    const slab = new THREE.Mesh(BOX, mat(shade(style ? style.body : PAL.wall, 0.44)));
     slab.castShadow = slab.receiveShadow = true;
     if (e.axis === 'v') { slab.scale.set(WALL * 1.5, STOREY, len); panel.position.set(e.gx * CELL, STOREY / 2, (e.gz + 0.5) * CELL); }
     else { slab.scale.set(len, STOREY, WALL * 1.5); panel.position.set((e.gx + 0.5) * CELL, STOREY / 2, e.gz * CELL); }
     panel.add(slab);
+    const jointColour = style ? shade(style.body, 0.3) : PAL.mortar;
     for (let row = 1; row < ROWS; row++) {
-      const line = new THREE.Mesh(BOX, mat(PAL.mortar));
+      const line = new THREE.Mesh(BOX, mat(jointColour));
       if (e.axis === 'v') line.scale.set(WALL * 1.56, 0.03, len);
       else line.scale.set(len, 0.03, WALL * 1.56);
       line.position.y = -STOREY / 2 + row * BH;
@@ -187,10 +253,17 @@ export function buildCastle(L, pieces, npcs = [], floor = 0, idPrefix = '') {
   for (const e of L.edges) {
     if (e.virtual) continue;                 // railings already draw the landing's edges
     const id = edgeId(e);
+    const style = wallStyle(e);              // null for castle stone
+    const trimColour = style ? style.trim : PAL.trim;
+    const claimPost = (k) => {
+      if (!postsOf.has(k)) postsOf.set(k, []);
+      postsOf.get(k).push(id);
+      if (!postLook.has(k) || postLook.get(k) === 'brick') postLook.set(k, e.look || 'brick');
+    };
     if (e.kind === 'secret') {
       secretPanel(e);
       const ends = e.axis === 'v' ? [[e.gx, e.gz], [e.gx, e.gz + 1]] : [[e.gx, e.gz], [e.gx + 1, e.gz]];
-      for (const [vx, vz] of ends) { const k = vx + ',' + vz; if (!postsOf.has(k)) postsOf.set(k, []); postsOf.get(k).push(id); }
+      for (const [vx, vz] of ends) claimPost(vx + ',' + vz);
       continue;
     }
     const p0 = [e.gx * CELL, e.gz * CELL];
@@ -204,12 +277,26 @@ export function buildCastle(L, pieces, npcs = [], floor = 0, idPrefix = '') {
     const mid = e.at == null ? CELL / 2 : e.at;   // stair Arches sit on the walkable strip
     const holes = [];
     if (e.kind === 'door' || e.kind === 'gate') holes.push({ a: mid - DOOR / 2, b: mid + DOOR / 2, r0: 0, r1: DOOR_ROWS - 1 });
-    if (e.kind === 'window') holes.push({ a: mid - WINDOW_W / 2, b: mid + WINDOW_W / 2, r0: WINDOW_ROWS[0], r1: WINDOW_ROWS[1] });
+    if (e.kind === 'window') {
+      const w = e.shopWindow ? SHOP_WINDOW_W : WINDOW_W;
+      const [r0, r1] = e.shopWindow ? SHOP_WINDOW_ROWS : WINDOW_ROWS;
+      holes.push({ a: mid - w / 2, b: mid + w / 2, r0, r1 });
+    }
     for (let row = 0; row < ROWS; row++) {
       let solidSegs = [[PILLAR / 2, CELL - PILLAR / 2]];
       for (const h of holes) if (row >= h.r0 && row <= h.r1) solidSegs = solidSegs.flatMap(([a, b]) => [[a, Math.min(b, h.a)], [Math.max(a, h.b), b]].filter(([u, v]) => v - u > 0.02));
-      const off = (row % 2) * BRICK / 2 + hash(e.gx, e.gz, e.axis === 'v' ? 1 : 2) * 0.3;
       const batch = row < KNEE_ROWS ? brickLow : brickHigh;
+      if (style) {
+        // A styled wall is smooth: lime plaster or painted boards. No staggered bricks,
+        // because that is what makes a wall read as castle.
+        for (const [a, b] of solidSegs) {
+          const colour = row === 0 || (style.plate && row === ROWS - 1) ? style.trim
+            : vary(style.body, 0.95 + hash(row, 5, e.gx * 17 + e.gz * 3) * 0.1);
+          piece(id, batch, a, b, row * BH, (row + 1) * BH, colour);
+        }
+        continue;
+      }
+      const off = (row % 2) * BRICK / 2 + hash(e.gx, e.gz, e.axis === 'v' ? 1 : 2) * 0.3;
       for (let s = -off; s < CELL; s += BRICK) for (const [a, b] of solidSegs) {
         const u = Math.max(a, s), v = Math.min(b, s + BRICK);
         if (v - u < 0.05) continue;
@@ -219,25 +306,42 @@ export function buildCastle(L, pieces, npcs = [], floor = 0, idPrefix = '') {
       for (const [a, b] of solidSegs) piece(id, batch, a, b, row * BH, (row + 1) * BH, PAL.mortar, WALL * 0.7);
     }
     // trim: a lintel over a doorway, a sill and bars in a window, the portcullis
-    if (e.kind === 'door' || e.kind === 'gate') piece(id, trimHigh, mid - DOOR / 2 - 0.15, mid + DOOR / 2 + 0.15, DOOR_ROWS * BH, DOOR_ROWS * BH + 0.22, PAL.trim, WALL + 0.06);
+    if (e.kind === 'door' || e.kind === 'gate') piece(id, trimHigh, mid - DOOR / 2 - 0.15, mid + DOOR / 2 + 0.15, DOOR_ROWS * BH, DOOR_ROWS * BH + 0.22, trimColour, WALL + 0.06);
     if (e.kind === 'window') {
-      piece(id, trimHigh, mid - WINDOW_W / 2 - 0.12, mid + WINDOW_W / 2 + 0.12, WINDOW_ROWS[0] * BH - 0.1, WINDOW_ROWS[0] * BH + 0.02, PAL.trim, WALL + 0.12);
-      piece(id, trimHigh, mid - 0.03, mid + 0.03, WINDOW_ROWS[0] * BH, (WINDOW_ROWS[1] + 1) * BH, PAL.iron, 0.08);
-      piece(id, glass, mid - WINDOW_W / 2, mid + WINDOW_W / 2, WINDOW_ROWS[0] * BH, (WINDOW_ROWS[1] + 1) * BH, PAL.glass, 0.04);
+      const shop = !!e.shopWindow;
+      const w = shop ? SHOP_WINDOW_W : WINDOW_W;
+      const [r0, r1] = shop ? SHOP_WINDOW_ROWS : WINDOW_ROWS;
+      const sill = r0 * BH, head = (r1 + 1) * BH;
+      if (shop) {
+        // A shopfront: a wooden stall riser under a wide, low pane, stout jambs, a lintel, a
+        // cloth pelmet above and a pair of mullions. Glazed, so it closes the wall like Window.
+        piece(id, trimHigh, mid - w / 2 - 0.18, mid + w / 2 + 0.18, sill - 0.34, sill, PAL.wood, WALL + 0.18);
+        piece(id, trimHigh, mid - w / 2 - 0.14, mid - w / 2, sill, head, PAL.wood, WALL + 0.12);
+        piece(id, trimHigh, mid + w / 2, mid + w / 2 + 0.14, sill, head, PAL.wood, WALL + 0.12);
+        piece(id, trimHigh, mid - w / 2 - 0.18, mid + w / 2 + 0.18, head, head + 0.14, PAL.trim, WALL + 0.18);
+        piece(id, trimHigh, mid - w / 2 - 0.14, mid + w / 2 + 0.14, head + 0.14, head + 0.44, PAL.cloth, WALL + 0.3);
+        for (const s of [-1, 1]) piece(id, trimHigh, mid + s * w / 6 - 0.035, mid + s * w / 6 + 0.035, sill, head, PAL.trim, 0.1);
+        piece(id, glass, mid - w / 2, mid + w / 2, sill, head, PAL.glass, 0.05);
+      } else {
+        piece(id, trimHigh, mid - w / 2 - 0.12, mid + w / 2 + 0.12, sill - 0.1, sill + 0.02, trimColour, WALL + 0.12);
+        piece(id, trimHigh, mid - 0.03, mid + 0.03, sill, head, PAL.iron, 0.08);
+        piece(id, glass, mid - w / 2, mid + w / 2, sill, head, PAL.glass, 0.04);
+      }
     }
     if (e.kind === 'gate') {
       for (let k = 0; k < 5; k++) { const m = mid - DOOR / 2 + (k + 0.5) * DOOR / 5; piece(id, trimHigh, m - 0.04, m + 0.04, 0.05, DOOR_ROWS * BH, PAL.iron, 0.1); }
       for (let k = 1; k <= 4; k++) piece(id, trimHigh, mid - DOOR / 2, mid + DOOR / 2, k * 0.48 - 0.03, k * 0.48 + 0.03, PAL.iron, 0.1);
     }
     const ends = e.axis === 'v' ? [[e.gx, e.gz], [e.gx, e.gz + 1]] : [[e.gx, e.gz], [e.gx + 1, e.gz]];
-    for (const [vx, vz] of ends) { const k = vx + ',' + vz; if (!postsOf.has(k)) postsOf.set(k, []); postsOf.get(k).push(id); }
+    for (const [vx, vz] of ends) claimPost(vx + ',' + vz);
   }
-  // flat-topped posts at the corners, a little proud of the walls
+  // flat-topped posts at the corners, a little proud of the walls; timber on a house or shop
   const P = PILLAR + 0.04;
   for (const [k] of postsOf) {
     const [vx, vz] = k.split(',').map(Number), x = vx * CELL, z = vz * CELL, owner = 'p' + k;
-    brickLow.add(owner, boxAt(x, KNEE_ROWS * BH / 2, z, P, KNEE_ROWS * BH, P), PAL.trim);
-    brickHigh.add(owner, boxAt(x, (KNEE_ROWS * BH + STOREY) / 2, z, P, STOREY - KNEE_ROWS * BH, P), PAL.trim);
+    const colour = postLook.get(k) && postLook.get(k) !== 'brick' ? PAL.wood : PAL.trim;
+    brickLow.add(owner, boxAt(x, KNEE_ROWS * BH / 2, z, P, KNEE_ROWS * BH, P), colour);
+    brickHigh.add(owner, boxAt(x, (KNEE_ROWS * BH + STOREY) / 2, z, P, STOREY - KNEE_ROWS * BH, P), colour);
   }
 
   // A torch belongs to a wall, not to the floor: hang the bracket and flame on its face,
@@ -296,12 +400,49 @@ export function buildCastle(L, pieces, npcs = [], floor = 0, idPrefix = '') {
       extras.push(glow);
       secretParts.set(i, { ...(secretParts.get(i) || {}), glow, lever: s.lever ? secretLever(s) : null });
     }
-    furnish(p, solid, L);
+    furnish(p, solid, L, stairTop);
   });
 
   for (const b of [brickLow, brickHigh, trimHigh, solid]) group.add(b.build());
   const g = glass.build(); g.castShadow = false; group.add(g);
   for (const o of extras) group.add(o);
+
+  // ---------- the roof ----------
+  // A room with nothing above it gets a ceiling of its own material: stone for the castle,
+  // with a low parapet where its roof meets open air (the rampart walk), plaster or paint for
+  // a house or shop. The storey being built has its roofs off in build mode, so you can see in.
+  const roof = new Batch(BOX, mat('#ffffff'));
+  const cellRoom = new Map();
+  for (const p of pieces) {
+    if (PIECES[p.t].edge || PIECES[p.t].deco) continue;
+    for (const c of footprint(p.t, p.x, p.z, p.r)) cellRoom.set(c.z * GRID + c.x, p);
+  }
+  const covered = (k) => !!above && above[k] >= 0;      // a room above already floors this cell
+  const roofed = new Set([...cellRoom.keys()].filter((k) => !covered(k)));
+  for (const k of roofed) {
+    const x = k % GRID, z = (k - x) / GRID, style = WALL_STYLE[PIECES[cellRoom.get(k).t].wall];
+    roof.add('c' + k, boxAt((x + 0.5) * CELL, STOREY - 0.06, (z + 0.5) * CELL, CELL, 0.12, CELL),
+      style ? style.body : PAL.wall);
+  }
+  for (const k of roofed) {
+    if (PIECES[cellRoom.get(k).t].wall) continue;      // only the castle wears a rampart
+    const x = k % GRID, z = (k - x) / GRID;
+    for (let d = 0; d < 4; d++) {
+      const nx = x + DIRS[d][0], nz = z + DIRS[d][1];
+      const inside = nx >= 0 && nz >= 0 && nx < GRID && nz < GRID;
+      if (inside && (roofed.has(nz * GRID + nx) || covered(nz * GRID + nx))) continue;
+      const along = d % 2 === 0;                      // north and south edges run along x
+      const ex = along ? (x + 0.5) * CELL : (d === 1 ? (x + 1) * CELL : x * CELL);
+      const ez = along ? (d === 0 ? z * CELL : (z + 1) * CELL) : (z + 0.5) * CELL;
+      roof.add('p' + k + d, boxAt(ex, STOREY + 0.25, ez,
+        along ? CELL : WALL, 0.5, along ? WALL : CELL), PAL.wall);
+    }
+  }
+  const roofMesh = roof.items.length ? roof.build() : null;
+  if (roofMesh) group.add(roofMesh);
+
+  const stairTopMesh = stairTop.items.length ? stairTop.build() : null;
+  if (stairTopMesh) group.add(stairTopMesh);
 
   const cutState = new Map();
   function cut(id, on) {
@@ -345,6 +486,8 @@ export function buildCastle(L, pieces, npcs = [], floor = 0, idPrefix = '') {
   pieces.forEach((p, i) => secret(i, p.secretProgress, p.found));
   return {
     group, edgeId, cut, settlePosts, secret, torches,
+    stairTop: stairTopMesh,               // view toggles this with the storey above
+    roof: roofMesh,                       // hidden while you build that storey
     dispose: () => group.traverse((o) => {
       if (o.isInstancedMesh) o.dispose();
       if (o.material && !o.isInstancedMesh) {
@@ -355,10 +498,43 @@ export function buildCastle(L, pieces, npcs = [], floor = 0, idPrefix = '') {
   };
 }
 
+// The decorations: a cobbled path, a tree, a shrub and a bed of mixed flowers. They stand on
+// the plate beside the rooms; only the tree is something to walk round.
+function furnishDeco(p, batch) {
+  const c = footprint(p.t, p.x, p.z, p.r)[0];
+  const cx = (c.x + 0.5) * CELL, cz = (c.z + 0.5) * CELL;
+  const seed = hash(p.x, p.z, 7);
+  if (p.t === 'path') {
+    batch.add('deco', boxAt(cx, 0.03, cz, CELL - 0.08, 0.06, CELL - 0.08), PAL.path);
+    for (const [ox, oz] of [[-0.9, -0.9], [0.9, -0.9], [-0.9, 0.9], [0.9, 0.9]])
+      batch.add('deco', boxAt(cx + ox, 0.07, cz + oz, 1.55, 0.05, 1.55),
+        shade(PAL.path, 0.35 + hash(p.x + ox, p.z + oz, 3) * 0.3));
+  } else if (p.t === 'tree') {
+    batch.add('deco', boxAt(cx, 0.85, cz, 0.55, 1.7, 0.55), PAL.wood);
+    batch.add('deco', boxAt(cx, 2.15, cz, 2.1, 1.25, 2.1), shade(PAL.leaf, 0.3 + seed * 0.4));
+    batch.add('deco', boxAt(cx + 0.35, 2.85, cz - 0.25, 1.35, 0.95, 1.35), shade(PAL.leaf2, 0.4 + seed * 0.3));
+  } else if (p.t === 'shrub') {
+    batch.add('deco', boxAt(cx, 0.42, cz, 1.5, 0.8, 1.5), shade(PAL.leaf2, 0.35 + seed * 0.3));
+    batch.add('deco', boxAt(cx - 0.15, 0.95, cz + 0.1, 0.95, 0.5, 0.95), shade(PAL.leaf, 0.5));
+  } else if (p.t === 'flowers') {
+    batch.add('deco', boxAt(cx, 0.08, cz, CELL - 0.6, 0.16, CELL - 0.6), PAL.soil);
+    for (let i = 0; i < 7; i++) {
+      const ox = (hash(i + 1, p.x, 3) - 0.5) * 2.6, oz = (hash(p.z, i + 2, 5) - 0.5) * 2.6;
+      batch.add('deco', boxAt(cx + ox, 0.28, cz + oz, 0.16, 0.34, 0.16), PAL.leaf2);
+      const bloom = PAL.flowers[Math.floor(hash(p.x * 5 + i, p.z * 3, 11) * PAL.flowers.length)];
+      batch.add('deco', boxAt(cx + ox, 0.5, cz + oz, 0.3, 0.24, 0.3), bloom);
+    }
+  }
+}
+
 // What stands inside a piece. Kept low so the cutaway view still shows the room.
-function furnish(p, batch, L) {
+function furnish(p, batch, L, top) {
   const cells = footprint(p.t, p.x, p.z, p.r);
+  if (PIECES[p.t].deco) { furnishDeco(p, batch); return; }
   if (p.t === 'stairs') {
+    // Everything from the corner winder up belongs to the storey above: it only appears
+    // once that storey is revealed, so the deck cannot loom over a downstairs figure.
+    const high = top || batch;
     // An L of treads climbs one side of the cell, turns the corner, then climbs along the
     // next side. The landing is the other L, so there is a real gap for the figure to walk
     // up through instead of a solid deck over the stairs.
@@ -378,20 +554,21 @@ function furnish(p, batch, L) {
       const colour = i % 2 ? PAL.wood : shade(PAL.wood, 0.35);
       const along = corner ? width : run;
       const [x, z] = at(a, b), [sx, sz] = dim(along, width, second);
-      batch.add('h', boxAt(x, FLOOR_T + h / 2, z, sx, h, sz), colour);
+      const into = second ? high : batch;          // the second flight is upstairs
+      into.add('h', boxAt(x, FLOOR_T + h / 2, z, sx, h, sz), colour);
       if (corner) {
         // A thin cap on the winder makes the change of direction read as one solid tread.
-        batch.add('h', boxAt(x, FLOOR_T + h + 0.012, z,
+        into.add('h', boxAt(x, FLOOR_T + h + 0.012, z,
           second ? width - 0.12 : run - 0.12, 0.024, second ? width - 0.12 : run - 0.12), PAL.trim);
         continue;
       }
       const lead = second ? at(a, b + run * 0.45) : at(a + run * 0.45, b);
       const [lx, lz] = dim(0.08, width, second);
-      batch.add('h', boxAt(lead[0], FLOOR_T + h + 0.015, lead[1], lx, 0.03, lz), PAL.trim);
+      into.add('h', boxAt(lead[0], FLOOR_T + h + 0.015, lead[1], lx, 0.03, lz), PAL.trim);
       for (const s of [-1, 1]) {
         const side = second ? at(a + s * width / 2, b) : at(a, b + s * width / 2);
         const [ex, ez] = dim(run, 0.06, second);
-        batch.add('h', boxAt(side[0], FLOOR_T + h / 2, side[1], ex, h, ez), PAL.trim);
+        into.add('h', boxAt(side[0], FLOOR_T + h / 2, side[1], ex, h, ez), PAL.trim);
       }
     }
 
@@ -403,11 +580,11 @@ function furnish(p, batch, L) {
     const deckRect = (a0, a1, b0, b1) => {
       const lenA = a1 - a0, lenB = b1 - b0, [mx, mz] = at((a0 + a1) / 2, (b0 + b1) / 2);
       const [sx, sz] = dim(lenA, lenB);
-      batch.add('h', boxAt(mx, STOREY + FLOOR_T / 2, mz, sx, FLOOR_T, sz), PAL.mortar);
+      high.add('h', boxAt(mx, STOREY + FLOOR_T / 2, mz, sx, FLOOR_T, sz), PAL.mortar);
       for (let k = 0; k < 4; k++) {
         const [px, pz] = at(a0 + (k % 2 + 0.5) * lenA / 2, b0 + ((k >> 1) + 0.5) * lenB / 2);
         const [tsx, tsz] = dim(lenA / 2 - 0.06, lenB / 2 - 0.06);
-        batch.add('h', boxAt(px, deck - FLOOR_T / 2, pz, tsx, FLOOR_T, tsz),
+        high.add('h', boxAt(px, deck - FLOOR_T / 2, pz, tsx, FLOOR_T, tsz),
           (k === 0 || k === 3) ? PAL.floor : PAL.floor2);
       }
     };
@@ -416,11 +593,11 @@ function furnish(p, batch, L) {
 
     const rail = (a, b, alongA, len) => {
       const [x, z] = at(a, b), [sx, sz] = dim(alongA ? len : 0.1, alongA ? 0.1 : len);
-      batch.add('h', boxAt(x, deck + 0.83, z, sx, 0.1, sz), PAL.wood);
+      high.add('h', boxAt(x, deck + 0.83, z, sx, 0.1, sz), PAL.wood);
     };
     const post = (a, b) => {
       const [x, z] = at(a, b);
-      batch.add('h', boxAt(x, deck + 0.43, z, 0.1, 0.9, 0.1), PAL.wood);
+      high.add('h', boxAt(x, deck + 0.43, z, 0.1, 0.9, 0.1), PAL.wood);
     };
     rail((-2 + innerA) / 2, innerB, true, innerA + 2);
     rail(innerA, (innerB + STAIR_TOP) / 2, false, STAIR_TOP - innerB);
@@ -448,13 +625,14 @@ function furnish(p, batch, L) {
     for (const seat of roomSeats) {
       const face = seat.face || [0, -1], alongX = face[0] === 0;
       if (seat.kind === 'bed') {
-        const sx = alongX ? 2.2 : 0.95, sz = alongX ? 0.95 : 2.2;
+        const bedAlongX = face[0] !== 0;
+        const sx = bedAlongX ? 2.2 : 0.95, sz = bedAlongX ? 0.95 : 2.2;
         batch.add('h', boxAt(seat.x, 0.34, seat.z, sx, 0.22, sz), PAL.wood);
         batch.add('h', boxAt(seat.x, 0.48, seat.z, sx - 0.16, 0.12, sz - 0.16), PAL.linen);
         const hx = seat.x - face[0] * 0.48, hz = seat.z - face[1] * 0.48;
-        batch.add('h', boxAt(hx, 0.74, hz, alongX ? 0.12 : 0.95, 0.66, alongX ? 0.95 : 0.12), PAL.wood);
+        batch.add('h', boxAt(hx, 0.74, hz, bedAlongX ? 0.12 : 0.95, 0.66, bedAlongX ? 0.95 : 0.12), PAL.wood);
         batch.add('h', boxAt(hx - face[0] * 0.08, 0.86, hz - face[1] * 0.08,
-          alongX ? 0.52 : 0.2, 0.1, alongX ? 0.2 : 0.52), PAL.linen);
+          bedAlongX ? 0.52 : 0.2, 0.1, bedAlongX ? 0.2 : 0.52), PAL.linen);
       } else if (seat.kind === 'throne') {
         batch.add('h', boxAt(seat.x, 0.5, seat.z, 0.85, 0.2, 0.85), PAL.wood);
         const bx = seat.x - face[0] * 0.34, bz = seat.z - face[1] * 0.34;
@@ -518,11 +696,8 @@ function furnish(p, batch, L) {
       const [dw, dd] = dim(2.2, 0.75);
       batch.add('h', boxAt(cx, 0.76, cz, dw, 0.1, dd), PAL.wood);
       for (const s of [-1, 1]) batch.add('h', boxAt(cx + t[0] * s * 0.9, 0.36, cz + t[1] * s * 0.9, 0.1, 0.7, 0.1), PAL.wood);
-      for (const [k, colour] of [[-0.5, PAL.cloth], [0.05, PAL.gem], [0.55, PAL.flame]]) {
-        const [bw, bd] = dim(0.3, 0.16);
-        batch.add('h', boxAt(cx + t[0] * k, 0.9, cz + t[1] * k, bw, 0.18, bd), colour);
-      }
-      // A tall shelf in the other cell: a dark back, three shelf lips and rows of spines.
+      // Books on the table are drawn dynamically by the view so waiting returns are obvious.
+      // A tall shelf in the other cell: frame/lips are static; book spines are dynamic in view.
       const [sx, sz] = centreOf(cells[0]);
       const bx = sx + n[0] * 1.55, bz = sz + n[1] * 1.55;
       const [sw, sd] = dim(2.5, 0.5);
@@ -530,12 +705,6 @@ function furnish(p, batch, L) {
       for (const row of [0.42, 0.94, 1.46]) {
         const [lw, ld] = dim(2.5, 0.08);
         batch.add('h', boxAt(bx - n[0] * 0.28, row, bz - n[1] * 0.28, lw, 0.06, ld), PAL.trim);
-        for (let k = -2; k <= 2; k++) {
-          const [bw, bd] = dim(0.25, 0.12);
-          batch.add('h', boxAt(bx - n[0] * 0.32 + t[0] * k * 0.42, row + 0.2,
-            bz - n[1] * 0.32 + t[1] * k * 0.42, bw, 0.3, bd),
-          k % 3 === 0 ? PAL.cloth : k % 3 === 1 ? PAL.gem : PAL.linen);
-        }
       }
     }
     if (p.t === 'armoury') {
@@ -561,6 +730,64 @@ function furnish(p, batch, L) {
       batch.add('h', boxAt(ax - t[0] * 0.65, 0.42, az - t[1] * 0.65, 0.55, 0.48, 0.55), PAL.wood);
       batch.add('h', boxAt(ax - t[0] * 0.65, 0.72, az - t[1] * 0.65, 0.9, 0.16, 0.42), PAL.iron);
       batch.add('h', boxAt(ax + t[0] * 0.75, 0.52, az + t[1] * 0.75, t[0] ? 0.16 : 0.72, 0.72, t[1] ? 0.16 : 0.72), PAL.mortar);
+    }
+    if (p.t === 'home_kitchen') {
+      const n = (roomSeats[0] && roomSeats[0].face) || turn(0, -1, p.r), t = [n[1], -n[0]], [x, z] = centreOf(cells[0]);
+      const cx = x + n[0] * 1.45, cz = z + n[1] * 1.45;
+      batch.add('h', boxAt(cx, 0.62, cz, n[0] ? 0.75 : 2.8, 0.55, n[1] ? 0.75 : 2.8), PAL.wood);
+      batch.add('h', boxAt(cx, 0.93, cz, n[0] ? 0.8 : 2.9, 0.08, n[1] ? 0.8 : 2.9), PAL.mortar);
+      const sx = cx + t[0] * 0.9, sz = cz + t[1] * 0.9;
+      batch.add('h', boxAt(sx, 1.0, sz, 0.72, 0.05, 0.72), PAL.iron);
+      batch.add('h', boxAt(sx, 1.16, sz, 0.44, 0.26, 0.44), PAL.wall);
+      const [tx, tz] = centreOf(cells[1] || cells[0]);
+      batch.add('h', boxAt(tx, 0.64, tz, 1.5, 0.1, 1.5), PAL.wood);
+      for (const ox of [-0.58, 0.58]) for (const oz of [-0.58, 0.58])
+        batch.add('h', boxAt(tx + ox, 0.34, tz + oz, 0.1, 0.58, 0.1), PAL.wood);
+    }
+    if (p.t === 'home_dining') {
+      const cx = cells.reduce((s, c) => s + c.x + 0.5, 0) / cells.length * CELL;
+      const cz = cells.reduce((s, c) => s + c.z + 0.5, 0) / cells.length * CELL;
+      const long = p.r % 2 === 0;
+      const [lx, lz] = long ? [2.8, 1.1] : [1.1, 2.8];
+      batch.add('h', boxAt(cx, 0.82, cz, lx, 0.12, lz), PAL.wood);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1])
+        batch.add('h', boxAt(cx + sx * (lx / 2 - 0.2), 0.4, cz + sz * (lz / 2 - 0.2), 0.12, 0.8, 0.12), PAL.wood);
+      batch.add('h', boxAt(cx, 0.89, cz, long ? 2.2 : 0.42, 0.02, long ? 0.42 : 2.2), PAL.linen);
+    }
+    if (p.t === 'home_bedroom') {
+      const [rx, rz] = centreOf(cells[0]), s = turn(0, 1, p.r);
+      batch.add('h', boxAt(rx + s[0] * 0.8, FLOOR_T + 0.012, rz + s[1] * 0.8, 2.4, 0.02, 2.0), PAL.cloth);
+      // A chest at the foot of the bed's cell, clear of the chair in the other cell.
+      const [dx, dz] = centreOf(cells[1]), low = turn(0, 1, p.r);
+      batch.add('h', boxAt(dx + low[0] * 1.45, 0.45, dz + low[1] * 1.45, low[0] ? 0.5 : 1.1, 0.9, low[1] ? 0.5 : 1.1), PAL.wood);
+    }
+    if (p.t === 'shop') {
+      const L = shopLayout(p);
+      const dim = (along, deep) => [L.along[0] ? along : deep, L.along[1] ? along : deep];
+      const [cw, cd] = dim(2.7, 0.66);
+      batch.add('h', boxAt(L.counter.x, 0.55, L.counter.z, cw, 1.1, cd), PAL.wood);
+      batch.add('h', boxAt(L.counter.x, 1.13, L.counter.z, cw, 0.08, cd + 0.12), PAL.trim);
+      const [sw, sd] = dim(2.55, 0.42);
+      batch.add('h', boxAt(L.shelf.x, 1.25, L.shelf.z, sw, 2.1, sd), PAL.wood);
+      for (const y of [0.62, 1.18, 1.74]) {
+        const [bw, bd] = dim(2.55, 0.52);
+        batch.add('h', boxAt(L.shelf.x - L.n[0] * 0.05, y, L.shelf.z - L.n[1] * 0.05, bw, 0.05, bd), PAL.trim);
+      }
+      // A striped awning over the counter.
+      const [aw, ad] = dim(3.0, 1.15);
+      batch.add('h', boxAt(L.counter.x + L.n[0] * 0.15, 2.4, L.counter.z + L.n[1] * 0.15, aw, 0.06, ad), PAL.cloth);
+      const [fw, fd] = dim(3.0, 0.14);
+      batch.add('h', boxAt(L.counter.x + L.n[0] * 0.15 + L.s[0] * 0.55,
+        2.38, L.counter.z + L.n[1] * 0.15 + L.s[1] * 0.55, fw, 0.07, fd), PAL.linen);
+    }
+    if (p.t === 'storage') {
+      const L = storageLayout(p);
+      // A barrel at each end of the back wall; the crates in between are drawn by the view.
+      for (const side of [-1.5, 1.5]) {
+        const x = L.back.x + L.along[0] * side, z = L.back.z + L.along[1] * side;
+        batch.add('h', boxAt(x, 0.52, z, 0.62, 1.04, 0.62), PAL.wood);
+        batch.add('h', boxAt(x, 1.05, z, 0.68, 0.06, 0.68), PAL.trim);
+      }
     }
   }
   if (p.t === 'gate') {
@@ -602,12 +829,14 @@ export function ghost(t, r = 0) {
     return g;
   }
   const cells = footprint(t, 0, 0, 0);
+  const deco = !!PIECES[t].deco;         // a decoration has no walls to preview
   for (const c of cells) {
     if (c.hidden) continue;              // a preview must not give the secret away
     const f = new THREE.Mesh(BOX, m);
     f.scale.set(CELL - 0.15, 0.2, CELL - 0.15);
     f.position.set(c.x * CELL, 0.12, c.z * CELL);
     g.add(f);
+    if (deco) continue;
     for (let d = 0; d < 4; d++) {
       const nb = cells.some((o) => !o.hidden && o.x === c.x + DIRS[d][0] && o.z === c.z + DIRS[d][1]);
       if (nb) continue;
@@ -628,6 +857,35 @@ export function ghost(t, r = 0) {
   return g;
 }
 export function tintGhost(g, color) { for (const m of g.userData.mats) m.color.set(color); }
+
+// A translucent slab per cell with a bright rim, for a whole building in hand. The cells are
+// relative to the corner of the cell it was picked up by, and carry their own storey, so the
+// view can move and turn the group as one.
+export function ghostCells(cells) {
+  const g = new THREE.Group();
+  const fill = new THREE.MeshBasicMaterial({ color: PAL.ghostOk, transparent: true, opacity: 0.3, depthWrite: false });
+  const rim = new THREE.MeshBasicMaterial({ color: PAL.ghostOk, transparent: true, opacity: 0.95, depthWrite: false });
+  const T = 0.09, H = 0.3;
+  for (const c of cells) {
+    const x = (c.x + 0.5) * CELL, y = (c.y || 0) + 0.1, z = (c.z + 0.5) * CELL;
+    const slab = new THREE.Mesh(BOX, fill);
+    slab.scale.set(CELL - 0.12, 0.14, CELL - 0.12);
+    slab.position.set(x, y, z);
+    g.add(slab);
+    for (const [ox, oz, sx, sz] of [
+      [0, -CELL / 2, CELL, T], [0, CELL / 2, CELL, T],
+      [-CELL / 2, 0, T, CELL], [CELL / 2, 0, T, CELL],
+    ]) {
+      const bar = new THREE.Mesh(BOX, rim);
+      bar.scale.set(sx, H, sz);
+      bar.position.set(x + ox, y, z + oz);
+      g.add(bar);
+    }
+  }
+  g.userData.mats = [fill, rim];
+  g.renderOrder = 2;
+  return g;
+}
 
 // a red box over a piece about to be removed
 export function marker() {
@@ -666,15 +924,15 @@ export function figure() {
   return g;
 }
 
-// A townsperson: the same little peg shape, with a colour and one badge so a villager,
-// guard, royal, merchant or chef reads apart even in the cutaway view. A royal takes one
+// A townsperson: the same little peg shape, with a colour and one badge so a
+// guard, royal, merchant, chef, librarian, blacksmith or maid reads apart even in the cutaway view. A royal takes one
 // of four looks (king, queen, duke, baron) but stays the same kind of person. The body,
 // limbs and head are separate so the view can make them walk, talk, sit and stand. A chat
 // is shown by the two turning towards each other and gesturing, not by a bubble.
 export function npc(kind, variant) {
   const spec = kind === 'royal' && ROYALS[variant]
     ? { ...NPCS.royal, ...ROYALS[variant] }
-    : (NPCS[kind] || NPCS.villager);
+    : (NPCS[kind] || NPCS.maid);
   const g = new THREE.Group();
   g.name = 'npc-' + kind;
   const body = new THREE.Group(); g.add(body);
@@ -752,11 +1010,68 @@ export function npc(kind, variant) {
     add(BOX, PAL.apron, 0, 0.98, -0.18).scale.set(0.48, 0.64, 0.04);
     add(BOX, PAL.iron, 0.5, 1.15, -0.05).scale.set(0.05, 0.5, 0.05);   // a ladle
     add(BOX, PAL.iron, 0.5, 0.92, -0.05).scale.set(0.16, 0.08, 0.12);
+  } else if (spec.mark === 'librarian') {
+    add(new THREE.CylinderGeometry(0.24, 0.24, 0.08, 12), spec.hat, 0, 1.8, 0);
+    add(new THREE.CylinderGeometry(0.16, 0.18, 0.16, 12), spec.hat, 0, 1.9, 0);
+  } else if (spec.mark === 'smith') {
+    add(new THREE.CylinderGeometry(0.21, 0.22, 0.1, 12), spec.hat, 0, 1.78, 0);   // a dark cap
+    add(new THREE.CylinderGeometry(0.2, 0.2, 0.06, 12), spec.hat, 0, 1.66, 0);    // its band
+    add(BOX, PAL.leather, 0, 0.94, -0.18).scale.set(0.5, 0.72, 0.04);           // a leather apron
+    add(BOX, PAL.leather, 0, 1.3, -0.15).scale.set(0.22, 0.16, 0.04);           // its bib
+    // The hammer rides in the left hand, so the view's hammering gesture swings it and a
+    // borrowed library book in the other hand never gets in its way.
+    const hammer = new THREE.Group();
+    hammer.position.set(-0.03, -0.48, -0.06);
+    add(BOX, PAL.wood, 0, -0.05, 0, hammer).scale.set(0.05, 0.36, 0.05);        // the shaft
+    add(BOX, PAL.iron, 0, -0.25, 0, hammer).scale.set(0.24, 0.11, 0.13);        // the iron head
+    arms[0].add(hammer);
+  } else if (spec.mark === 'maid') {
+    // A maid's white cap over a band, and a crisp apron with a bib.
+    add(BOX, spec.hat, 0, 1.78, 0).scale.set(0.44, 0.05, 0.44);                 // cap band
+    add(new THREE.CylinderGeometry(0.15, 0.21, 0.13, 12), spec.hat, 0, 1.88, 0); // cap top
+    add(BOX, PAL.apron, 0, 0.96, -0.18).scale.set(0.48, 0.62, 0.04);            // apron
+    add(BOX, PAL.apron, 0, 1.28, -0.15).scale.set(0.22, 0.12, 0.04);            // its bib
   } else {
     add(new THREE.CylinderGeometry(0.25, 0.25, 0.08, 10), spec.hat, 0, 1.79, 0);
     add(BOX, PAL.wood, 0, 1.1, 0.3).scale.set(0.46, 0.56, 0.3);         // a pack on the back
     add(BOX, PAL.cloth, 0.45, 0.86, 0).scale.set(0.3, 0.34, 0.24);      // a satchel
   }
-  g.userData = { body, legs, arms, head, variant: kind === 'royal' ? variant : null };
+  // A book only shows in the hand while someone is actually carrying one, so the view
+  // toggles this group rather than every person being built with a book.
+  const book = new THREE.Group();
+  book.name = 'npc-book';
+  book.position.set(0, -0.5, -0.08);
+  book.visible = false;
+  add(BOX, PAL.gem, 0, 0, 0, book).scale.set(0.3, 0.07, 0.24);         // the cover
+  add(BOX, PAL.linen, 0, 0.045, 0, book).scale.set(0.25, 0.03, 0.19);   // the pages
+  arms[1].add(book);
+  // A tidying maid sweeps with a broom in the sweeping hand; hidden until job === 'maid'.
+  let broom = null;
+  if (kind === 'maid') {
+    broom = new THREE.Group();
+    broom.name = 'npc-broom';
+    broom.position.set(0.02, -0.46, -0.02);
+    add(BOX, PAL.wood, 0, -0.25, 0, broom).scale.set(0.05, 0.5, 0.05);     // the handle
+    add(BOX, PAL.cloth, 0, -0.52, 0, broom).scale.set(0.24, 0.08, 0.14);   // the bristles
+    broom.visible = false;
+    arms[1].add(broom);
+  }
+  // A plate only shows in the hand while a chef is carrying one to or from a table.
+  const plate = new THREE.Group();
+  plate.name = 'npc-plate';
+  plate.position.set(0, -0.46, -0.1);
+  plate.visible = false;
+  add(new THREE.CylinderGeometry(0.14, 0.11, 0.035, 12), PAL.linen, 0, 0, 0, plate);
+  add(BOX, PAL.flame, 0, 0.03, 0, plate).scale.set(0.12, 0.03, 0.12);   // a little food on top
+  arms[0].add(plate);
+  // A merchant carries one crate from the stock room to the shop.
+  const crate = new THREE.Group();
+  crate.name = 'npc-crate';
+  crate.position.set(0, -0.5, -0.12);
+  crate.visible = false;
+  add(BOX, PAL.wood, 0, 0, 0, crate).scale.set(0.48, 0.4, 0.48);
+  add(BOX, PAL.trim, 0, 0.14, 0, crate).scale.set(0.5, 0.05, 0.5);
+  arms[0].add(crate);
+  g.userData = { body, legs, arms, head, book, broom, plate, crate, variant: kind === 'royal' ? variant : null };
   return g;
 }

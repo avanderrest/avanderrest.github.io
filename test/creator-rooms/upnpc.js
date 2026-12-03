@@ -63,7 +63,9 @@ if (!states[0] || !states[0].path.some((p) => p[2] === 1))
   problems.push(`the route never changes storey: ${JSON.stringify(states[0] && states[0].path)}`);
 
 let settled = false, sawClimb = false, peak = 0, last = '';
-for (let i = 0; i < 300 && !settled; i++) {
+// The route through the winder alone takes about seven seconds, so the whole trip can run
+// past fifteen; the budget rides it out the way npc.behave rides out chained chats.
+for (let i = 0; i < 480 && !settled; i++) {
   R.animateNpcs(0.05);
   states = R.npcStates();
   const s = states[0], actor = findActor(royal);

@@ -4,11 +4,12 @@
    The movement is a view detail, so this case drives the animation directly. */
 const R = window.__rooms;
 const problems = [];
+R.restart(true);                 // a clean slate: a puddle from an earlier case must not keep the maid mopping
 R.sim.load([]);
 R.setMode('build');
 R.pick('hall'); R.tapCell(3, 9, true);
 R.setTool('npc');
-R.ui.npc = 'villager'; R.tapCell(3, 9, true);
+R.ui.npc = 'maid'; R.tapCell(3, 9, true);
 R.ui.npc = 'guard'; R.tapCell(4, 9, true);
 R.draw();
 
@@ -17,7 +18,7 @@ let talked = false, walked = false, sat = false, onBench = false, facingRoom = f
 let walkedToSeat = false, satAfterWalk = false, walkedToPerson = false, closeTalk = false, farTalk = false;
 let crossedWall = false, cutCorner = false, badPath = false;
 const seatGoals = new Set(), wasCell = new Map();
-for (let i = 0; i < 120; i++) {
+for (let i = 0; i < 240; i++) {          // long enough to ride out chained chats
   R.animateNpcs(0.5);
   const people = R.npcStates();
   const talkers = people.filter((p) => p.mode === 'talk' && p.partner);

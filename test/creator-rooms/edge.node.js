@@ -9,8 +9,8 @@ const edge = (L, axis, gx, gz) => L.edges.find((e) => e.axis === axis && e.gx ==
 
 export default function () {
   const problems = [];
-  if (TYPES.slice(-2).join(',') !== 'window,torch')
-    problems.push(`the new wall tools were not appended to the link types: ${TYPES.join(',')}`);
+  if (TYPES.indexOf('window') < 0 || TYPES.indexOf('torch') !== TYPES.indexOf('window') + 1)
+    problems.push(`the wall tools moved in the link types: ${TYPES.join(',')}`);
   for (const t of ['window', 'torch']) {
     if (!PIECES[t] || !PIECES[t].edge || !PALETTE.includes(t))
       problems.push(`${t} has no strip button as a wall tool`);

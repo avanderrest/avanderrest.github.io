@@ -6,8 +6,11 @@ R.sim.load([]);
 R.setMode('build');
 
 const buttons = [...document.querySelectorAll('.lr-piece')].map((b) => b.dataset.piece);
+// The Stairs is a room, but it sits at the end of the wall-tools panel rather than in the
+// Castle row, so it comes last here too.
 const expected = ['corridor', 'hall', 'dormitory', 'barracks', 'throne_room', 'kitchen',
-  'stairs', 'library', 'armoury', 'arch', 'hidden_door', 'window', 'torch'];
+  'library', 'armoury', 'home_bedroom', 'home_kitchen', 'home_dining', 'shop',
+  'storage', 'path', 'tree', 'shrub', 'flowers', 'arch', 'hidden_door', 'window', 'shop_window', 'torch', 'stairs'];
 if (buttons.join(',') !== expected.join(','))
   problems.push(`the strip changed: ${buttons.join(',')}`);
 for (const t of ['corner', 'junction', 'crossing'])

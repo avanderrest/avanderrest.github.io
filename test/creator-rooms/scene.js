@@ -89,14 +89,15 @@ const zeroed = () => { let z = 0; const a = upper.instanceMatrix.array; for (let
 const cutBuild = zeroed();
 if (!(cutBuild > upper.count * 0.4)) problems.push(`build mode hid ${cutBuild} of ${upper.count} upper bricks`);
 
-// walk in, hold W for a second: the figure goes north out of the first room
+// walk in, hold W until the figure has clearly moved north (frame rate can vary in a
+// headless run, so wait on the walk itself rather than a fixed second)
 R.setMode('walk');
 const z0 = R.sim.player.z;
 dispatchEvent(new KeyboardEvent('keydown', { key: 'w' }));
-await wait(1000);
+for (let i = 0; i < 40 && z0 - R.sim.player.z < 2; i++) await wait(100);
 dispatchEvent(new KeyboardEvent('keyup', { key: 'w' }));
 const z1 = R.sim.player.z;
-if (!(z0 - z1 > 2)) problems.push(`W for a second moved the figure ${(z0 - z1).toFixed(2)}`);
+if (!(z0 - z1 > 2)) problems.push(`W moved the figure ${(z0 - z1).toFixed(2)}`);
 R.draw();
 const hero = R.three.hero.position, P = R.sim.player;
 if (Math.hypot(hero.x - P.x, hero.z - P.z) > 0.01) problems.push('the figure is not where the sim has it');
@@ -111,5 +112,5 @@ R.setMode('build');
 return JSON.stringify({
   pass: !problems.length,
   detail: (problems.length ? problems.join(' | ') + ' -- ' : '') +
-    `${colours.size} colours; ${R.sim.pieces.length} pieces, ${reach} cells reachable, ${L.edges.length} edges, ${bricks} instances, ${torches.length} torches on walls; upper bricks hidden: build ${cutBuild}/${upper.count}, walk ${cutWalk}, first person ${cutFirst}; W for 1s walked ${(z0 - z1).toFixed(2)}`,
+    `${colours.size} colours; ${R.sim.pieces.length} pieces, ${reach} cells reachable, ${L.edges.length} edges, ${bricks} instances, ${torches.length} torches on walls; upper bricks hidden: build ${cutBuild}/${upper.count}, walk ${cutWalk}, first person ${cutFirst}; W walked ${(z0 - z1).toFixed(2)}`,
 });

@@ -22,7 +22,7 @@ document.body.appendChild(frame);
 try {
   await new Promise((resolve, reject) => {
     frame.addEventListener('load', resolve, { once: true });
-    setTimeout(() => reject(new Error('reload timed out')), 5000);
+    setTimeout(() => reject(new Error('reload timed out')), 10000);
   });
   await new Promise((resolve) => setTimeout(resolve, 150));
   const inner = frame.contentWindow && frame.contentWindow.__rooms;

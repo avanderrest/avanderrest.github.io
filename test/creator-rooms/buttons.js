@@ -11,7 +11,7 @@ R.setMode('build');
 
 R.pick('corridor'); R.tapCell(5, 10, true);
 R.pick('hall'); R.tapCell(3, 9, true);
-R.setTool('npc'); R.ui.npc = 'villager'; R.tapCell(5, 10, true);
+R.setTool('npc'); R.ui.npc = 'maid'; R.tapCell(5, 10, true);
 
 const save = document.getElementById('btn-save');
 save.click();

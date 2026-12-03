@@ -4,19 +4,23 @@
 import { createCastle, encode, decode } from '../../creator-rooms/sim.js';
 import { PIECES, TYPES, PALETTE, footprint, seats } from '../../creator-rooms/pieces.js';
 
-const NEW = ['dormitory', 'barracks', 'throne_room', 'kitchen', 'stairs', 'library', 'armoury'];
-const TAIL = [...NEW, 'window', 'torch'];   // wall tools were appended after the rooms
-const SEATS = { dormitory: 2, barracks: 4, throne_room: 1, kitchen: 1, stairs: 0, library: 1, armoury: 1 };
+const ROOMS = ['dormitory', 'barracks', 'throne_room', 'kitchen', 'stairs', 'library', 'armoury'];
+const BASE = ['gate', 'corridor', 'corner', 'hall', 'junction', 'crossing', 'hidden_door', 'arch',
+  ...ROOMS, 'window', 'torch'];
+const NEW = [...ROOMS, 'home_bedroom', 'home_kitchen', 'home_dining', 'shop', 'storage'];
+const SEATS = { dormitory: 2, barracks: 4, throne_room: 1, kitchen: 1, stairs: 0, library: 1, armoury: 1,
+  home_bedroom: 2, home_kitchen: 1, home_dining: 4, shop: 0, storage: 0 };
 const SPOTS = {
   dormitory: [1, 1], barracks: [7, 1], throne_room: [1, 5], kitchen: [7, 5],
   stairs: [6, 10], library: [1, 3], armoury: [7, 3],
+  home_bedroom: [1, 8], home_kitchen: [4, 8], home_dining: [7, 8], shop: [1, 10], storage: [4, 10],
 };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 export default function () {
   const problems = [];
-  if (TYPES.slice(-TAIL.length).join(',') !== TAIL.join(','))
-    problems.push(`link types were not appended: ${TYPES.join(',')}`);
+  if (TYPES.slice(0, BASE.length).join(',') !== BASE.join(','))
+    problems.push(`existing link types were reordered: ${TYPES.join(',')}`);
 
   for (const t of NEW) {
     if (!PALETTE.includes(t)) problems.push(`${t} is missing from the strip`);
@@ -46,7 +50,7 @@ export default function () {
   }
 
   const c = createCastle({});
-  c.place('corridor', 5, 10, 0);
+  c.place('corridor', 10, 10, 0);
   for (const t of NEW) {
     const [x, z] = SPOTS[t];
     if (c.place(t, x, z, 0) < 0) problems.push(`${t} did not fit at ${x},${z}`);

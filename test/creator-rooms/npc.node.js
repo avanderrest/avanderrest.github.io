@@ -13,14 +13,15 @@ export default function () {
   c.place('hall', 3, 9, 0);
   for (const [x, z] of [[5, 9], [5, 8], [4, 8], [3, 8]]) c.place('corridor', x, z, 0);
 
-  if (NPC_TYPES.join(',') !== 'villager,guard,royal,merchant,chef')
+  // NPC_TYPES order is packed into share links; a new kind appends at the end, never reorders.
+  if (NPC_TYPES.join(',') !== 'guard,royal,merchant,chef,librarian,blacksmith,maid')
     problems.push(`the people in a link changed: ${NPC_TYPES.join(',')}`);
   if (ROYAL_VARIANTS.join(',') !== 'king,queen,duke,baron')
     problems.push(`royal looks changed: ${ROYAL_VARIANTS.join(',')}`);
 
-  if (c.fitsNpc('villager', 12, 12).ok) problems.push('a person stood on bare plate');
-  if (!c.fitsNpc('villager', 5, 10).ok) problems.push('a person could not stand in a room');
-  c.placeNpc('villager', 5, 10, 1);
+  if (c.fitsNpc('maid', 12, 12).ok) problems.push('a person stood on bare plate');
+  if (!c.fitsNpc('maid', 5, 10).ok) problems.push('a person could not stand in a room');
+  c.placeNpc('maid', 5, 10, 1);
   c.placeNpc('guard', 3, 9);
   const random = Math.random;
   try {
@@ -31,15 +32,16 @@ export default function () {
   } finally { Math.random = random; }
   c.placeNpc('merchant', 4, 10, 3);
   c.placeNpc('chef', 3, 8);
+  c.placeNpc('blacksmith', 3, 10);
   const looks = [c.npcs[2].v, c.npcs[3].v];   // Undo may reorder the list later
-  if (c.npcs.length !== 6) problems.push(`placed ${c.npcs.length} people, wanted 6`);
+  if (c.npcs.length !== 7) problems.push(`placed ${c.npcs.length} people, wanted 7`);
   if (c.npcs[2].v !== 'king' || c.npcs[3].v !== 'duke')
     problems.push(`royals got ${c.npcs[2].v} and ${c.npcs[3].v}, wanted king and duke`);
   if (!c.npcs.every((n) => n.t !== 'royal' || ROYAL_VARIANTS.includes(n.v)))
     problems.push('a royal was left without a look');
   if (c.npcs.some((n) => n.t !== 'royal' && 'v' in n))
     problems.push('a non-royal was given a crown');
-  if (c.fitsNpc('villager', 5, 10).ok) problems.push('two people shared one cell');
+  if (c.fitsNpc('maid', 5, 10).ok) problems.push('two people shared one cell');
   if (c.placeNpc('king', 0, 0) >= 0) problems.push('a variant was placed as its own type');
   if (c.placeNpc('wizard', 0, 0) >= 0) problems.push('an unknown person was added');
 
@@ -66,14 +68,14 @@ export default function () {
   } finally { Math.random = random; }
 
   c.removeNpc(3, 9);
-  if (c.npcs.length !== 5 || c.npcAt(3, 9) >= 0) problems.push('Remove did not take the person away');
+  if (c.npcs.length !== 6 || c.npcAt(3, 9) >= 0) problems.push('Remove did not take the person away');
   c.undo();
-  if (c.npcs.length !== 6 || c.npcs[1].t !== 'guard' || 'v' in c.npcs[1])
+  if (c.npcs.length !== 7 || c.npcs[1].t !== 'guard' || 'v' in c.npcs[1])
     problems.push('Undo did not bring the person back');
   c.removeAt(5, 10);
-  if (c.npcs.length !== 5) problems.push('taking a room left a person standing on bare plate');
+  if (c.npcs.length !== 6) problems.push('taking a room left a person standing on bare plate');
   c.undo();
-  if (c.npcs.length !== 6 || c.pieceAt(5, 10) < 0) problems.push('Undo lost the room or its person');
+  if (c.npcs.length !== 7 || c.pieceAt(5, 10) < 0) problems.push('Undo lost the room or its person');
 
   return {
     pass: !problems.length,

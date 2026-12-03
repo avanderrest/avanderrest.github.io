@@ -60,12 +60,12 @@ if (R.light.shade < 0.999 || R.three.scene.background.getHexString() !== settled
 R.sim.load([]);
 R.setMode('build');
 R.pick('corridor'); R.tapCell(5, 10, true);
-R.setTool('npc'); R.ui.npc = 'villager'; R.tapCell(5, 10, true);
+R.setTool('npc'); R.ui.npc = 'maid'; R.tapCell(5, 10, true);
 R.draw();
 R.setTime('day');
 R.advanceClock(300);
 R.animateNpcs(0.05);
-if (R.npcStates()[0].night !== true) problems.push('the automatic night did not reach the villagers');
+if (R.npcStates()[0].night !== true) problems.push('the automatic night did not reach the maids');
 
 return JSON.stringify({
   pass: !problems.length,

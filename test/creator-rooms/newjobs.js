@@ -33,7 +33,7 @@ for (let i = 0; i < jobs.length; i++) {
 
 const confirmed = jobs.map(() => false), last = [], seen = [];
 const gestureOk = (kind, u) => !u || !u.arms ? false
-  : kind === 'royal' ? u.arms[1].rotation.z < -1 : u.arms[0].rotation.x < -0.9;
+  : kind === 'royal' ? u.arms[1].rotation.z < -1 : u.arms[0].rotation.x > 0.9;   // task arms reach forward
 for (let f = 0; f < 200 && confirmed.some((v) => !v); f++) {
   R.animateNpcs(0.05);
   states = R.npcStates();

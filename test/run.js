@@ -285,6 +285,13 @@ function openWs(url) {
     const watch = await send('Page.addScriptToEvaluateOnNewDocument', { source: '(' + drawWatch.toString() + ')();' }, true);
     await send('Page.navigate', { url: `http://127.0.0.1:${port}${urlFor(suite.slug)}` }, true);
     await sleep(2500);
+    // A big module can miss the fixed wait when the machine is loaded: give the game's
+    // handle (lib/debug.js also sets __game) up to ten more seconds to show up.
+    for (let i = 0; i < 20; i++) {
+      const r = await send('Runtime.evaluate', { expression: '!!window.__game', returnByValue: true }, true);
+      if (r.result && r.result.result && r.result.result.value) break;
+      await sleep(500);
+    }
     if (watch.result) await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: watch.result.identifier }, true);
     for (const file of suite.cases) {
       const src = fs.readFileSync(path.join(__dirname, suite.slug, file), 'utf8');
