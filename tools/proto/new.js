@@ -39,7 +39,7 @@ const SHAPE_INFO = {
   economy: 'resources, costs, a clock, upkeep — shops, farms, stalls',
   puzzle: 'a board or levels, discrete moves, a budget — marble-run, the-wizards-muddle',
   arcade: 'real time, lives, a score — wizz-delivery, toy-racers',
-  story: 'scenes, choices, what is carried — lantern-deep, wayside',
+  story: 'scenes, choices, what is carried — lantern-deep, willow-mere',
 };
 
 // Words that point at the material a game is made of. A description that says "market",

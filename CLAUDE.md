@@ -56,10 +56,6 @@ not in `notes/`, once it is general enough to use twice.
   `willow-mere/` adds `art.js` (the lay of the land and its textures, painted in code) and `models.js`
   (every model from three.js primitives, no image files), and vendors its own three.js in `vendor/three/`:
   since 2026-12-03 the lake is a three.js scene;
-  `wayside/` adds `sprites.js` (a classic script: all its pixel art, and `PEOPLE`), `scene.js` (the
-  land in three.js from a follow camera since 2026-12-03, the sprites as cut-outs) and `models.js`
-  (buildings, people and the lookout hill as pixel-textured low-poly models), and vendors its own
-  three.js in `vendor/three/`;
   `lantern-deep/` adds `content.js`, `tell.js` (the built-in storyteller), `prompt.js` + `dm.js` +
   `dm-worker.js` (an optional language model run in the browser through WebLLM from jsDelivr),
   `player.js` (the AI hero for its Dungeon Master's mode, and the tests' bot), `editor.js` (that
@@ -106,7 +102,7 @@ the existing folders rather than inventing a new shape.
   what is built: plans for changes not made yet go in `ideas/for later` (the only file in
   `ideas/`), and come out of there once done.
 - `index.html` loads `<script type="module" src="view.js"></script>` (after any classic
-  scripts it needs first, such as Wayside's `sprites.js`).
+  scripts it needs first).
 
 **The old shape** (only `image-studio` now): classic scripts, each a block comment saying
 what it is, then `(() => { 'use strict'; ... })()`, sharing what they need on `window`.
@@ -136,7 +132,7 @@ Either way:
 - A generated world takes its seed from the URL (`lib/seed.js`: `#seed=123`), so a
   world can be shared as a link. Lay each part out from its own stream
   (`streamFor(seed, 'ch' + i)`) when it is generated lazily, so the world depends on
-  the seed alone and not on how the player got there. Wayside, Hearthvale, Route Builder
+  the seed alone and not on how the player got there. Hearthvale, Route Builder
   and Neon Roll do this; Hollowmarch's board is fixed, so its seed picks the waves.
 
 ## Adding a tile to the wall
@@ -161,7 +157,7 @@ landscape in a photograph frame instead of as a poster. A portrait poster droppe
 
 Every folder is named after its game's display name, so the slug and the tile's `title`
 agree: `backing-band`, `blackout`, `donut-works`, `hearthvale`, `hollowmarch`, `image-studio`, `lantern-deep`, `letters-to-ashfield`, `machine-imaginaire`, `marble-run`, `my-little-kitchen`, `neon-roll`, `physics-playground`, `pocket-pal`, `route-builder`,
-`the-wizards-muddle`, `tithe`, `toy-racers`, `toy-train`, `wayside`, `willow-mere`, `wizz-delivery`. Name a new folder the same way.
+`the-wizards-muddle`, `tithe`, `toy-racers`, `toy-train`, `willow-mere`, `wizz-delivery`. Name a new folder the same way.
 
 If a game is renamed, rename its folder, thumbnail and `test/` folder with it, and carry its
 `localStorage` keys across once on load (`store(newKey, { was: [oldKey] })`). The eight
@@ -245,7 +241,7 @@ it should carry the numbers. After the cases the runner saves `test/_shots/<slug
 `desktop.png` and `phone.png` (a first visit, storage cleared) and checks the page
 has no sideways scroll at 390px. See `test/README.md`.
 
-Each game exposes a debug handle on `window` (`window.__hearthvale`, `window.__wayside`,
+Each game exposes a debug handle on `window` (`window.__hearthvale`, `window.__mere`,
 `window.__shop`, …), also as `window.__game`, holding the live state and its verbs.
 Use it rather than synthetic clicks on a canvas, and keep exposing one from new
 projects (`expose()` from `lib/debug.js`).

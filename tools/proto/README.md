@@ -28,7 +28,7 @@ interface and the same checker; the difference is where `BRIEF.md` comes from.
 | `economy` | rounds, resources, costs, a clock, upkeep | neon-dark, furrow | a stall: buy, serve, pay |
 | `puzzle` | a board, discrete moves, a budget | marble-run, the-wizards-muddle, letters-to-ashfield | three locked gardens |
 | `arcade` | real time, input, lives, a score | wizz-delivery, toy-racers, hollowmarch | three lanes, falling crates |
-| `story` | scenes, choices, what is carried | lantern-deep, wayside, willow-mere | a lighthouse and one night |
+| `story` | scenes, choices, what is carried | lantern-deep, willow-mere | a lighthouse and one night |
 
 A shape is about the *material* of the game, not its setting. A shop and a farm are both
 economy; a detective and a dungeon are both story if the choice is the game, puzzle if the

@@ -228,11 +228,6 @@ never arrive.
   wave 7 is the first with a troll and a sapper.
 - **hollowmarch/teeth** — building only what wave 1 requires has to last two waves and
   fall by wave 12, so the horde neither flattens a sensible start nor has no teeth.
-- **wayside/chapters** — a few hundred generated chapters, each with a full barrier and one
-  way through, its key pieces and a pedlar actually dealt (the scatter gives up after sixty
-  tries, so a crowded chapter could lose its hermit), a campfire, and lighthouses on time.
-- **wayside/art** — every sprite, spent sprite and ground the game names draws something;
-  a misspelt name is a blank tile, not an error.
 - **hearthvale/bot** — three weeks on three seeds through the real verbs: the free bedroom
   and two people, then a woodcutter, a field, a mason's yard, wells and barns, more bedrooms as
   the beds fill, whatever renown opens next, and furniture once the barn can spare it. The

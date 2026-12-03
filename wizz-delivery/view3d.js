@@ -51,7 +51,7 @@ export async function createWorld3d(o) {
   // ---------- renderer and scene ----------
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;   // r186 dropped PCFSoftShadowMap; this is the soft default now
   const gl = renderer.domElement;
   gl.className = 'gl';
   host.insertBefore(gl, before);
