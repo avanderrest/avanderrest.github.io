@@ -108,6 +108,17 @@ export function createRoll({ save, on = () => {}, pickSeed = () => (Math.random(
   const BIG_WAVE = 0.25;                    // share of big waves, in the Gaps mode's kicker run-ins
   const LAUNCH_KEEP = 0.93;                 // share of cruising speed a ball still has where it leaves a big hill
   const REACH_FIT = 0.95;                   // how far along a cruising flight's reach the next big hill's far side sits
+  /* Shards within MAGNET px of the ball are drawn into it at MAGNET_PULL px/s (on top of the
+     ball's own speed). Placed by the hill alone, with no pull, under 5% were ever picked up:
+     the ball flies most of a run, on paths that differ every time. */
+  const MAGNET = 170, MAGNET_PULL = 600;
+  /* Shard columns (2026-12-03, Amber: shards were "only at the bottom and there's quite a lot
+     of them"; by then a run spent most of its time 200-350 m up the gold-rail stack, far over
+     them). One every SHARD_EVERY px, placed SHARD_AHEAD px in front of the ball at the ball's
+     own level: from SHARD_FLOOR over the rail line just under it (or the ground), leaning
+     forwards up SHARD_COLUMN, so a flight crossing it at any height meets one or two. Now and
+     then (SHARD_LURE) a row of three on the line above, worth that line's number plus two. */
+  const SHARD_EVERY = [3200, 5200], SHARD_FLOOR = 140, SHARD_COLUMN = 900, SHARD_AHEAD = 4500, SHARD_LURE = 0.35;
   const PERFECT_KICK = 70;                  // px/s a Perfect adds
   const FEVER_STREAK = 3, FEVER_TIME = 6;   // Perfects in a row to ignite, and how long it burns
   const FEVER_KICK = 220, FEVER_PUSH = 180; // px/s on ignition, px/s² while burning
@@ -258,6 +269,10 @@ export function createRoll({ save, on = () => {}, pickSeed = () => (Math.random(
     }
     const pads = [];                        // Snakes & Ladders: { x0, x1, kind: 'ladder' | 'snake', used }
     const padRnd = mulberry32(seed ^ 0x9ad5);  // pads have their own dice, so the hills are the old Gaps mode's
+    /* Shards on the hills have their own dice, so placing them never changes a seed's hills.
+       Since 2026-12-03 there are far fewer of them, and none in Air Time: there shards are
+       placed as the run goes, at the ball's own level (see placeShards). */
+    const shardRnd = mulberry32(seed ^ 0x5a4d);
     let x = LEAD_FROM, y = 0, last = '', atValley = false;
     /* The track wanders around y = 0 in waves rather than drifting down: every
        crest, valley and lip is picked as a height above or below 0, not relative
@@ -409,9 +424,9 @@ export function createRoll({ save, on = () => {}, pickSeed = () => (Math.random(
         pads.push({ x0: at, x1: at + PAD_W, kind: padRnd() < LADDER_SHARE ? 'ladder' : 'snake', used: false });
       }
       if (big && rnd() < 0.7) {
-        for (let i = 1; i <= 4; i++) shards.push({ x: crestX + i * 110, y: crestY + 90 - i * i * 8, got: false });
+        if (shardRnd() < 0.3 && !opts.rails) for (let i = 1; i <= 3; i++) shards.push({ x: crestX + i * 110, y: crestY + 90 - i * i * 8, got: false });
       } else if (!big && rnd() < 0.25) {
-        for (let i = 1; i <= 3; i++) shardOnTrack(x0 + w * (0.9 + i * 0.3));
+        if (shardRnd() < 0.25 && !opts.rails) for (let i = 1; i <= 3; i++) shardOnTrack(x0 + w * (0.9 + i * 0.3));
       }
       atValley = true;
       return crestX;
@@ -646,7 +661,7 @@ export function createRoll({ save, on = () => {}, pickSeed = () => (Math.random(
 
   function resetWorld(seed) {
     if (seed == null) seed = S.mode === 'sprint' ? SPRINT_SEED : pickSeed();
-    S.track = makeTrack(seed, { gaps: S.mode === 'ladders', pads: S.mode === 'ladders' });
+    S.track = makeTrack(seed, { gaps: S.mode === 'ladders', pads: S.mode === 'ladders', rails: S.mode === 'airtime' });
     S.ball = newBall();
     S.track.ground(S.ball.x, O);
     S.ball.y = O.y;
@@ -659,6 +674,8 @@ export function createRoll({ save, on = () => {}, pickSeed = () => (Math.random(
     });
     S.bestX = S.ball.x;
     S.seed = seed;
+    S.shardDice = mulberry32((seed ^ 0x3c6e) >>> 0);
+    S.nextShardX = S.ball.x + 1500 + S.shardDice() * 1500;
     on('reset', seed);
   }
 
@@ -767,15 +784,22 @@ export function createRoll({ save, on = () => {}, pickSeed = () => (Math.random(
     if (b.x > S.bestX + PROGRESS_PX) { S.bestX = b.x; S.noProgT = 0; } else S.noProgT += dt;
     if (S.fever > 0) S.fever = Math.max(0, S.fever - dt);
     T.extend(b.x + 7000);
+    placeShards();
 
     // shards
     const cx = b.x + b.offx, cy = b.y + b.offy, rr = (R + 14) * (R + 14);
     for (const sh of T.shards) {
-      if (sh.got || Math.abs(sh.x - cx) > 40) continue;
-      const dx = sh.x - cx, dy = sh.y - cy;
+      if (sh.got || Math.abs(sh.x - cx) > MAGNET || sh.line >= S.upperLines) continue;   // not on a rail line still to come
+      let dx = sh.x - cx, dy = sh.y - cy;
+      const d = Math.hypot(dx, dy);
+      if (d < MAGNET && d > 1) {                // drawn in: the ball is in the air most of a run, on no fixed path
+        const pull = Math.min(d, (MAGNET_PULL + Math.hypot(b.vx, b.vy)) * dt) / d;
+        sh.x -= dx * pull; sh.y -= dy * pull;
+        dx = sh.x - cx; dy = sh.y - cy;
+      }
       if (dx * dx + dy * dy < rr) {
         sh.got = true;
-        const v = S.fever > 0 ? 2 : 1;
+        const v = (sh.v || 1) * (S.fever > 0 ? 2 : 1);
         S.runShards += v; save.shards += v;
         burst(sh.x, sh.y, skinRGB(save.skin, S.t), 8, 160);
         sfx('shard');
@@ -798,6 +822,30 @@ export function createRoll({ save, on = () => {}, pickSeed = () => (Math.random(
     } else if (S.mode === 'race') {
       S.clock += dt;
       if (b.x >= RACE_M * PX_PER_M) finish('finish');
+    }
+  }
+
+  // shards ahead of the ball, at its level (see SHARD_EVERY)
+  const SQ = { y: 0, dy: 0, ddy: 0 };
+  function placeShards() {
+    const b = S.ball, T = S.track, r = S.shardDice;
+    while (S.nextShardX < b.x + SHARD_AHEAD) {
+      const X = S.nextShardX;
+      let base = T.ground(X, SQ) ? SQ.y : b.y - 300, line = -1;
+      if (S.mode === 'airtime') {
+        const k = Math.floor((b.y - T.upperY(X)) / UPPER_LAYER_SPACING);
+        if (k >= 0) { line = Math.min(k, S.upperLines - 1); base = T.upperY(X) + line * UPPER_LAYER_SPACING; }
+      }
+      const n = 4 + (r() * 3 | 0);
+      for (let i = 0; i < n; i++) T.shards.push({ x: X + i * 45, y: base + SHARD_FLOOR + i * SHARD_COLUMN / 5, got: false });
+      const up = line + 1;
+      if (S.mode === 'airtime' && r() < SHARD_LURE && up < S.upperLines) {
+        for (let i = 0; i < 3; i++) {
+          const LX = X + 700 + i * 100, Y = T.upperAt(LX, up);
+          if (Y != null) T.shards.push({ x: LX, y: Y + R, got: false, line: up, v: up + 2 });
+        }
+      }
+      S.nextShardX += SHARD_EVERY[0] + r() * (SHARD_EVERY[1] - SHARD_EVERY[0]);
     }
   }
 

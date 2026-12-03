@@ -69,11 +69,31 @@ Good feels like: a chain of Perfects where the ball barely touches down between 
 - Every track but Sprint's comes from a seed; the address carries the current one, so
   a link is the track in front of you. Sprint is always `SPRINT_SEED`.
 - Shards buy ball skins; nothing else carries between runs.
+- **Where shards are** (2026-12-03, Amber: "only at the bottom and there's quite a lot of
+  them"). After the balance pass a run spends most of its time 200-350 m up the gold-rail
+  stack, and the hill shards were never reached (0-4 picked up in two minutes). In Air Time
+  they are now placed as the run goes, `SHARD_AHEAD` in front of the ball at its own level:
+  a leaning column of 4-6 from just over the rail line under it (or the ground) every
+  `SHARD_EVERY` px, and sometimes (`SHARD_LURE`) a row on the line above worth line + 2. A
+  `MAGNET` draws in any within reach. About 50 a km, 30-50 picked up in two minutes. The
+  other modes keep fewer hill shards (still from their own dice, so no seed's hills move).
 
 ## Art bible
 
 - **Look:** synthwave. Black-violet sky, a striped sun, a magenta perspective grid, one
   glowing tube per zone colour (`ZONES`), changing every 400 m.
+- **Scenes** (2026-12-03, Amber asked for background options): the backdrop is picked on
+  the Scene card and saved as `scene`. Aurora Peaks (the default, free), Neon City, Autumn
+  Woods, Deep Sea, Vapor Plaza and Disco Floor, all painted in code in `SCENES`
+  (view.js), each `draw(g, w, h, z, now, camX)` so the card's previews reuse it. They need
+  not be neon (Amber, 2026-12-03, when Sunset Grid, Deep Space, Ocean Drive and then Winter
+  Village went), only dark: a dusk or night scene. The others are bought with shards like
+  balls (`SCENE_COSTS`, 80 to 600, owned ones in `scenesOwned`), locked until you have the
+  shards. `SCENES_FREE_FOR_TESTING` (false) opens them all free, with "free to test" on the
+  card; Amber tried them that way. `scenes.js` checks the buying with it off. Keep a new
+  one dark behind the track (`scenes.js` wants the backdrop's median luminance under 70)
+  and keep bright things (moons, suns) out of the top-left where the ball flies; add its
+  id and price to `SCENE_COSTS` too.
 - **Light:** everything is additive glow; the ball leaves a trail, Perfects burst lime,
   slams red, fever orange.
 - **Type:** wide display face for the title and grades, mono for numbers.

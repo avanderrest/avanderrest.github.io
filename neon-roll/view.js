@@ -10,6 +10,13 @@ import { expose } from '../lib/debug.js';
   const SAVE_KEY = 'neon-roll-save-v1';
   let pinned = readSeed();
   const pickSeed = () => { if (pinned != null) { const s = pinned; pinned = null; return s; } return newSeed() & 0x7fffffff; };
+  // the backdrops the Scene card offers (drawn by SCENES, further down) and their prices in
+  // shards, first the default, which is free; the others are bought like balls
+  const SCENE_COSTS = { aurora: 0, city: 80, woods: 150, sea: 250, vapor: 400, disco: 600 };
+  const SCENE_IDS = Object.keys(SCENE_COSTS);
+  // true opens every scene free (Amber tried them out that way, 2026-12-03); false: bought with shards
+  let SCENES_FREE_FOR_TESTING = false;
+  const sceneOwned = (id) => SCENES_FREE_FOR_TESTING || save.scenesOwned.includes(id);
   const save = freshSave();
   const nr = createRoll({ save, on: onEvent, pickSeed });
   const {
@@ -114,7 +121,7 @@ import { expose } from '../lib/debug.js';
   // ---------- save ----------
   function freshSave() {
     return {
-      v: 1, shards: 0, owned: ['cyan'], skin: 'cyan', sound: false, mode: 'airtime', opponentCount: 0,
+      v: 1, shards: 0, owned: ['cyan'], skin: 'cyan', scene: 'aurora', scenesOwned: ['aurora'], sound: false, mode: 'airtime', opponentCount: 0,
       best: { endless: { score: 0, dist: 0 }, airtime: { dist: 0, height: 0, air: 0 }, sprint: { time: 0 }, ladders: { time: 0 }, race: {} },
     };
   }
@@ -132,6 +139,11 @@ import { expose } from '../lib/debug.js';
         delete d.best.gaps;
         if (!MODES[d.mode] || d.mode !== 'airtime') d.mode = 'airtime';
         d.opponentCount = clamp(Number(d.opponentCount) || 0, 0, 3);
+        if (!Array.isArray(d.scenesOwned)) d.scenesOwned = [];
+        d.scenesOwned = d.scenesOwned.filter((id) => SCENE_IDS.includes(id));
+        if (!d.scenesOwned.includes('aurora')) d.scenesOwned.unshift('aurora');
+        // none from before scenes, one since removed, or (testing over) one never bought
+        if (!SCENE_IDS.includes(d.scene) || !(SCENES_FREE_FOR_TESTING || d.scenesOwned.includes(d.scene))) d.scene = 'aurora';
       }
     } catch (e) { /* private window or corrupt: start fresh */ }
     return d;
@@ -151,14 +163,13 @@ import { expose } from '../lib/debug.js';
   const $ = (id) => document.getElementById(id);
 
   let W = 800, H = 500, DPR = 1;
-  let sunCanvas = null;
 
   function resize() {
     const r = stage.getBoundingClientRect();
     W = Math.max(200, r.width); H = Math.max(160, r.height);
     DPR = Math.min(2, window.devicePixelRatio || 1);
     cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
-    sunCanvas = null;
+    sunCache.clear();
     snapCamera();
   }
 
@@ -412,89 +423,409 @@ import { expose } from '../lib/debug.js';
     return { tube: mix(a.tube, b.tube, t), sky: mix(a.sky, b.sky, t) };
   }
 
-  function buildSun(r) {
-    const c = document.createElement('canvas');
-    c.width = c.height = Math.ceil(r * 2 * DPR);
-    const g = c.getContext('2d');
-    g.scale(DPR, DPR);
-    const gr = g.createLinearGradient(0, 0, 0, r * 2);
-    gr.addColorStop(0, '#ffe36b'); gr.addColorStop(0.5, '#ff7a3d'); gr.addColorStop(1, '#ff2fd0');
-    g.fillStyle = gr;
-    g.beginPath(); g.arc(r, r, r, 0, Math.PI * 2); g.fill();
-    g.globalCompositeOperation = 'destination-out';
-    for (let i = 0; i < 7; i++) {
-      const y = r * (1.0 + i * 0.14), h = 1.5 + i * 1.6;
-      g.fillRect(0, y, r * 2, h);
-    }
-    return c;
-  }
-
   function ridge(u, k) {
     return (1 - Math.abs(Math.sin(u * 0.0023 + k))) * 0.55 +
       (1 - Math.abs(Math.sin(u * 0.0061 + k * 2.3))) * 0.3 +
       (1 - Math.abs(Math.sin(u * 0.017 + k * 4.1))) * 0.15;
   }
 
-  function drawBackdrop(z, now) {
-    const hz = H * 0.64;
-    const sky = ctx.createLinearGradient(0, 0, 0, hz);
-    sky.addColorStop(0, '#030108');
-    sky.addColorStop(1, rgba(z.sky, 1));
-    ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, W, H);
-
+  /* Scenes: the backdrop behind the track, picked from the Scene card (Amber, 2026-12-03:
+     "some new background options"). Each draws on context g, w x h, horizon at hz, with the
+     zone colours z and the camera's x for parallax, so the card can paint small previews with
+     the same code. All of them stay dark enough for the tube and the ball to glow over. */
+  const hash = (i, k = 0) => { const r = mulberry32(i * 2654435761 + k * 40503); return r(); };
+  const sunCache = new Map();
+  // a disc filled top to bottom with cols, with stripes cut from its lower half if striped
+  function sunDisc(r, cols, striped) {
+    const key = `${cols.join()}|${striped}|${Math.round(r)}|${DPR}`;
+    let c = sunCache.get(key);
+    if (c) return c;
+    c = document.createElement('canvas');
+    c.width = c.height = Math.ceil(r * 2 * DPR);
+    const g = c.getContext('2d');
+    g.scale(DPR, DPR);
+    const gr = g.createLinearGradient(0, 0, 0, r * 2);
+    cols.forEach((col, i) => gr.addColorStop(i / (cols.length - 1), col));
+    g.fillStyle = gr;
+    g.beginPath(); g.arc(r, r, r, 0, Math.PI * 2); g.fill();
+    if (striped) {
+      g.globalCompositeOperation = 'destination-out';
+      for (let i = 0; i < 7; i++) g.fillRect(0, r * (1.0 + i * 0.14), r * 2, 1.5 + i * 1.6);
+    }
+    sunCache.set(key, c);
+    return c;
+  }
+  function drawSun(g, x, y, r, cols, striped, glow) {
+    g.save();
+    g.globalAlpha = 0.85;
+    g.shadowColor = glow; g.shadowBlur = r * 0.4;
+    g.drawImage(sunDisc(r, cols, striped), x - r, y - r, r * 2, r * 2);
+    g.restore();
+  }
+  function skyFill(g, w, h, stops) {
+    const sky = g.createLinearGradient(0, 0, 0, h);
+    for (const [t, col] of stops) sky.addColorStop(t, col);
+    g.fillStyle = sky;
+    g.fillRect(0, 0, w, h);
+  }
+  function starField(g, w, top, camX, now, par = 0.01, alpha = 1) {
     for (const st of STARS) {
-      const x = ((st.x * W - CAM.x * 0.01) % W + W) % W;
-      ctx.fillStyle = `rgba(255,255,255,${0.35 + 0.35 * Math.sin(now * 0.0015 + st.p)})`;
-      ctx.fillRect(x, st.y * hz, st.s, st.s);
+      const x = ((st.x * w - camX * par) % w + w) % w;
+      g.fillStyle = `rgba(255,255,255,${(0.35 + 0.35 * Math.sin(now * 0.0015 + st.p)) * alpha})`;
+      g.fillRect(x, st.y * top, st.s, st.s);
     }
-
-    const r = Math.min(W, H) * 0.2;
-    if (!sunCanvas) sunCanvas = buildSun(r);
-    const sunX = W * 0.68, sunY = hz - r * 0.55;
-    ctx.save();
-    ctx.globalAlpha = 0.85;
-    ctx.shadowColor = 'rgba(255,90,160,0.8)'; ctx.shadowBlur = 40;
-    ctx.drawImage(sunCanvas, sunX - r, sunY - r, r * 2, r * 2);
-    ctx.restore();
-
-    // two ranges of wireframe mountains, far and near
-    const layers = [[0.05, 0.16, 1.7, 0.35], [0.12, 0.24, 5.2, 0.55]];
-    for (const [par, hgt, k, al] of layers) {
-      ctx.beginPath();
-      ctx.moveTo(0, hz);
-      for (let x = 0; x <= W + 8; x += 8) ctx.lineTo(x, hz - ridge(x + CAM.x * par, k) * H * hgt);
-      ctx.lineTo(W, hz);
-      ctx.closePath();
-      ctx.fillStyle = rgba([8, 3, 18], 0.92);
-      ctx.fill();
-      ctx.strokeStyle = rgba(z.tube, al * 0.7);
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
-    }
-
-    // the floor grid, running to the horizon
-    const floor = ctx.createLinearGradient(0, hz, 0, H);
-    floor.addColorStop(0, '#07020f'); floor.addColorStop(1, '#020006');
-    ctx.fillStyle = floor;
-    ctx.fillRect(0, hz, W, H - hz);
-    ctx.strokeStyle = rgba(z.tube, 0.16);
-    ctx.lineWidth = 1;
-    ctx.beginPath();
+  }
+  // the perspective floor grid running to the horizon
+  function floorGrid(g, w, h, hz, col, now, camX, alpha = 0.16) {
+    g.strokeStyle = rgba(col, alpha);
+    g.lineWidth = 1;
+    g.beginPath();
     const rows = 10, scroll = (now * 0.00025) % 1;
     for (let i = 0; i < rows; i++) {
-      const t = (i + scroll) / rows;
-      const y = hz + (H - hz) * t * t;
-      ctx.moveTo(0, y); ctx.lineTo(W, y);
+      const y = hz + (h - hz) * ((i + scroll) / rows) ** 2;
+      g.moveTo(0, y); g.lineTo(w, y);
     }
-    const vx = W / 2, sp = 70, off = ((CAM.x * 0.3) % sp + sp) % sp;
-    for (let x = -W * 2 - off; x <= W * 3; x += sp) {
-      ctx.moveTo(vx + (x - vx) * 0.04, hz);
-      ctx.lineTo(x, H);
+    const vx = w / 2, sp = 70, off = ((camX * 0.3) % sp + sp) % sp;
+    for (let x = -w * 2 - off; x <= w * 3; x += sp) { g.moveTo(vx + (x - vx) * 0.04, hz); g.lineTo(x, h); }
+    g.stroke();
+    g.strokeStyle = rgba(col, alpha * 3);
+    g.beginPath(); g.moveTo(0, hz); g.lineTo(w, hz); g.stroke();
+  }
+  function ranges(g, w, h, hz, camX, layers, fill, edge) {
+    for (const [par, hgt, k, al] of layers) {
+      g.beginPath();
+      g.moveTo(0, hz);
+      for (let x = 0; x <= w + 8; x += 8) g.lineTo(x, hz - ridge(x + camX * par, k) * h * hgt);
+      g.lineTo(w, hz);
+      g.closePath();
+      g.fillStyle = fill;
+      g.fill();
+      g.strokeStyle = rgba(edge, al * 0.7);
+      g.lineWidth = 1.2;
+      g.stroke();
     }
-    ctx.stroke();
-    ctx.strokeStyle = rgba(z.tube, 0.5);
-    ctx.beginPath(); ctx.moveTo(0, hz); ctx.lineTo(W, hz); ctx.stroke();
+  }
+
+  const SCENES = [
+    {
+      // curtains of aurora over sharp icy peaks, and the grid in cold light
+      id: 'aurora', name: 'Aurora Peaks',
+      draw(g, w, h, z, now, camX) {
+        const hz = h * 0.66;
+        skyFill(g, w, hz, [[0, '#010510'], [1, '#062038']]);
+        g.fillStyle = '#062038'; g.fillRect(0, hz, w, h - hz);
+        starField(g, w, hz, camX, now, 0.008, 0.8);
+        g.save();
+        g.globalCompositeOperation = 'lighter';
+        for (const [base, amp, col, sp] of [[0.22, 0.08, [80, 255, 170], 1], [0.32, 0.06, [170, 90, 255], 1.4], [0.15, 0.05, z.tube, 0.7]]) {
+          for (let x = 0; x <= w; x += 6) {
+            const u = x + camX * 0.02;
+            const y = h * (base + amp * Math.sin(u * 0.004 + now * 0.0003 * sp) + amp * 0.5 * Math.sin(u * 0.011 - now * 0.0005 * sp));
+            const len = h * (0.1 + 0.08 * (0.5 + 0.5 * Math.sin(u * 0.007 + now * 0.0007 * sp)));
+            const curtain = g.createLinearGradient(0, y, 0, y + len);
+            curtain.addColorStop(0, rgba(col, 0)); curtain.addColorStop(0.25, rgba(col, 0.09)); curtain.addColorStop(1, rgba(col, 0));
+            g.fillStyle = curtain;
+            g.fillRect(x, y, 6, len);
+          }
+        }
+        g.restore();
+        ranges(g, w, h, hz, camX, [[0.04, 0.22, 2.9, 0.5], [0.1, 0.3, 7.7, 0.8]], 'rgba(6,14,30,0.95)', [190, 230, 255]);
+        const floor = g.createLinearGradient(0, hz, 0, h);
+        floor.addColorStop(0, '#041426'); floor.addColorStop(1, '#010308');
+        g.fillStyle = floor; g.fillRect(0, hz, w, h - hz);
+        floorGrid(g, w, h, hz, [120, 220, 255], now, camX, 0.13);
+      },
+    },
+    {
+      // a skyline of towers in two depths, windows lit at random, blinking masts, a wet street
+      id: 'city', name: 'Neon City',
+      draw(g, w, h, z, now, camX) {
+        const hz = h * 0.7;
+        skyFill(g, w, hz, [[0, '#04020c'], [0.65, '#1a0630'], [1, '#5a0d4a']]);
+        starField(g, w, hz * 0.55, camX, now, 0.005, 0.6);
+        const r = Math.min(w, h) * 0.04;            // a small pale moon, up out of the ball's way
+        g.save(); g.globalAlpha = 0.6; g.shadowColor = 'rgba(200,220,255,0.5)'; g.shadowBlur = 16;
+        g.fillStyle = '#c9d4f5'; g.beginPath(); g.arc(w * 0.86, hz * 0.2, r, 0, Math.PI * 2); g.fill(); g.restore();
+        const sc = h / 500;
+        for (const [par, base, tall, dark, winA] of [[0.04, 46, 100, [14, 6, 28], 0.35], [0.1, 64, 160, [8, 3, 18], 0.7]]) {
+          const shift = camX * par;
+          let i = Math.floor((shift - 40) / (base * sc));
+          for (let x = i * base * sc - shift; x < w + base * sc; i++, x = i * base * sc - shift) {
+            const bw = base * sc * (0.7 + 0.3 * hash(i, par * 100)), bh = tall * sc * (0.35 + 0.65 * hash(i, 7 + par * 100));
+            const top = hz - bh;
+            g.fillStyle = rgba(dark, 1);
+            g.fillRect(x, top, bw, bh);
+            g.strokeStyle = rgba(z.tube, winA * 0.5); g.lineWidth = 1;
+            g.strokeRect(x + 0.5, top + 0.5, bw - 1, bh);
+            // windows: a few lit, in the zone colour or warm white
+            const cols = Math.max(1, Math.floor(bw / (9 * sc))), rowsN = Math.floor(bh / (12 * sc));
+            for (let cx = 0; cx < cols; cx++) for (let ry = 0; ry < rowsN; ry++) {
+              const hsh = hash(i * 131 + cx * 17 + ry, par * 1000);
+              if (hsh > 0.22) continue;
+              g.fillStyle = hsh < 0.08 ? rgba(z.tube, winA) : `rgba(255,214,150,${winA * 0.8})`;
+              g.fillRect(x + 3 * sc + cx * 9 * sc, top + 6 * sc + ry * 12 * sc, 4 * sc, 5 * sc);
+            }
+            if (hash(i, 99 + par) < 0.3) {         // a mast with a blinking light
+              g.fillStyle = rgba(dark, 1); g.fillRect(x + bw / 2 - 1, top - 16 * sc, 2, 16 * sc);
+              g.fillStyle = `rgba(255,60,80,${0.4 + 0.6 * (Math.sin(now * 0.004 + i) > 0.6)})`;
+              g.fillRect(x + bw / 2 - 2, top - 18 * sc, 4, 4);
+            }
+          }
+        }
+        const street = g.createLinearGradient(0, hz, 0, h);
+        street.addColorStop(0, '#12051f'); street.addColorStop(1, '#020006');
+        g.fillStyle = street; g.fillRect(0, hz, w, h - hz);
+        // reflections on the wet street: broken streaks that drift with the camera
+        for (let k = 0; k < 26; k++) {
+          const y = hz + (h - hz) * (0.06 + 0.94 * hash(k, 3) ** 1.6);
+          const x = ((hash(k, 5) * w * 1.5 - camX * 0.12) % (w * 1.5) + w * 1.5) % (w * 1.5) - w * 0.25;
+          g.fillStyle = rgba(k % 3 ? z.tube : [255, 200, 140], 0.1 + 0.1 * Math.sin(now * 0.002 + k));
+          g.fillRect(x, y, 30 + hash(k, 9) * 120, 1.5);
+        }
+        g.strokeStyle = rgba(z.tube, 0.45); g.lineWidth = 1;
+        g.beginPath(); g.moveTo(0, hz); g.lineTo(w, hz); g.stroke();
+      },
+    },
+    {
+      // dusk in a wood: three depths of trees, low fog drifting, leaves coming down
+      id: 'woods', name: 'Autumn Woods',
+      draw(g, w, h, z, now, camX) {
+        const hz = h * 0.72;
+        skyFill(g, w, hz, [[0, '#0d0814'], [0.6, '#2a1420'], [1, '#4a2620']]);
+        const glow = g.createRadialGradient(w * 0.7, hz, 0, w * 0.7, hz, h * 0.6);
+        glow.addColorStop(0, 'rgba(255,140,60,0.22)'); glow.addColorStop(1, 'rgba(255,140,60,0)');
+        g.fillStyle = glow; g.fillRect(0, 0, w, hz);
+        const sc = h / 500;
+        for (const [par, gap, size, col, base] of [[0.03, 46, 70, '#2e1a2a', 0], [0.07, 60, 105, '#1f0f16', 18], [0.13, 80, 150, '#0b0508', 40]]) {
+          const shift = camX * par, step = gap * sc;
+          g.fillStyle = col;
+          for (let i = Math.floor(shift / step) - 2, x = i * step - shift; x < w + step * 2; i++, x = i * step - shift) {
+            const th = size * sc * (0.6 + 0.5 * hash(i, par * 100)), tx = x + hash(i, 3 + par) * step * 0.6;
+            const gy = hz + base * sc * 0.06;
+            g.fillRect(tx - 2 * sc, gy - th * 0.45, 4 * sc, th * 0.45);       // trunk
+            if (hash(i, 5 + par) < 0.45) {                                      // a pine: three tiers
+              for (let k = 0; k < 3; k++) {
+                const tw = th * (0.32 - k * 0.07), ty = gy - th * (0.3 + k * 0.22);
+                g.beginPath(); g.moveTo(tx - tw, ty); g.lineTo(tx + tw, ty); g.lineTo(tx, ty - th * 0.36); g.fill();
+              }
+            } else {                                                            // a round crown of lumps
+              for (let k = 0; k < 5; k++) {
+                const a = k * 1.3 + i, rr = th * (0.16 + 0.06 * hash(i * 5 + k, par));
+                g.beginPath(); g.arc(tx + Math.cos(a) * th * 0.14, gy - th * 0.62 + Math.sin(a) * th * 0.12, rr, 0, Math.PI * 2); g.fill();
+              }
+            }
+          }
+          // fog between the layers
+          const fy = hz - size * sc * 0.15, fog = g.createLinearGradient(0, fy - 30 * sc, 0, fy + 30 * sc);
+          fog.addColorStop(0, 'rgba(180,140,150,0)'); fog.addColorStop(0.5, `rgba(180,140,150,${0.07 + 0.03 * Math.sin(now * 0.0004 + par * 50)})`); fog.addColorStop(1, 'rgba(180,140,150,0)');
+          g.fillStyle = fog; g.fillRect(0, fy - 30 * sc, w, 60 * sc);
+        }
+        const floor = g.createLinearGradient(0, hz, 0, h);
+        floor.addColorStop(0, '#120709'); floor.addColorStop(1, '#040203');
+        g.fillStyle = floor; g.fillRect(0, hz, w, h - hz);
+        // leaves falling, spinning, drifting left with the wind and past with the camera
+        const LEAF = ['rgba(214,96,40,0.75)', 'rgba(232,160,48,0.7)', 'rgba(170,48,36,0.75)'];
+        for (let k = 0; k < 34; k++) {
+          const sp = 0.03 + 0.04 * hash(k, 21), t = now * 0.001;
+          const y = ((hash(k, 22) * h + t * sp * 1400) % (h + 20)) - 10;
+          const x = (((hash(k, 23) * w * 1.3 - t * 40 - camX * (0.05 + sp)) % (w * 1.3)) + w * 1.3) % (w * 1.3) - w * 0.15 + Math.sin(t * 1.5 + k) * 12;
+          g.save(); g.translate(x, y); g.rotate(t * 2 + k); g.scale(1, Math.abs(Math.sin(t * 2.5 + k)) + 0.2);
+          g.fillStyle = LEAF[k % 3];
+          g.beginPath(); g.ellipse(0, 0, 4 * sc, 2.2 * sc, 0, 0, Math.PI * 2); g.fill();
+          g.restore();
+        }
+      },
+    },
+    {
+      // under the sea: light shafts from the surface, kelp swaying, bubbles and small shoals
+      id: 'sea', name: 'Deep Sea',
+      draw(g, w, h, z, now, camX) {
+        skyFill(g, w, h, [[0, '#0b3550'], [0.45, '#06192e'], [1, '#01050c']]);
+        const t = now * 0.001, sc = h / 500;
+        g.save();
+        g.globalCompositeOperation = 'lighter';
+        for (let k = 0; k < 6; k++) {                 // shafts of light, swaying
+          const x0 = ((hash(k, 31) * w * 1.4 - camX * 0.01) % (w * 1.4) + w * 1.4) % (w * 1.4) - w * 0.2;
+          const sway = Math.sin(t * 0.3 + k * 2) * 30 * sc, wd = (20 + 40 * hash(k, 32)) * sc;
+          const shaft = g.createLinearGradient(0, 0, 0, h * 0.8);
+          shaft.addColorStop(0, `rgba(140,220,255,${0.06 + 0.03 * Math.sin(t * 0.7 + k)})`); shaft.addColorStop(1, 'rgba(140,220,255,0)');
+          g.fillStyle = shaft;
+          g.beginPath(); g.moveTo(x0, 0); g.lineTo(x0 + wd, 0); g.lineTo(x0 + wd * 2.5 + sway + 120 * sc, h * 0.8); g.lineTo(x0 + sway + 120 * sc, h * 0.8); g.fill();
+        }
+        g.restore();
+        // shoals of little fish, drifting the other way
+        for (let s = 0; s < 3; s++) {
+          const cx = ((hash(s, 41) * w * 1.6 + t * 25 * (s + 1) - camX * 0.04) % (w * 1.6) + w * 1.6) % (w * 1.6) - w * 0.3;
+          const cy = h * (0.3 + 0.35 * hash(s, 42)) + Math.sin(t * 0.5 + s) * 10 * sc;
+          g.fillStyle = `rgba(110,170,200,${0.18 + 0.1 * s / 3})`;
+          for (let f = 0; f < 9; f++) {
+            const fx = cx + (hash(s * 20 + f, 43) - 0.5) * 90 * sc, fy = cy + (hash(s * 20 + f, 44) - 0.5) * 40 * sc + Math.sin(t * 2 + f) * 2;
+            const L = (6 + 3 * hash(s * 20 + f, 45)) * sc;
+            g.beginPath(); g.ellipse(fx, fy, L, L * 0.4, 0, 0, Math.PI * 2); g.fill();
+            g.beginPath(); g.moveTo(fx - L * 0.8, fy); g.lineTo(fx - L * 1.6, fy - L * 0.5); g.lineTo(fx - L * 1.6, fy + L * 0.5); g.fill();
+          }
+        }
+        // the sea floor: rocks, and kelp rising from it
+        const fl = h * 0.86;
+        g.fillStyle = '#020a10';
+        g.beginPath(); g.moveTo(0, h);
+        for (let x = 0; x <= w + 8; x += 8) g.lineTo(x, fl - ridge(x + camX * 0.1, 3.3) * h * 0.09);
+        g.lineTo(w, h); g.fill();
+        const kStep = 34 * sc, shift = camX * 0.1;
+        for (let i = Math.floor(shift / kStep) - 1, x = i * kStep - shift; x < w + kStep; i++, x = i * kStep - shift) {
+          if (hash(i, 51) < 0.4) continue;
+          const kh = (80 + 160 * hash(i, 52)) * sc, kx = x + hash(i, 53) * kStep;
+          g.strokeStyle = hash(i, 54) < 0.5 ? 'rgba(20,70,50,0.85)' : 'rgba(30,90,60,0.7)';
+          g.lineWidth = (3 + 2 * hash(i, 55)) * sc; g.lineCap = 'round';
+          g.beginPath(); g.moveTo(kx, fl + 4);
+          for (let p = 1; p <= 8; p++) {
+            const q = p / 8;
+            g.lineTo(kx + Math.sin(t * 0.8 + i + q * 3) * 14 * sc * q, fl - kh * q);
+          }
+          g.stroke();
+        }
+        g.lineCap = 'butt';
+        // bubbles, wobbling up
+        g.strokeStyle = 'rgba(180,230,255,0.35)'; g.lineWidth = 1;
+        for (let k = 0; k < 28; k++) {
+          const sp = 30 + 50 * hash(k, 61), y = h - ((hash(k, 62) * h + t * sp) % (h + 20));
+          const x = (((hash(k, 63) * w - camX * 0.06) % w) + w) % w + Math.sin(t * 2 + k) * 4;
+          g.beginPath(); g.arc(x, y, (1.5 + 2.5 * hash(k, 64)) * sc, 0, Math.PI * 2); g.stroke();
+        }
+      },
+    },
+    {
+      // vaporwave: a dusk-pink sky, a scanlined sun, a chequered floor and floating wireframes
+      id: 'vapor', name: 'Vapor Plaza',
+      draw(g, w, h, z, now, camX) {
+        const hz = h * 0.62;
+        skyFill(g, w, hz, [[0, '#08031a'], [0.6, '#2a0d3e'], [1, '#5a1d55']]);
+        const r = Math.min(w, h) * 0.16, sunX = w * 0.3, sunY = hz - r * 0.75;
+        g.save();
+        g.globalAlpha = 0.75;
+        drawSun(g, sunX, sunY, r, ['#ffc4ea', '#ff7ac4', '#8a5bef'], false, 'rgba(255,140,220,0.6)');
+        g.restore();
+        g.save();                                   // scanlines across the disc only
+        g.beginPath(); g.arc(sunX, sunY, r, 0, Math.PI * 2); g.clip();
+        g.fillStyle = 'rgba(12,4,32,0.45)';
+        for (let y = sunY - r; y < sunY + r; y += 4) g.fillRect(sunX - r, y, r * 2, 1.5);
+        g.restore();
+        // the chequered floor: quads between perspective rows and columns
+        g.fillStyle = '#0a0418'; g.fillRect(0, hz, w, h - hz);
+        const rows = 12, cols = 28, scroll = (now * 0.0002) % 1, vx = w / 2, sp = w / 9;
+        const off = ((camX * 0.3) % (sp * 2) + sp * 2) % (sp * 2);
+        const rowY = (i) => hz + (h - hz) * Math.max(0, (i + scroll) / rows) ** 2;
+        const colX = (c, y) => vx + (c * sp - off - vx) * (0.04 + 0.96 * (y - hz) / (h - hz));
+        for (let i = -1; i < rows; i++) {
+          const y0 = rowY(i), y1 = rowY(i + 1);
+          for (let c = -cols / 2; c < cols; c++) {
+            if ((c + i + 1000) % 2) continue;
+            g.fillStyle = rgba(mix(z.tube, [255, 120, 220], 0.5), 0.13);
+            g.beginPath();
+            g.moveTo(colX(c, y0), y0); g.lineTo(colX(c + 1, y0), y0); g.lineTo(colX(c + 1, y1), y1); g.lineTo(colX(c, y1), y1);
+            g.fill();
+          }
+        }
+        g.strokeStyle = 'rgba(255,160,230,0.5)'; g.lineWidth = 1;
+        g.beginPath(); g.moveTo(0, hz); g.lineTo(w, hz); g.stroke();
+        // slowly turning wireframe shapes hanging in the sky
+        const sc = Math.min(w, h) / 500;
+        for (const [fx, fy, s, sides, k] of [[0.62, 0.22, 34, 4, 0], [0.84, 0.4, 24, 3, 1], [0.48, 0.42, 18, 6, 2]]) {
+          const x = (((fx * w - camX * 0.03) % (w * 1.2)) + w * 1.2) % (w * 1.2) - w * 0.1, y = fy * h + Math.sin(now * 0.001 + k) * 6 * sc;
+          const a = now * 0.0004 * (k + 1);
+          g.strokeStyle = k === 1 ? 'rgba(120,255,230,0.55)' : 'rgba(255,170,240,0.55)';
+          g.lineWidth = 1.4;
+          g.beginPath();
+          for (let p = 0; p <= sides; p++) {
+            const t = a + p * Math.PI * 2 / sides, px = x + Math.cos(t) * s * sc, py = y + Math.sin(t) * s * sc * 0.45;
+            p ? g.lineTo(px, py) : g.moveTo(px, py);
+            g.moveTo(px, py); g.lineTo(x, y - s * sc * 1.1); g.moveTo(px, py);   // edges up to the apex
+          }
+          g.stroke();
+        }
+      },
+    },
+    {
+      // an 80s dance floor: tiles lighting up on the beat, a turning mirror ball throwing
+      // spots across the room, coloured spotlights sweeping
+      id: 'disco', name: 'Disco Floor',
+      draw(g, w, h, z, now, camX) {
+        const hz = h * 0.6, t = now * 0.001, beat = Math.floor(now / 470);
+        skyFill(g, w, hz, [[0, '#06020c'], [1, '#1c0a26']]);
+        // the back wall: a sequin curtain of faint vertical stripes
+        for (let x = ((-camX * 0.05) % 14 + 14) % 14 - 14; x < w; x += 14) {
+          g.fillStyle = `rgba(255,190,240,${0.03 + 0.02 * Math.sin(x * 0.3 + t * 2)})`;
+          g.fillRect(x, 0, 6, hz);
+        }
+        // the floor: a perspective grid of tiles, some lit, changing on the beat
+        g.fillStyle = '#07030c'; g.fillRect(0, hz, w, h - hz);
+        const COLS = [[255, 60, 170], [60, 200, 255], [255, 210, 60], [140, 90, 255], [80, 255, 160]];
+        const rows = 9, vx = w / 2, sp = w / 7, off = ((camX * 0.3) % sp + sp) % sp;
+        const rowY = (i) => hz + (h - hz) * (i / rows) ** 1.6;
+        const colX = (c, y) => vx + (c * sp - off - vx) * (0.12 + 0.88 * (y - hz) / (h - hz));
+        const first = Math.floor(camX * 0.3 / sp);
+        for (let i = 0; i < rows; i++) {
+          const y0 = rowY(i), y1 = rowY(i + 1);
+          for (let c = -6; c < 14; c++) {
+            const k = hash((first + c) * 31 + i, beat);
+            const lit = k < 0.38;
+            g.fillStyle = lit ? rgba(COLS[(k * 100 | 0) % COLS.length], 0.12 + 0.2 * (i / rows)) : 'rgba(30,14,40,0.5)';
+            g.beginPath();
+            g.moveTo(colX(c, y0) + 1, y0 + 1); g.lineTo(colX(c + 1, y0) - 1, y0 + 1);
+            g.lineTo(colX(c + 1, y1) - 1, y1 - 1); g.lineTo(colX(c, y1) + 1, y1 - 1);
+            g.fill();
+          }
+        }
+        g.strokeStyle = 'rgba(255,170,230,0.4)'; g.lineWidth = 1;
+        g.beginPath(); g.moveTo(0, hz); g.lineTo(w, hz); g.stroke();
+        // spotlights from the ceiling corners, sweeping
+        g.save();
+        g.globalCompositeOperation = 'lighter';
+        for (const [ox, col, sp2, ph] of [[0.04, [255, 60, 170], 0.7, 0], [0.96, [60, 200, 255], 0.55, 2], [0.5, [255, 210, 60], 0.9, 4]]) {
+          const a = Math.PI / 2 + Math.sin(t * sp2 + ph) * 0.6, L = h * 1.2, spread = 0.09;
+          const sx0 = w * ox, beam = g.createLinearGradient(sx0, 0, sx0 + Math.cos(a) * L, Math.sin(a) * L);
+          beam.addColorStop(0, rgba(col, 0.13)); beam.addColorStop(1, rgba(col, 0));
+          g.fillStyle = beam;
+          g.beginPath(); g.moveTo(sx0, 0);
+          g.lineTo(sx0 + Math.cos(a - spread) * L, Math.sin(a - spread) * L);
+          g.lineTo(sx0 + Math.cos(a + spread) * L, Math.sin(a + spread) * L);
+          g.fill();
+        }
+        // the mirror ball's spots wheeling round the room
+        const bx = w * 0.72, by = h * 0.16, br = Math.min(w, h) * 0.06;
+        for (let k = 0; k < 40; k++) {
+          const ang = hash(k, 91) * Math.PI * 2 + t * 0.35, dist = 0.3 + 0.7 * hash(k, 92);
+          const px = ((bx + Math.cos(ang) * w * dist) % w + w) % w, py = by + Math.abs(Math.sin(ang * 1.3 + k)) * h * 0.85 * dist;
+          g.fillStyle = rgba(k % 4 ? [255, 240, 255] : COLS[k % COLS.length], 0.16);
+          g.beginPath(); g.arc(px, py, (2 + 2.5 * hash(k, 93)) * h / 500, 0, Math.PI * 2); g.fill();
+        }
+        g.restore();
+        // the mirror ball itself, on its wire, facets turning
+        g.strokeStyle = 'rgba(200,190,220,0.4)'; g.lineWidth = 1;
+        g.beginPath(); g.moveTo(bx, 0); g.lineTo(bx, by - br); g.stroke();
+        g.save();
+        g.beginPath(); g.arc(bx, by, br, 0, Math.PI * 2); g.clip();
+        g.fillStyle = '#2a2436'; g.fillRect(bx - br, by - br, br * 2, br * 2);
+        const fs = br / 4, spin = (t * 0.6 * fs) % fs;
+        for (let fy = -br; fy < br; fy += fs) for (let fx = -br - fs; fx < br + fs; fx += fs) {
+          const k = hash(Math.round((fx - spin) / fs) * 13 + Math.round(fy / fs), Math.floor(t * 2));
+          const shade = 70 + 120 * k + 50 * (1 - Math.hypot(fx, fy) / br);
+          g.fillStyle = `rgb(${shade | 0},${shade * 0.95 | 0},${Math.min(255, shade * 1.1) | 0})`;
+          g.fillRect(bx + fx + spin + 0.5, by + fy + 0.5, fs - 1, fs - 1);
+        }
+        g.restore();
+        if (Math.sin(t * 3) > 0.7) {                // a glint
+          g.fillStyle = 'rgba(255,255,255,0.8)';
+          g.beginPath(); g.arc(bx - br * 0.4, by - br * 0.4, br * 0.12, 0, Math.PI * 2); g.fill();
+        }
+      },
+    },
+  ];
+  const sceneOf = (id) => SCENES.find((s) => s.id === id) || SCENES[0];
+  if (SCENES.map((sc) => sc.id).join() !== SCENE_IDS.join()) console.warn('Neon Roll: SCENE_IDS is out of step with SCENES');
+
+  function drawBackdrop(z, now) {
+    sceneOf(save.scene).draw(ctx, W, H, z, now, CAM.x);
   }
 
   // runs of screen points along the visible track, broken at gaps
@@ -682,7 +1013,7 @@ import { expose } from '../lib/debug.js';
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     for (const sh of T.shards) {
-      if (sh.got) continue;
+      if (sh.got || sh.line >= S.upperLines) continue;   // on a rail line not reached yet
       const x = sx(sh.x), y = sy(sh.y);
       if (x < -20 || x > W + 20 || y < -20 || y > H + 20) continue;
       const pulse = 1 + 0.15 * Math.sin(now * 0.006 + sh.x * 0.01);
@@ -1073,7 +1404,7 @@ import { expose } from '../lib/debug.js';
   const holds = new Set(), holds2 = new Set();
   const P1_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space']);
   const P2_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter']);
-  const modalOpen = () => !$('help').hidden || !$('balls').hidden;
+  const modalOpen = () => !$('help').hidden || !$('balls').hidden || !$('scenes').hidden;
 
   function press(src, second) {
     if (modalOpen()) return;
@@ -1210,10 +1541,11 @@ import { expose } from '../lib/debug.js';
   });
 
   function openModal(id) { pause(); $(id).hidden = false; }
-  function closeModals() { $('help').hidden = true; $('balls').hidden = true; }
+  function closeModals() { $('help').hidden = true; $('balls').hidden = true; $('scenes').hidden = true; cancelAnimationFrame(sceneAnim); }
 
   $('btn-help').addEventListener('click', () => openModal('help'));
   $('btn-balls').addEventListener('click', () => { drawSkins(); openModal('balls'); });
+  $('btn-scene').addEventListener('click', () => { drawScenes(); openModal('scenes'); });
   document.querySelectorAll('.modal').forEach((m) => {
     m.addEventListener('click', (e) => { if (e.target === m || e.target.classList.contains('close')) closeModals(); });
   });
@@ -1253,6 +1585,55 @@ import { expose } from '../lib/debug.js';
       });
       box.appendChild(b);
     }
+  }
+
+  // the Scene card: one button per backdrop, each with a small live preview of it
+  let sceneAnim = 0;
+  const PREVIEW_W = 160, PREVIEW_H = 90;
+  function drawScenes() {
+    $('scene-purse').textContent = save.shards;
+    const box = $('scenes-list');
+    box.innerHTML = '';
+    const previews = [];
+    for (const sc of SCENES) {
+      const b = document.createElement('button'), cost = SCENE_COSTS[sc.id];
+      b.className = 'scene' + (save.scene === sc.id ? ' on' : '');
+      b.dataset.scene = sc.id;
+      b.disabled = !sceneOwned(sc.id) && save.shards < cost;
+      b.setAttribute('aria-pressed', save.scene === sc.id ? 'true' : 'false');
+      const c = document.createElement('canvas');
+      c.width = PREVIEW_W * DPR; c.height = PREVIEW_H * DPR;
+      previews.push([sc, c]);
+      b.appendChild(c);
+      const label = document.createElement('span');
+      label.className = 'label';
+      const owned = save.scenesOwned.includes(sc.id);
+      label.innerHTML = `<span class="name">${sc.name}</span><span class="cost">${save.scene === sc.id ? 'showing' : owned ? 'owned' : SCENES_FREE_FOR_TESTING ? `◆ ${cost} · free to test` : `◆ ${cost}`}</span>`;
+      b.appendChild(label);
+      b.addEventListener('click', () => {
+        if (!sceneOwned(sc.id)) {
+          if (save.shards < cost) return;
+          save.shards -= cost;
+          save.scenesOwned.push(sc.id);
+        }
+        save.scene = sc.id;
+        persist();
+        drawScenes();
+      });
+      box.appendChild(b);
+    }
+    cancelAnimationFrame(sceneAnim);
+    const paint = (now) => {
+      if ($('scenes').hidden) return;
+      const z = zone();
+      for (const [sc, c] of previews) {
+        const g = c.getContext('2d');
+        g.setTransform(DPR, 0, 0, DPR, 0, 0);
+        sc.draw(g, PREVIEW_W, PREVIEW_H, z, now, CAM.x);
+      }
+      sceneAnim = requestAnimationFrame(paint);
+    };
+    sceneAnim = requestAnimationFrame(paint);
   }
 
   // ---------- loop ----------
@@ -1364,6 +1745,8 @@ import { expose } from '../lib/debug.js';
       };
     },
     snapCamera,
+    // the Scene card's testing switch (SCENES_FREE_FOR_TESTING), for the tests
+    freeScenes(v) { SCENES_FREE_FOR_TESTING = !!v; },
   });
 
   // ---------- boot ----------
