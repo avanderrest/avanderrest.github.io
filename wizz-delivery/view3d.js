@@ -1,4 +1,4 @@
-/* Wizz Delivery: the town in 3D. Loaded only when the page is opened with ?3d.
+/* Wizz Delivery: the town in 3D, the way the game is drawn (the painted town only under ?2d).
 
    The street surface is still her painting: view.js bakes the whole ground (tarmac, kerbs,
    lines, gardens, the green, the courts) into one canvas and it is laid flat as a texture.
@@ -13,6 +13,7 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { surroundings } from './outskirts.js';
 
 // ---------- constants ----------
 const MODELS = 'assets/models/';
@@ -76,19 +77,21 @@ export async function createWorld3d(o) {
   // ---------- the ground ----------
   // One picture of the whole town, laid flat; a wider field of grass under it so the
   // edge of the map is not the edge of the world.
-  const groundTex = new THREE.CanvasTexture(o.bakeGround(GROUND_PPT));
+  let sur = null;   // outskirts.js, once the models are in; it paints the gardens onto the bake
+  const bake = () => { const c = o.bakeGround(GROUND_PPT); if (sur) sur.paintBlocks(c.getContext('2d'), GROUND_PPT); return c; };
+  const groundTex = new THREE.CanvasTexture(bake());
   groundTex.colorSpace = THREE.SRGBColorSpace;
   groundTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshLambertMaterial({ map: groundTex }));
   ground.rotation.x = -Math.PI / 2;
   ground.position.set(W / 2, 0, H / 2);
   ground.receiveShadow = true;
-  const field = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshLambertMaterial({ color: '#7d9c58' }));
+  const field = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshLambertMaterial({ color: '#7b9c54' }));
   field.rotation.x = -Math.PI / 2;
   field.position.set(W / 2, -0.02, H / 2);
   field.receiveShadow = true;
   scene.add(ground, field);
-  const rebake = () => { groundTex.image = o.bakeGround(GROUND_PPT); groundTex.needsUpdate = true; };
+  const rebake = () => { groundTex.image = bake(); groundTex.needsUpdate = true; };
   if (o.artSettled) o.artSettled.then(rebake);
 
   // ---------- models ----------
@@ -279,6 +282,13 @@ export async function createWorld3d(o) {
     }
   }
 
+  // ---------- the blocks' gardens, and the country past the map ----------
+  sur = surroundings({ sim, scene, models, have, place, stand, houseModels: HOUSE_MODELS, coats: HOUSE_COATS.length, leaf: LEAF });
+  sur.fillBlocks(o.props);
+  sur.buildCountry();
+  sur.flush();
+  rebake();
+
   // ---------- street furniture ----------
   const lambert = (colour) => new THREE.MeshLambertMaterial({ color: colour });
   if (geo) {
@@ -300,6 +310,89 @@ export async function createWorld3d(o) {
       van.scale.setScalar(CAR_SCALE * 1.15);
       van.position.set(geo.van.x, 0, geo.van.y); van.rotation.y = Math.PI - geo.van.h;
       scene.add(van);
+    }
+  }
+  // ---------- the grounds ----------
+  // Her painted grounds have their swings, crops, net and memorial drawn on; here the
+  // floor is flat paint (view.js drawFeatureFloors) and these stand on it as models.
+  if (geo) {
+    const shadowed = (m) => { m.traverse((c) => { if (c.isMesh) { c.castShadow = true; c.receiveShadow = true; } }); scene.add(m); return m; };
+    const box = (w, h, d, colour, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), lambert(colour)); m.position.set(x, y, z); return m; };
+    const rod = (len, r, colour) => new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 6), lambert(colour));
+    for (const f of geo.features || []) {
+      const kind = f.art.replace(/^ground\//, ''), cx = f.x + f.w / 2, cz = f.y + f.h / 2;
+      if (kind === 'tennis') {
+        const m = Math.min(f.w, f.h) * 0.12, len = f.h - m * 2 + 0.3;
+        const g = new THREE.Group();
+        g.add(box(0.03, 0.22, len, '#f4f2ea', 0, 0.2, 0));
+        const net = box(0.02, 0.18, len, '#2a2d30', 0, 0.1, 0);
+        net.material.transparent = true; net.material.opacity = 0.75;
+        g.add(net);
+        for (const s of [-1, 1]) { const p = rod(0.34, 0.03, '#3a4a3a'); p.position.set(0, 0.17, s * len / 2); g.add(p); }
+        g.position.set(cx, 0, cz);
+        shadowed(g);
+      } else if (kind === 'allotment') {
+        const rows = Math.max(3, Math.round(f.w / 0.62)), per = Math.max(3, Math.floor((f.h - 0.4) / 0.42));
+        const kinds = [['#5e9a3c', 0.15, 1], ['#e07b2c', 0.07, 0.6], ['#7cb84a', 0.09, 1.6], ['#c8392f', 0.08, 1]];
+        const ball = new THREE.IcosahedronGeometry(1, 1);
+        const crops = new THREE.InstancedMesh(ball, new THREE.MeshLambertMaterial({ color: '#ffffff', flatShading: true }), rows * per);
+        const c = new THREE.Color();
+        let i = 0;
+        for (let r = 0; r < rows; r++) {
+          const [col, rad, tall] = kinds[Math.floor(hash2(r + 3, f.x) * kinds.length)];
+          for (let k = 0; k < per; k++, i++) {
+            const x = f.x + (r + 0.5) * f.w / rows, z = f.y + 0.3 + (k + 0.5) * (f.h - 0.6) / per;
+            crops.setMatrixAt(i, place(x, rad * tall, z, hash2(r, k) * 6, rad, rad * tall, rad));
+            crops.setColorAt(i, c.set(col));
+          }
+        }
+        crops.castShadow = true; crops.receiveShadow = true;
+        scene.add(crops);
+        // a shed in the corner
+        const shed = new THREE.Group();
+        shed.add(box(0.6, 0.45, 0.45, '#7d5b3c', 0, 0.225, 0));
+        const roof = box(0.7, 0.05, 0.55, '#4b4f55', 0, 0.48, 0); roof.rotation.z = 0.12; shed.add(roof);
+        shed.position.set(f.x + f.w - 0.4, 0, f.y + f.h + 0.35 < H ? f.y + 0.3 : f.y + f.h - 0.3);
+        shadowed(shed);
+      } else if (kind === 'playground') {
+        const metal = '#3f6fb8';
+        // swings: an A-frame each end, a bar, two seats on chains
+        const sw = new THREE.Group();
+        for (const s of [-0.45, 0.45]) for (const t of [-1, 1]) {
+          const leg = rod(0.68, 0.025, metal); leg.position.set(s, 0.32, t * 0.14); leg.rotation.x = t * 0.42; sw.add(leg);
+        }
+        const bar = rod(0.95, 0.025, metal); bar.rotation.z = Math.PI / 2; bar.position.y = 0.62; sw.add(bar);
+        for (const s of [-0.2, 0.2]) {
+          for (const t of [-0.05, 0.05]) { const ch = rod(0.44, 0.008, '#555'); ch.position.set(s + t, 0.4, 0); sw.add(ch); }
+          sw.add(box(0.16, 0.025, 0.08, '#d24a3a', s, 0.18, 0));
+        }
+        sw.position.set(f.x + f.w * 0.27, 0, f.y + f.h * 0.3);
+        shadowed(sw);
+        // slide: a ladder tower and a chute down to the sand
+        const sl = new THREE.Group();
+        sl.add(box(0.3, 0.06, 0.3, '#e0682f', 0, 0.55, 0));
+        for (const [a, b] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) { const p = rod(0.55, 0.02, metal); p.position.set(a * 0.13, 0.275, b * 0.13); sl.add(p); }
+        const chute = box(0.24, 0.03, 0.85, '#7fa8d8', 0, 0.3, 0.52); chute.rotation.x = 0.62; sl.add(chute);
+        sl.position.set(f.x + f.w * 0.72, 0, f.y + f.h * 0.25);
+        shadowed(sl);
+        // two roundabouts
+        [[0.28, 0.72, '#2f63c4'], [0.72, 0.72, '#e0682f']].forEach(([u, v, col], n) => {
+          const rg = new THREE.Group();
+          const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.05, 16), lambert(col)); disc.position.y = 0.08; rg.add(disc);
+          const post = rod(0.3, 0.02, '#ddd'); post.position.y = 0.22; rg.add(post);
+          for (let k = 0; k < 4; k++) { const h = rod(0.3, 0.012, '#ddd'); h.rotation.z = Math.PI / 2; h.rotation.y = k * Math.PI / 4; h.position.y = 0.3; rg.add(h); }
+          rg.position.set(f.x + f.w * u, 0, f.y + f.h * v); rg.rotation.y = n;
+          shadowed(rg);
+        });
+      } else {
+        // the green's war memorial: steps, a plinth and a cross
+        const g = new THREE.Group();
+        const stone = '#c9c4b8';
+        g.add(box(0.7, 0.06, 0.7, '#b0ab9f', 0, 0.03, 0), box(0.5, 0.06, 0.5, stone, 0, 0.09, 0), box(0.26, 0.4, 0.26, stone, 0, 0.32, 0));
+        g.add(box(0.07, 0.5, 0.07, stone, 0, 0.76, 0), box(0.26, 0.07, 0.07, stone, 0, 0.86, 0));
+        g.position.set(cx, 0, cz);
+        shadowed(g);
+      }
     }
   }
   // street lamps along the main roads, on the pavement, leaning over the lane
@@ -369,7 +462,14 @@ export async function createWorld3d(o) {
       body.scale.setScalar(scale);
       g.add(body);
       g.userData.wheels = [];
-      body.traverse((n) => { if (n.name && n.name.startsWith('wheel')) g.userData.wheels.push(n); });
+      g.userData.front = [];
+      body.traverse((n) => {
+        if (!n.name || !n.name.startsWith('wheel')) return;
+        g.userData.wheels.push(n);
+        // steer about the car's up before rolling about the axle
+        if (n.name.startsWith('wheel-front')) { n.rotation.order = 'YXZ'; g.userData.front.push(n); }
+      });
+      g.userData.body = body;
     } else {
       const body = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.14, 0.48), lambert('#c8483a'));
       body.position.y = 0.11; body.castShadow = true;
@@ -509,6 +609,12 @@ export async function createWorld3d(o) {
     player.position.set(car.x, 0, car.y);
     player.rotation.y = Math.PI - car.h;
     turnWheels(player, Math.hypot(car.x - lastAt.x, car.y - lastAt.y) * Math.sign(car.v || 1));
+    // the front wheels show the steering, and the body leans out of a turn a little
+    for (const w of player.userData.front || []) w.rotation.y = -(car.steer || 0) * 0.5;
+    if (player.userData.body) {
+      const lean = Math.max(-0.07, Math.min(0.07, -(car.steer || 0) * car.v * 0.05));
+      player.userData.body.rotation.z += (lean - player.userData.body.rotation.z) * Math.min(1, dt * 8);
+    }
     lastAt.x = car.x; lastAt.y = car.y;
     ring.position.set(car.x, 0.035, car.y);
     ring.scale.setScalar(1 + Math.sin(now / 420) * 0.04);

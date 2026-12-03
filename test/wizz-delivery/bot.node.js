@@ -9,7 +9,7 @@
    out and tries again. A second order has to be going the same way as the bag (restaurant
    and house within a dozen tiles of one already in it).
 
-   Two shifts, different dice, once carrying one order at a time and once carrying two. Each
+   Four shifts, different dice, once carrying one order at a time and once carrying two. Each
    has to deliver at least five orders and end with more money than it started, and carrying
    two has to earn more than carrying one: stacking is the premise, so it must pay (see
    PLAN.md for the numbers before the stack bonus and the late part-fare). */
@@ -73,14 +73,17 @@ export function run(seed, carry = 1) {
 }
 
 export default function () {
-  const runs = [1, 2].flatMap((s) => [run(s, 1), run(s, 2)]);
+  // Four seeds, not two: one shift swings by +-£80 with the dice, and over two seeds the
+  // stacking comparison flipped on noise alone (2026-12-03: over thirty seeds carrying two
+  // made £265 a shift against £210 for one, but seeds 1 and 2 said the opposite).
+  const runs = [1, 2, 3, 4].flatMap((s) => [run(s, 1), run(s, 2)]);
   const problems = [];
   for (const r of runs) {
     if (!r.over) problems.push(`seed ${r.seed}: the shift never ended`);
     if (r.done < 5) problems.push(`seed ${r.seed}: only ${r.done} delivered`);
     if (r.earned <= 0) problems.push(`seed ${r.seed}: earned ${r.earned.toFixed(2)}`);
   }
-  const mean = (c) => runs.filter((r) => r.carry === c).reduce((a, r) => a + r.earned, 0) / 2;
+  const mean = (c) => runs.filter((r) => r.carry === c).reduce((a, r) => a + r.earned, 0) / (runs.length / 2);
   if (mean(2) <= mean(1)) problems.push(`carrying two earned £${mean(2).toFixed(0)}, not more than one at a time (£${mean(1).toFixed(0)})`);
   return {
     pass: !problems.length,

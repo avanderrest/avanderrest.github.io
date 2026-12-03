@@ -52,6 +52,13 @@ const SHOTS = !process.argv.includes('--no-shots');
 const SHOTS_ONLY = process.argv.includes('--shots');
 const SHOT_DIR = path.join(__dirname, '_shots');
 const urlFor = (slug) => (slug === 'wall' ? '/' : `/${slug}/`);
+// The page the in-page cases run in. A suite can name a lighter one in test/<slug>/host.txt
+// (a query such as ?2d), so a heavy default view does not slow the frames its cases count;
+// the screenshots still take the plain page.
+const hostFor = (slug) => {
+  const f = path.join(__dirname, slug, 'host.txt');
+  return urlFor(slug) + (fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim() : '');
+};
 // the browser this run started, so an error or Ctrl+C can still stop it and delete its profile
 let launched = null;
 
@@ -283,7 +290,7 @@ function openWs(url) {
     // the cases play deeper into a game than a fresh load does, so watch the pictures it
     // paints while they run (drawWatch, below) and list any blown up or out of shape
     const watch = await send('Page.addScriptToEvaluateOnNewDocument', { source: '(' + drawWatch.toString() + ')();' }, true);
-    await send('Page.navigate', { url: `http://127.0.0.1:${port}${urlFor(suite.slug)}` }, true);
+    await send('Page.navigate', { url: `http://127.0.0.1:${port}${hostFor(suite.slug)}` }, true);
     await sleep(2500);
     // A big module can miss the fixed wait when the machine is loaded: give the game's
     // handle (lib/debug.js also sets __game) up to ten more seconds to show up.

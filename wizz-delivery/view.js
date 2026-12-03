@@ -328,8 +328,10 @@ import { levelFromQuery, validateLevel } from './level.js';
     ctx = off.getContext('2d');
     ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
     ctx.setTransform(px, 0, 0, px, 0, 0);
+    baking3d = true;
     drawGround(0, 0, W - 1, H - 1);
-    if (geo) drawFeatures();
+    baking3d = false;
+    if (geo) drawFeatureFloors();
     for (const j of junctions) for (const arm of j.arms) {
       ctx.save();
       ctx.translate(arm.x, arm.y);
@@ -487,10 +489,11 @@ import { levelFromQuery, validateLevel } from './level.js';
   }
 
   // ---------- the town in 3D ----------
-  // ?3d swaps the painted top-down town for models (view3d.js). The WebGL canvas goes
-  // under this one, which is then only pins, bubbles and labels, painted at the points
-  // the 3D camera says they are. Until the models are in, the 2D town is drawn as usual.
-  const WANT_3D = new URLSearchParams(location.search).has('3d');
+  // The town is models (view3d.js), since 2026-12-03 the only view on offer; it was opt-in
+  // behind ?3d before. ?2d still gives the painted town, for the tests that count frames. The WebGL canvas goes under this one, which is then only pins,
+  // bubbles and labels, painted at the points the 3D camera says they are. Until the models
+  // are in, and if WebGL will not start, the painted top-down town is drawn as usual.
+  const WANT_3D = !new URLSearchParams(location.search).has('2d');
   const CAM_KEY = 'wizz-camera-v1';
   let world3d = null;
   if (WANT_3D) {
@@ -599,6 +602,17 @@ import { levelFromQuery, validateLevel } from './level.js';
   const laneV = (x, y) => isRoad(x, y) && isRoad(x, y - 1) && isRoad(x, y + 1);
   const junctionAt = (x, y) => laneH(x, y) && laneV(x, y);
 
+  // The 3D town's lawns: one green, with soft patches wider than a tile so the grid
+  // never shows, and no painted hedges (a flat hedge reads as a stripe under models).
+  function lawn3d(x, y, n, pal = PAL.grass) {
+    ctx.fillStyle = pal[1];
+    ctx.fillRect(x, y, 1, 1);
+    const m = hash2(y + 3, x + 11);
+    ctx.fillStyle = pal[n < 0.5 ? 2 : 3];
+    ctx.globalAlpha = 0.22;
+    ctx.beginPath(); ctx.ellipse(x + n, y + m, 0.8, 0.6, n * 3, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 1;
+  }
   function drawGround(x0, y0, x1, y1) {
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const k = kindAt(x, y), n = hash2(x, y);
@@ -606,6 +620,7 @@ import { levelFromQuery, validateLevel } from './level.js';
       // The pond and the green are painted as smooth shapes further down; the
       // tiles under them only need to be the grass they sit in.
       if (k === 'W' || k === 'P' || k === 'I') {
+        if (baking3d) { lawn3d(x, y, n, PAL.park); continue; }
         ctx.fillStyle = PAL.park[Math.floor(n * 4)];
         ctx.fillRect(x, y, 1, 1);
         if (n > 0.8) { ctx.fillStyle = PAL.grassTuft; ctx.fillRect(x + 0.2 + n * 0.4, y + 0.3 + hash2(y, x) * 0.4, 0.14, 0.05); }
@@ -615,6 +630,7 @@ import { levelFromQuery, validateLevel } from './level.js';
       // the square ring of 's' tiles under it is painted as the front gardens
       // it actually is. Paint both and every street grows a beige margin the
       // width of a whole tile.
+      if (baking3d && (k === 's' || k === '.' || k === 'T')) { lawn3d(x, y, n); continue; }
       if (k === 's' && geo) {
         ctx.fillStyle = PAL.grass[Math.floor(n * 4)];
         ctx.fillRect(x, y, 1, 1);
@@ -882,7 +898,7 @@ import { levelFromQuery, validateLevel } from './level.js';
       ctx.strokeStyle = PAL.line; ctx.lineWidth = 0.08; ctx.setLineDash([0.32, 0.28]);
       ctx.beginPath(); ctx.arc(mx, my, 1.36, 0, Math.PI * 2); ctx.stroke();
       ctx.setLineDash([]);
-      if (ready('roundabout')) {
+      if (ready('roundabout') && !baking3d) {
         const img = art.roundabout, rw = 1.7, rh = rw * img.height / img.width;
         ctx.drawImage(img, mx - rw / 2, my - rh / 2, rw, rh);
         continue;
@@ -892,6 +908,47 @@ import { levelFromQuery, validateLevel } from './level.js';
       disc(0.38, PAL.hedge);
     }
     ctx.restore();
+  }
+
+  // The 3D town's ground is flat things only: her painted grounds and garden plots have
+  // sheds, swings, a memorial and players drawn on them, so they stay in the painted
+  // town, and the 3D one lays a plain floor here and stands models on it (view3d.js).
+  // The back gardens are gone from it altogether (her call, 2026-12-03): lawn.
+  let baking3d = false;
+  function drawFeatureFloors() {
+    for (const f of geo.features || []) {
+      const kind = f.art.replace(/^ground\//, '');
+      ctx.save();
+      ctx.beginPath(); ctx.roundRect(f.x, f.y, f.w, f.h, 0.18);
+      if (kind === 'allotment') {
+        ctx.fillStyle = '#6e4a2e'; ctx.fill(); ctx.clip();
+        // furrows run up and down, one per row of crops
+        const rows = Math.max(3, Math.round(f.w / 0.62));
+        ctx.fillStyle = '#5a3a22';
+        for (let i = 0; i < rows; i++) ctx.fillRect(f.x + (i + 0.5) * f.w / rows - 0.07, f.y + 0.2, 0.14, f.h - 0.4);
+      } else if (kind === 'playground') {
+        ctx.fillStyle = '#c8a878'; ctx.fill();
+        ctx.lineWidth = 0.1; ctx.strokeStyle = '#8f7a5a'; ctx.stroke();
+      } else if (kind === 'tennis') {
+        ctx.fillStyle = '#4f86b0'; ctx.fill();
+        const m = Math.min(f.w, f.h) * 0.12, x0 = f.x + m * 1.4, y0 = f.y + m, w = f.w - m * 2.8, h = f.h - m * 2;
+        ctx.fillStyle = '#3d6f99'; ctx.fillRect(x0, y0, w, h);
+        ctx.strokeStyle = '#f4f2ea'; ctx.lineWidth = 0.06;
+        ctx.strokeRect(x0, y0, w, h);
+        ctx.beginPath();
+        ctx.moveTo(x0, y0 + h * 0.12); ctx.lineTo(x0 + w, y0 + h * 0.12);
+        ctx.moveTo(x0, y0 + h * 0.88); ctx.lineTo(x0 + w, y0 + h * 0.88);
+        ctx.moveTo(x0 + w * 0.25, y0 + h * 0.12); ctx.lineTo(x0 + w * 0.25, y0 + h * 0.88);
+        ctx.moveTo(x0 + w * 0.75, y0 + h * 0.12); ctx.lineTo(x0 + w * 0.75, y0 + h * 0.88);
+        ctx.moveTo(x0 + w * 0.25, y0 + h / 2); ctx.lineTo(x0 + w * 0.75, y0 + h / 2);
+        ctx.stroke();
+      } else {
+        // the green: grass, with a paved square for the memorial
+        ctx.fillStyle = '#b9b2a2';
+        ctx.fillRect(f.x + f.w / 2 - 0.42, f.y + f.h / 2 - 0.42, 0.84, 0.84);
+      }
+      ctx.restore();
+    }
   }
 
   // The painted grounds: allotment, playground, tennis court, the green, and
@@ -1470,17 +1527,6 @@ import { levelFromQuery, validateLevel } from './level.js';
   // the 3D town's camera: C or its button swaps between above and behind the car
   window.addEventListener('keydown', (e) => { if (e.code === 'KeyC' && !e.repeat && world3d) nextCamera(); });
   { const b = $('#btn-camera'); if (b) b.addEventListener('click', (e) => { e.currentTarget.blur(); nextCamera(); }); }
-  {
-    // 2D <-> 3D keeps whatever level the link carries
-    const b = $('#btn-3d');
-    if (b) {
-      const q = new URLSearchParams(location.search);
-      if (WANT_3D) q.delete('3d'); else q.set('3d', '');
-      const qs = q.toString().replace(/=(&|$)/g, '$1');
-      b.href = location.pathname + (qs ? '?' + qs : '');
-      b.textContent = WANT_3D ? '2D' : '3D';
-    }
-  }
   // ---------- main loop ----------
   let last = performance.now();
   function frame(now) {

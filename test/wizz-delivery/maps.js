@@ -26,7 +26,7 @@ return (async () => {
     localStorage.setItem(MAP_KEY, map);
     const f = document.createElement('iframe');
     f.style.cssText = 'position:fixed;left:-9999px;width:900px;height:600px';
-    f.src = '/wizz-delivery/index.html?case=maps-' + map;
+    f.src = '/wizz-delivery/index.html?2d&case=maps-' + map;
     f.onload = () => setTimeout(() => resolve(f.contentWindow), 500);
     f.onerror = () => reject(new Error('iframe failed for ' + map));
     frames.push(f);

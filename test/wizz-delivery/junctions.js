@@ -13,7 +13,7 @@
 return (async () => {
   const f = document.createElement('iframe');
   f.style.cssText = 'position:fixed;left:0;top:0;width:900px;height:600px';
-  f.src = '/wizz-delivery/index.html?case=junctions';
+  f.src = '/wizz-delivery/index.html?2d&case=junctions';
   document.body.appendChild(f);
   await new Promise((r) => { f.onload = () => setTimeout(r, 500); });
   const D = f.contentWindow.__wizz;

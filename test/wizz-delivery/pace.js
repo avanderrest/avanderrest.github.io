@@ -16,7 +16,7 @@ return (async () => {
   localStorage.setItem(MAP_KEY, 'town');
   const frame = document.createElement('iframe');
   frame.style.cssText = 'position:fixed;left:-9999px;width:900px;height:600px';
-  frame.src = '/wizz-delivery/index.html?case=pace';
+  frame.src = '/wizz-delivery/index.html?2d&case=pace';
   const w = await new Promise((resolve, reject) => {
     frame.onload = () => setTimeout(() => resolve(frame.contentWindow), 600);
     frame.onerror = () => reject(new Error('iframe failed'));

@@ -1,6 +1,6 @@
-/* The 3D town (?3d) loads, draws a frame without errors, and its markers land on screen.
+/* The 3D town (the default since 2026-12-03) loads, draws a frame without errors, and its markers land on screen.
 
-   It opens the page with ?3d in a frame, waits for the models, and checks: every kind of
+   It opens the page in a frame, waits for the models, and checks: every kind of
    model it asks for arrived (houses, restaurants, cars, trees, lamps), a house stands for
    every delivery address, the WebGL canvas actually has pixels, every restaurant's pin
    projects inside the view or off it cleanly, and the camera swaps to behind the car and
@@ -8,7 +8,7 @@
 return (async () => {
   const f = document.createElement('iframe');
   f.style.cssText = 'position:fixed;left:-9999px;top:0;width:1200px;height:800px';
-  f.src = '/wizz-delivery/index.html?3d&case=three-d';
+  f.src = '/wizz-delivery/index.html?case=three-d';
   const errors = [];
   document.body.appendChild(f);
   await new Promise((r) => { f.onload = r; });

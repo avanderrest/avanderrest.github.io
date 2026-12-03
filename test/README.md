@@ -75,6 +75,10 @@ in `ideas/for later` to be repainted, not fixed in code.
 
 A page case may `await` (it runs inside an async function).
 
+The page cases share one load of the project's page. A `host.txt` in the suite's folder adds
+a query to that load (`wizz-delivery` has `?2d`, so the 3D town does not slow the frames its
+traffic cases count); the screenshots still take the plain page.
+
 `test/wall/` runs against the wall itself: `layout.node.js` checks the tile data and
 `index.html`, and `masonry.js` measures the freeform hanging in a real browser.
 

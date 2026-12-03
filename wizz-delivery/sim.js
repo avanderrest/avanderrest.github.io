@@ -412,8 +412,11 @@ export function createWizz({ rnd: rnd_, on = () => {}, map = null } = {}) {
 
 
   // ---------- game state ----------
-  const car = { x: START.x, y: START.y, h: 0, v: 0, level: NORMAL_LEVEL };
-  const input = { gas: false, brake: false, left: false, right: false, steerTime: 0, steerDir: 0 };
+  const car = { x: START.x, y: START.y, h: 0, v: 0, steer: 0, level: NORMAL_LEVEL };
+  const input = { gas: false, brake: false, left: false, right: false };
+  // turning: radians a second per tile a second at full lock (a circle about half a tile
+  // across the middle), and the most it may turn at any speed
+  const STEER_GRIP = 1.9, MAX_YAW = 2.6;
   // the shift: money is the float, paid in and out; earned is fares + tips - fines; ms is the
   // shift's own clock, which only runs while the shift does (order deadlines, signals)
   const G = { money: FLOAT, earned: 0, shiftLeft: SHIFT_S, over: false, paused: false, tracked: null, oid: 1, spawnT: 0, ms: 0 };
@@ -879,14 +882,18 @@ export function createWizz({ rnd: rnd_, on = () => {}, map = null } = {}) {
       const distance = Math.hypot(dx, dy);
       const ahead = dx * goX + dy * goY;
       const across = Math.abs(dx * goY - dy * goX);
-      return ahead > 0 && ahead < 1.3 && across < 0.48 ? Math.min(closest, distance) : closest;
+      // only a car going your way is one to follow; one crossing or coming at you is not
+      // (it used to be any car, so one cutting across your nose stopped you dead)
+      const sameWay = Math.sin(t.heading) * goX - Math.cos(t.heading) * goY > 0.4;
+      return sameWay && ahead > 0 && ahead < 1.3 && across < 0.48 ? Math.min(closest, distance) : closest;
     }, Infinity);
     const trafficSlow = trafficAhead < Infinity ? clamp((trafficAhead - 0.35) / 0.95, 0.18, 1) : 1;
     // a faster level lasts until you slow back to the traffic's pace
     if (car.level > NORMAL_LEVEL && car.v <= TRAFFIC_SPEED * sf * 0.98 && !input.gas) car.level = NORMAL_LEVEL;
     const maxSp = TRAFFIC_SPEED * SPEED_LEVELS[car.level] * sf * trafficSlow, acc = 2.15;
     if (input.gas && !input.brake) {
-      car.v = Math.min(maxSp, car.v + (acc + (maxSp < car.v ? -6 : 0)) * dt);
+      // over the limit (a car close ahead, or a level dropped) you brake down to it, not snap
+      car.v = car.v > maxSp ? Math.max(maxSp, car.v - 6 * dt) : Math.min(maxSp, car.v + acc * dt);
     } else if (input.brake && !input.gas) {
       if (car.v > 0) car.v = Math.max(0, car.v - 7 * dt);
       else car.v = Math.max(-0.9, car.v - 2.1 * dt);
@@ -894,22 +901,31 @@ export function createWizz({ rnd: rnd_, on = () => {}, map = null } = {}) {
       car.v *= Math.exp(-3.4 * dt);
       if (Math.abs(car.v) < 0.01) car.v = 0;
     }
-    const tw = Math.abs(car.v) / 1.4;
-    const steer = (input.right ? 1 : 0) - (input.left ? 1 : 0);
-    if (!steer || steer !== input.steerDir) input.steerTime = 0;
-    if (steer) input.steerTime = Math.min(1.2, input.steerTime + dt);
-    input.steerDir = steer;
-    const heldRamp = 1 + 0.75 * clamp(input.steerTime / 0.8, 0, 1);
-    car.h += steer * (1.0 + 0.6 * clamp(tw, 0, 1)) * heldRamp * dt;
+    // Steering is a wheel angle, not a spin (2026-12-03, once the town was 3D). The wheels
+    // ease to full lock in about a sixth of a second and back to straight a little faster;
+    // the car turns in proportion to its speed, so it holds one turning circle whatever
+    // the speed, cannot turn standing still, and swings its nose the other way in reverse.
+    // It used to turn at a rate of its own, faster the longer the key was held, and spun
+    // on the spot.
+    const want = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    const ease = want === 0 || Math.sign(want) !== Math.sign(car.steer) ? 9 : 6;
+    car.steer += clamp(want - car.steer, -ease * dt, ease * dt);
+    car.h += clamp(car.v * STEER_GRIP * car.steer, -MAX_YAW, MAX_YAW) * dt;
     car.x += Math.sin(car.h) * car.v * dt;
     car.y -= Math.cos(car.h) * car.v * dt;
     collide();
     for (const t of traffic) {
       const d = dist(car.x, car.y, t.x, t.y);
       if (d >= CAR_R + 0.2) continue;
-      // backing or pulling away from a car you are touching is how you get unstuck
-      const into = (t.x - car.x) * Math.sin(car.h) * car.v - (t.y - car.y) * Math.cos(car.h) * car.v;
-      if (into <= 0) continue;
+      // Only driving into a car slows you. Whoever is closing on the other faster did the
+      // hitting: your speed towards it against its speed towards you, from how far it moved
+      // last frame (drive runs before the traffic moves). A car that runs into your side or
+      // your back leaves you alone; it used to quarter your speed every frame you touched,
+      // whoever hit whom. Backing or pulling away from a car is still how you get unstuck.
+      const toX = (t.x - car.x) / (d || 1), toY = (t.y - car.y) / (d || 1);
+      const mine = car.v * (Math.sin(car.h) * toX - Math.cos(car.h) * toY);
+      const theirs = t.lastX === undefined || !dt ? 0 : -((t.x - t.lastX) * toX + (t.y - t.lastY) * toY) / dt;
+      if (mine <= 0.05 || mine <= theirs) continue;
       const wasMoving = Math.abs(car.v) >= 0.25;
       car.v *= 0.25;
       if (!wasMoving) continue;
@@ -1221,10 +1237,13 @@ export function createWizz({ rnd: rnd_, on = () => {}, map = null } = {}) {
     const destination = destinationOf(target);
     const tx = Math.floor(destination.x), ty = Math.floor(destination.y);
     const sdir = carDir();
-    if (routeCache.target === target && routeCache.sx === sx && routeCache.sy === sy
-      && routeCache.dir === sdir) return routeCache.path;
+    // keyed on where it goes as well as whose it is: picking up an order turns its
+    // destination from the restaurant to the house, and a pickup made without leaving the
+    // tile used to keep the old path, the arrow (and the bot) aimed into the restaurant
+    if (routeCache.target === target && routeCache.tx === tx && routeCache.ty === ty
+      && routeCache.sx === sx && routeCache.sy === sy && routeCache.dir === sdir) return routeCache.path;
     const path = searchRoute(sx, sy, sdir, tx, ty);
-    routeCache.target = target; routeCache.sx = sx; routeCache.sy = sy;
+    routeCache.target = target; routeCache.tx = tx; routeCache.ty = ty; routeCache.sx = sx; routeCache.sy = sy;
     routeCache.dir = sdir; routeCache.path = path;
     return path;
   }
@@ -1278,7 +1297,7 @@ export function createWizz({ rnd: rnd_, on = () => {}, map = null } = {}) {
     Object.assign(ST, { fare: 0, tip: 0, stack: 0, fine: 0, done: 0, bonus: 0, late: 0, expired: 0, streak: 0, bestStreak: 0, redLights: 0 });
     bag.length = 0;
     for (const r of REST) r.offers.length = 0;
-    car.x = START.x; car.y = START.y; car.h = 0; car.v = 0; car.level = NORMAL_LEVEL;
+    car.x = START.x; car.y = START.y; car.h = 0; car.v = 0; car.steer = 0; car.level = NORMAL_LEVEL;
     seedOffers();
   }
   function setPaused(on) {
