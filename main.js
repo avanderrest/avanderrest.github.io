@@ -2720,6 +2720,45 @@ function watchVisible(el, cb) {
     handle.addEventListener("pointercancel", stop);
   });
 
+  // The planner is a drawer off the forecast's left edge, closed on every visit.
+  // It opens to the left when the wall has room there, else below the forecast.
+  const host = tile.closest(".tile-weather");
+  const toggle = document.getElementById("ca-toggle");
+  function placeDrawer() {
+    if (!host) return;
+    const box = host.getBoundingClientRect();
+    // The same size as the forecast card; a longer plan scrolls inside it.
+    const width = Math.round(box.width);
+    host.style.setProperty("--ca-w", width + "px");
+    host.style.setProperty("--ca-h", Math.round(box.height) + "px");
+    const over = box.left < width + 24;
+    host.classList.toggle("ca-over", over);
+    // Without room on the left it drops below the forecast, clear of its button.
+    const below = Math.round(toggle.getBoundingClientRect().bottom - box.top + 6);
+    host.style.setProperty("--ca-top", over ? below + "px" : "0px");
+  }
+  function setDrawer(open) {
+    tile.hidden = !open;
+    if (host) host.classList.toggle("ca-open", open);
+    toggle.setAttribute("aria-expanded", String(open));
+    toggle.classList.toggle("is-on", open);
+    const label = open ? "Hide plans" : "Make plans";
+    toggle.setAttribute("title", label);
+    toggle.setAttribute("aria-label", label);
+    placeDrawer();
+  }
+  if (toggle) {
+    toggle.addEventListener("click", () => setDrawer(tile.hidden));
+    window.addEventListener("resize", placeDrawer);
+    if ("ResizeObserver" in window && host) new ResizeObserver(placeDrawer).observe(host);
+    placeDrawer();
+    tile.addEventListener("keydown", (ev) => {
+      if (ev.key !== "Escape" || !form.hidden) return;
+      setDrawer(false);
+      toggle.focus();
+    });
+  }
+
   document.addEventListener("wx-forecast", (ev) => {
     const detail = ev.detail || {};
     forecast = Array.isArray(detail.days) ? detail.days : [];
@@ -2749,6 +2788,8 @@ function watchVisible(el, cb) {
     get editing() { return view === "days"; },
     get editingId() { return editingId; },
     feed(days) { forecast = Array.isArray(days) ? days : []; render(); },
+    get open() { return !tile.hidden; },
+    setOpen(open) { setDrawer(!!open); },
     setListFilter,
     add: addItem,
     update: updateItem,
@@ -2828,7 +2869,7 @@ function watchVisible(el, cb) {
 
   // The forecast and the activity planner change height after the first layout.
   if ("ResizeObserver" in window) {
-    const changing = wall.querySelectorAll(".tile-weather, .tile-activities");
+    const changing = wall.querySelectorAll(".tile-weather");
     for (const tile of changing) new ResizeObserver(later).observe(tile);
   }
 })();

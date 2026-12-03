@@ -19,6 +19,12 @@ const days = [
 const a = window.__activities;
 if (!a) return JSON.stringify({ pass: false, detail: 'no activity debug handle on the wall' });
 
+// The planner is a drawer off the forecast, closed by default; open it to measure.
+const startsClosed = !a.open && document.getElementById('activities-widget').hidden &&
+  document.getElementById('ca-toggle').getAttribute('aria-expanded') === 'false';
+document.getElementById('ca-toggle').click();
+const opens = a.open && !document.getElementById('activities-widget').hidden;
+
 for (const item of a.list.slice()) a.remove(item.id);
 a.feed(days);
 const added = a.add('Picnic', ['sunny'], 2);
@@ -29,6 +35,8 @@ const saved = localStorage.getItem('ca-activities-v1') || '';
 const filterEl = document.getElementById('ca-list-filter');
 
 const checks = {
+  startsClosed,
+  opens,
   added,
   slot: !!first && first.from === 8 && first.to === 10,
   shown: !!li && !!line && line.includes('Picnic') && line.includes('Sunny') &&

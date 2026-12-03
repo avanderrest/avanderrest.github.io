@@ -99,103 +99,103 @@
           <div class="wx-days" id="wx-days" aria-live="polite">
             <p class="wx-status" id="wx-status">Checking the sky&hellip;</p>
           </div>
+          <button type="button" class="ca-toggle" id="ca-toggle" aria-expanded="false" aria-controls="activities-widget" aria-label="Make plans" title="Make plans"><span class="ca-toggle-arrow" aria-hidden="true">&lsaquo;</span> Make plans</button>
         </div>
-      </article>
+        <aside class="ca-drawer" id="activities-widget" aria-label="Suggested activity and to-do, plus your own plans" hidden>
+          <div class="ca-card">
+            <div class="ca-head">
+              <h3>Make plans</h3>
+              <div class="ca-head-actions">
+                <button type="button" class="ca-icon ca-list-icon" id="ca-list-open" aria-label="See all activities" aria-expanded="false" aria-controls="ca-view-list" title="See all activities"><span aria-hidden="true">&#9776;</span></button>
+                <button type="button" class="ca-icon ca-cog" id="ca-edit-days" aria-label="Set plan days" aria-expanded="false" aria-controls="ca-view-days" title="Set plan days"><span aria-hidden="true">&#9881;</span></button>
+              </div>
+            </div>
+            <p class="ca-status" id="ca-status" aria-live="polite">Waiting for the forecast&hellip;</p>
 
-      <article class="tile tile-custom tile-activities t-wide hang-2" id="activities-widget" aria-label="Suggested activity and to-do, plus your own plans">
-        <div class="ca-card">
-          <div class="ca-head">
-            <h3>Make plans</h3>
-            <div class="ca-head-actions">
-              <button type="button" class="ca-icon ca-list-icon" id="ca-list-open" aria-label="See all activities" aria-expanded="false" aria-controls="ca-view-list" title="See all activities"><span aria-hidden="true">&#9776;</span></button>
-              <button type="button" class="ca-icon ca-cog" id="ca-edit-days" aria-label="Set plan days" aria-expanded="false" aria-controls="ca-view-days" title="Set plan days"><span aria-hidden="true">&#9881;</span></button>
+            <div class="ca-view" id="ca-view-plans">
+              <p class="ca-label" id="ca-suggest-label">Suggested for the week</p>
+              <div class="ca-day-filter" id="ca-day-filter" role="group" aria-label="Show suggestions for one day"></div>
+              <ul class="ca-list" id="ca-suggestion" aria-label="Suggested activity and to-do"></ul>
+            </div>
+
+            <div class="ca-view" id="ca-view-days" hidden>
+              <p class="ca-label">Days for plans</p>
+              <ul class="ca-day-list" id="ca-days" aria-label="Plan days"></ul>
+              <button type="button" class="ca-confirm" id="ca-confirm">Confirm</button>
+            </div>
+
+            <div class="ca-view" id="ca-view-list" hidden>
+              <div class="ca-list-head">
+                <label class="ca-field ca-list-filter">
+                  <span>Show</span>
+                  <select id="ca-list-filter" aria-label="Show activities or to-dos">
+                    <option value="both">Both</option>
+                    <option value="activity">Activities</option>
+                    <option value="todo">To-dos</option>
+                  </select>
+                </label>
+                <button type="button" class="ca-new" id="ca-add-new">+ Add new</button>
+              </div>
+              <form class="ca-form" id="ca-form" autocomplete="off" hidden>
+                <fieldset class="ca-type">
+                  <legend>Type</legend>
+                  <label class="ca-kind"><input type="radio" name="type" value="activity" checked /> Activity</label>
+                  <label class="ca-kind"><input type="radio" name="type" value="todo" /> To-do</label>
+                </fieldset>
+                <label class="ca-field ca-name-field">
+                  <span>Name</span>
+                  <input type="text" id="ca-name" maxlength="40" placeholder="Something to do" required />
+                </label>
+                <fieldset class="ca-kinds">
+                  <legend>Ideal weather</legend>
+                  <label class="ca-kind"><input type="checkbox" name="kind" value="sunny" /> Sunny</label>
+                  <label class="ca-kind"><input type="checkbox" name="kind" value="dry" /> Dry</label>
+                  <label class="ca-kind"><input type="checkbox" name="kind" value="breezy" /> Breezy</label>
+                  <label class="ca-kind"><input type="checkbox" name="kind" value="warm" /> Warm</label>
+                </fieldset>
+                <fieldset class="ca-temps">
+                  <legend>Ideal temperature</legend>
+                  <label class="ca-kind"><input type="checkbox" name="temp" value="cold" /> Chilly &lt;10&deg;</label>
+                  <label class="ca-kind"><input type="checkbox" name="temp" value="cool" /> Cool 10&ndash;15&deg;</label>
+                  <label class="ca-kind"><input type="checkbox" name="temp" value="mild" /> Mild 15&ndash;20&deg;</label>
+                  <label class="ca-kind"><input type="checkbox" name="temp" value="warm" /> Warm 20&ndash;25&deg;</label>
+                  <label class="ca-kind"><input type="checkbox" name="temp" value="hot" /> Hot 25&deg;+</label>
+                </fieldset>
+                <label class="ca-field ca-repeat" hidden>
+                  <span>Repeat</span>
+                  <select id="ca-repeat">
+                    <option value="once">One-off</option>
+                    <option value="daily">Every day</option>
+                    <option value="weekly">Every week</option>
+                    <option value="monthly">Every month</option>
+                  </select>
+                </label>
+                <label class="ca-field ca-deadline" hidden>
+                  <span>Deadline</span>
+                  <input type="date" id="ca-deadline" />
+                </label>
+                <label class="ca-field">
+                  <span>Hours</span>
+                  <input type="number" id="ca-hours" min="1" max="8" step="1" value="2" />
+                </label>
+                <label class="ca-field">
+                  <span>Time of day</span>
+                  <select id="ca-time">
+                    <option value="any">Any time</option>
+                    <option value="morning">Morning</option>
+                    <option value="lunchtime">Lunchtime</option>
+                    <option value="afternoon">Afternoon</option>
+                    <option value="evening">Evening</option>
+                  </select>
+                </label>
+                <button class="ca-add" type="submit">Save activity</button>
+                <button class="ca-cancel" type="button" id="ca-cancel">Cancel</button>
+                <button class="ca-delete" type="button" id="ca-delete" hidden>Delete activity</button>
+              </form>
+              <ul class="ca-saved" id="ca-list" aria-label="Activities"></ul>
             </div>
           </div>
-          <p class="ca-status" id="ca-status" aria-live="polite">Waiting for the forecast&hellip;</p>
-
-          <div class="ca-view" id="ca-view-plans">
-            <p class="ca-label" id="ca-suggest-label">Suggested for the week</p>
-            <div class="ca-day-filter" id="ca-day-filter" role="group" aria-label="Show suggestions for one day"></div>
-            <ul class="ca-list" id="ca-suggestion" aria-label="Suggested activity and to-do"></ul>
-          </div>
-
-          <div class="ca-view" id="ca-view-days" hidden>
-            <p class="ca-label">Days for plans</p>
-            <ul class="ca-day-list" id="ca-days" aria-label="Plan days"></ul>
-            <button type="button" class="ca-confirm" id="ca-confirm">Confirm</button>
-          </div>
-
-          <div class="ca-view" id="ca-view-list" hidden>
-            <div class="ca-list-head">
-              <label class="ca-field ca-list-filter">
-                <span>Show</span>
-                <select id="ca-list-filter" aria-label="Show activities or to-dos">
-                  <option value="both">Both</option>
-                  <option value="activity">Activities</option>
-                  <option value="todo">To-dos</option>
-                </select>
-              </label>
-              <button type="button" class="ca-new" id="ca-add-new">+ Add new</button>
-            </div>
-            <form class="ca-form" id="ca-form" autocomplete="off" hidden>
-              <fieldset class="ca-type">
-                <legend>Type</legend>
-                <label class="ca-kind"><input type="radio" name="type" value="activity" checked /> Activity</label>
-                <label class="ca-kind"><input type="radio" name="type" value="todo" /> To-do</label>
-              </fieldset>
-              <label class="ca-field ca-name-field">
-                <span>Name</span>
-                <input type="text" id="ca-name" maxlength="40" placeholder="Something to do" required />
-              </label>
-              <fieldset class="ca-kinds">
-                <legend>Ideal weather</legend>
-                <label class="ca-kind"><input type="checkbox" name="kind" value="sunny" /> Sunny</label>
-                <label class="ca-kind"><input type="checkbox" name="kind" value="dry" /> Dry</label>
-                <label class="ca-kind"><input type="checkbox" name="kind" value="breezy" /> Breezy</label>
-                <label class="ca-kind"><input type="checkbox" name="kind" value="warm" /> Warm</label>
-              </fieldset>
-              <fieldset class="ca-temps">
-                <legend>Ideal temperature</legend>
-                <label class="ca-kind"><input type="checkbox" name="temp" value="cold" /> Chilly &lt;10&deg;</label>
-                <label class="ca-kind"><input type="checkbox" name="temp" value="cool" /> Cool 10&ndash;15&deg;</label>
-                <label class="ca-kind"><input type="checkbox" name="temp" value="mild" /> Mild 15&ndash;20&deg;</label>
-                <label class="ca-kind"><input type="checkbox" name="temp" value="warm" /> Warm 20&ndash;25&deg;</label>
-                <label class="ca-kind"><input type="checkbox" name="temp" value="hot" /> Hot 25&deg;+</label>
-              </fieldset>
-              <label class="ca-field ca-repeat" hidden>
-                <span>Repeat</span>
-                <select id="ca-repeat">
-                  <option value="once">One-off</option>
-                  <option value="daily">Every day</option>
-                  <option value="weekly">Every week</option>
-                  <option value="monthly">Every month</option>
-                </select>
-              </label>
-              <label class="ca-field ca-deadline" hidden>
-                <span>Deadline</span>
-                <input type="date" id="ca-deadline" />
-              </label>
-              <label class="ca-field">
-                <span>Hours</span>
-                <input type="number" id="ca-hours" min="1" max="8" step="1" value="2" />
-              </label>
-              <label class="ca-field">
-                <span>Time of day</span>
-                <select id="ca-time">
-                  <option value="any">Any time</option>
-                  <option value="morning">Morning</option>
-                  <option value="lunchtime">Lunchtime</option>
-                  <option value="afternoon">Afternoon</option>
-                  <option value="evening">Evening</option>
-                </select>
-              </label>
-              <button class="ca-add" type="submit">Save activity</button>
-              <button class="ca-cancel" type="button" id="ca-cancel">Cancel</button>
-              <button class="ca-delete" type="button" id="ca-delete" hidden>Delete activity</button>
-            </form>
-            <ul class="ca-saved" id="ca-list" aria-label="Activities"></ul>
-          </div>
-        </div>
+        </aside>
       </article>
 
       <a class="tile tile-img tile-game has-poster poster hang-3" aria-label="Hearthvale" href="hearthvale/index.html">
@@ -229,9 +229,9 @@
         </div></div>
       </a>
 
-      <a class="tile tile-img tile-game poster hang-0" aria-label="Toy Train" href="toy-train/index.html">
+      <a class="tile tile-img tile-game has-poster poster hang-0" aria-label="Toy Train" href="toy-train/index.html">
         <div class="tile-art"><div class="tile-window">
-          <img class="tile-bg" src="images/thumbs/toy-train.jpg" alt="" loading="lazy" width="760" height="475" />
+          <img class="tile-bg" src="images/posters/toy-train.jpg" alt="" loading="lazy" width="720" height="960" />
         </div></div>
       </a>
 
@@ -337,7 +337,7 @@
 
       <a class="tile tile-img tile-game has-poster poster hang-2" aria-label="Backing Band" href="backing-band/index.html">
         <div class="tile-art"><div class="tile-window">
-          <img class="tile-bg" src="images/posters/backing-band.jpg" alt="" loading="lazy" width="912" height="1151" />
+          <img class="tile-bg" src="images/posters/backing-band.jpg" alt="" loading="lazy" width="720" height="960" />
         </div></div>
       </a>
 

@@ -1561,7 +1561,7 @@ main {
   flex: none;
   aspect-ratio: 4 / 3;
   min-height: 0;
-  margin-bottom: 13px;
+  margin-bottom: 10px;
   border: 6px solid #483322;
   border-radius: 1px;
   background: #211830;
@@ -1573,7 +1573,7 @@ main {
 .tile-weather .wx-days {
   order: 3;
   flex: none;
-  padding: 13px 13px 12px;
+  padding: 9px 11px 8px;
   color: #30251d;
   background:
     radial-gradient(circle at 15% 8%, rgba(255, 255, 255, 0.5), transparent 48%),
@@ -1627,7 +1627,7 @@ main {
 
 .tile-weather .wx-loc {
   order: 4;
-  margin-top: 11px;
+  margin-top: 9px;
   gap: 6px;
 }
 
@@ -1675,11 +1675,12 @@ main {
   .tile-weather .wx-card {
     display: grid;
     grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
     grid-template-areas:
       "nav nav"
       "scene days"
-      "loc loc";
+      "loc loc"
+      "plans plans";
     column-gap: 10px;
   }
 
@@ -1895,20 +1896,105 @@ main {
 
 /* ---------- custom activities ---------- */
 
-/* Its own tile, but the same dark card and paper slips as the forecast beside it. */
-.tile.tile-activities {
-  gap: 0;
-  min-height: 0;
-  padding: 0;
-  background: none;
-  border: 0;
-  border-radius: 0;
+/* A drawer that slides out from the forecast's left edge, hidden until the
+   plans button by the date is pressed. It floats over the wall, so opening it never
+   re-hangs the pictures. Where there is no room on the left (the forecast in
+   the first column, or a phone) main.js adds .ca-over and it drops below
+   the forecast instead. Either way it is the forecast's own size. Same dark card and paper slips as the forecast. */
+.tile-weather.ca-open {
+  z-index: 30;
 }
 
-.tile.tile-activities:hover {
-  transform: translateY(-3px);
-  border-color: transparent;
-  box-shadow: none;
+/* The drawer's switch is a bar along the bottom of the forecast card, under the
+   place line; lit while the drawer is open. Its arrow points the way it opens. */
+.tile-weather .ca-toggle {
+  order: 5;
+  grid-area: plans;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  margin-top: 9px;
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 0.74rem;
+  letter-spacing: 0.06em;
+  color: #e8d7b6;
+  background: rgba(239, 230, 212, 0.08);
+  border: 1px solid rgba(239, 230, 212, 0.18);
+  border-radius: 1px;
+  cursor: pointer;
+}
+
+.tile-weather .ca-toggle:hover,
+.tile-weather .ca-toggle:focus-visible {
+  border-color: rgba(239, 230, 212, 0.55);
+}
+
+.tile-weather .ca-toggle.is-on {
+  color: #1d1d1a;
+  background: #e8d7b6;
+  border-color: #e8d7b6;
+}
+
+.ca-toggle-arrow {
+  font-size: 1rem;
+  line-height: 1;
+}
+
+/* Covering the forecast it opens downward, so the arrow turns with it. */
+.ca-over .ca-toggle-arrow {
+  transform: rotate(-90deg);
+}
+
+.ca-open.ca-over .ca-toggle-arrow {
+  transform: rotate(90deg);
+}
+
+.ca-open:not(.ca-over) .ca-toggle-arrow {
+  transform: scaleX(-1);
+}
+
+.ca-drawer {
+  position: absolute;
+  top: var(--ca-top, 0);
+  right: calc(100% + 14px);
+  z-index: 1;
+  display: flex;
+  width: var(--ca-w, 340px);
+  height: var(--ca-h, auto);
+  animation: ca-slide 0.2s ease-out;
+}
+
+/* Exactly the forecast's size; anything longer scrolls inside the card. */
+.ca-drawer > .ca-card {
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(239, 230, 212, 0.3) transparent;
+}
+
+.ca-drawer[hidden] {
+  display: none;
+}
+
+.ca-over .ca-drawer {
+  right: 0;
+  left: 0;
+  width: auto;
+  z-index: 3;
+}
+
+
+@keyframes ca-slide {
+  from { opacity: 0; transform: translateX(16px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ca-drawer { animation: none; }
 }
 
 .ca-card {

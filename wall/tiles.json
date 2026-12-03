@@ -9,7 +9,6 @@
             {"html": "photo-splats", "landscape": true},
             {"photo": "https://ambervanderrest.wordpress.com/2022/07/16/squirrels/", "img": "images/squirrel.jpg", "alt": "Squirrel perched on a wooden fence", "title": "Squirrels", "size": "wide"},
             {"html": "weather", "size": "wx"},
-            {"html": "activities", "size": "wide"},
             {"game": "hearthvale", "title": "Hearthvale"},
             {"game": "neon-roll", "title": "Neon Roll"},
             {"game": "wizz-delivery", "title": "Wizz Delivery"},
