@@ -1,9 +1,13 @@
-/* Wayside: the land in three dimensions, seen from your own eyes. Built from the sim's cards,
+/* Wayside: the land in three dimensions, seen from up behind your shoulder (since 2026-12-03:
+   first person was tried the same day and dropped for this; the top-down board felt more like a
+   journey, first person more involved). Built from the sim's cards,
    painted with the pixel art in sprites.js: every ground is a sixteen-pixel texture on a square
    of floor. Buildings, people and the lookout hill are low-poly models (models.js); everything
    else that stands on a card is a flat cut-out that turns to face you, as in the old
    first-person games. Walls, briar and mountain are boxes clad in their own ground. The river
-   flows.
+   flows. The mist is a low bank of fog over everything not yet turned face up, and whatever
+   stands tall in it (a mountain, a pine, a roof) pokes out as a dark shape before you can tell
+   what it is. Anything that would stand between the camera and you is cut away.
    Nothing in here changes the rules; view.js asks for a picture and gets one.
 
    One world unit is one tile. Card (r, c) covers x c..c+1 and z r..r+1: east is +x, and the
@@ -15,7 +19,15 @@ import { createModels, hillHeight } from './models.js';
 
 // ---------- constants ----------
 const FOG_COL = 0x080a16;
-const FOG_NEAR = 2.2, FOG_FAR = 8.5;     // tiles: you hold the mist off about three squares (HERO_R)
+const FOG_NEAR = 7, FOG_FAR = 17;        // distance haze, tiles; the mist itself is the fog bank
+const CAM_R = 5.6;                       // the camera's distance from you, along its tilt
+const LOOK_AHEAD = 0.8;                  // it looks at a point this far in front of you...
+const AIM_AT = 0.38;                     // ...pinned this far down the screen, above the hand
+const BANK = [0.1, 0.28, 0.46, 0.64, 0.82];   // the fog bank's layers: heights, each a thin veil
+const BANK_ALPHA = 0.34;
+const BANK_PX = 8;                       // fog-map pixels per square, blurred soft
+const BANK_ROWS = 6;                     // rows of fog past each edge of the road
+const SILHOUETTE = 0x262c4c;             // a face-down card's shape in the mist
 const BEHIND = 12, AHEAD = 16;           // columns kept built either side of you (the hill sees further)
 const FLOW = 4;                          // the river runs this many texture pixels a second
 const OFF_ROWS = 2;                      // rows of woods and grass built past each edge of the road
@@ -65,7 +77,7 @@ export function createScene(canvas, w, ART) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(FOG_COL);
   scene.fog = new THREE.Fog(FOG_COL, FOG_NEAR, FOG_FAR);
-  const camera = new THREE.PerspectiveCamera(76, 1, 0.05, 40);
+  const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 60);
   camera.rotation.order = 'YXZ';
 
   // ---------- textures and materials, each made once ----------
@@ -137,18 +149,21 @@ export function createScene(canvas, w, ART) {
   };
 
   const cutouts = [];                        // every cut-out, so they can all be turned to face you
-  function cutout(group, name, x, z, size, ghost) {
-    const m = new THREE.Mesh(cutGeo, spriteMat(name, ghost));
+  const shadowMat = new THREE.MeshBasicMaterial({ color: SILHOUETTE, side: THREE.DoubleSide });
+  function cutout(group, name, x, z, size, ghost, dark) {
+    const m = new THREE.Mesh(cutGeo, dark ? mat(`sil|${name}`, () => new THREE.MeshBasicMaterial({ map: spriteMat(name).map, alphaTest: 0.5, side: THREE.DoubleSide, color: SILHOUETTE })) : spriteMat(name, ghost));
     const s = (size || SIZE[name] || PERSON) * (ghost ? 0.7 : 1);
     m.scale.set(s, s, 1);
     m.position.set(x, 0, z);
     m.userData.cut = true;
+    m.userData.home = new THREE.Vector3(x, 0, z);
     group.add(m);
     return m;
   }
   function floor(group, m, x, z, y = 0) {
     const f = new THREE.Mesh(floorGeo, m);
     f.position.set(x, y, z);
+    f.userData.floor = true;
     group.add(f);
   }
   function wall(group, x, z, h, base, sprite, sprH) {
@@ -206,6 +221,7 @@ export function createScene(canvas, w, ART) {
     if (!cell || !cell.up) {
       const base = guessBase(cell, r, c);
       floor(g, floorMat(base, -1, null, MIST_TINT), x, z, base === 'water' ? WATER_Y : 0);
+      if (cell) silhouette(g, cell, x, z);
       return g;
     }
     const def = CARDS[cell.id];
@@ -232,6 +248,7 @@ export function createScene(canvas, w, ART) {
     if (spr && models.has(spr)) {
       const m = models.build(spr);
       m.position.set(x, 0, z);
+      m.userData.home = new THREE.Vector3(x, 0, z);
       g.add(m);
     } else if (spr && !FULL_TILE.has(spr)) cutout(g, spr, x, z);
     if (id === 'lighthouse' && cell.used) {       // a lit lamp shows from a long way off
@@ -241,6 +258,22 @@ export function createScene(canvas, w, ART) {
       g.add(glow);
     }
     return g;
+  }
+  // A card still face down shows only as a dark shape: whatever is tall enough pokes up out of
+  // the fog bank, and the rest stays under it.
+  function silhouette(g, cell, x, z) {
+    const def = CARDS[cell.id];
+    if (WALL[cell.id]) {
+      const b = new THREE.Mesh(box(WALL[cell.id]), shadowMat);
+      b.position.set(x, 0, z);
+      g.add(b);
+    } else if (def.sprite && models.has(def.sprite)) {
+      const m = models.build(def.sprite);
+      m.traverse((o) => { if (o.isMesh) o.material = shadowMat; });
+      m.userData.person = false;
+      m.position.set(x, 0, z);
+      g.add(m);
+    } else if (def.sprite && !FULL_TILE.has(def.sprite)) cutout(g, def.sprite, x, z, null, false, true);
   }
   const glowMat = new THREE.SpriteMaterial({
     map: tex('glow', (ctx, W) => {
@@ -284,9 +317,75 @@ export function createScene(canvas, w, ART) {
       if (sq) land.remove(sq.group);
       const group = buildSquare(r, c);
       group.userData.rc = [r, c];
+      // how tall the square stands, for cutting it away when it is between the camera and you
+      let top = 0;
+      for (const o of group.children) if (!o.userData.floor) top = Math.max(top, bounds.setFromObject(o).max.y);
+      group.userData.top = top;
       land.add(group);
       squares.set(k, { sig, group });
     }
+    paintBank(c0, c1);
+  }
+  const bounds = new THREE.Box3();
+
+  // ---------- the fog bank ----------
+  // One map of where the mist lies (white over every square not yet face up, blurred soft at the
+  // edges) laid over the land as a stack of thin veils. Looking down through all of them hides
+  // the ground; a shape tall enough to rise through the top ones shows against the night.
+  const bankCv = document.createElement('canvas');
+  const bankTex = new THREE.CanvasTexture(bankCv);
+  bankTex.colorSpace = THREE.NoColorSpace;
+  const bankMat = new THREE.MeshBasicMaterial({ color: FOG_COL, alphaMap: bankTex, transparent: true, opacity: BANK_ALPHA, depthWrite: false, fog: false });
+  const bank = BANK.map((y, i) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), bankMat);
+    m.position.y = y;
+    m.userData.jitter = [(hash(i, 1, 3) - 0.5) * 0.3, (hash(i, 2, 3) - 0.5) * 0.3];
+    m.renderOrder = 5 + i;
+    scene.add(m);
+    return m;
+  });
+  function paintBank(c0, c1) {
+    const r0 = -BANK_ROWS, r1 = ROWS + BANK_ROWS - 1;
+    const cols = c1 - c0 + 1, rows = r1 - r0 + 1;
+    const W = cols * BANK_PX, H = rows * BANK_PX;
+    if (bankCv.width !== W || bankCv.height !== H) { bankCv.width = W; bankCv.height = H; }
+    const ctx = bankCv.getContext('2d');
+    const sharp = document.createElement('canvas');
+    sharp.width = W; sharp.height = H;
+    const sx = sharp.getContext('2d');
+    sx.fillStyle = '#fff';
+    sx.fillRect(0, 0, W, H);
+    for (let c = Math.max(0, c0); c <= c1; c++) for (let r = 0; r < ROWS; r++) {
+      const cell = w.cellAt(r, c);
+      if (cell && cell.up) sx.clearRect((c - c0) * BANK_PX, (r - r0) * BANK_PX, BANK_PX, BANK_PX);
+    }
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, W, H);
+    ctx.filter = `blur(${BANK_PX * 0.45}px)`;
+    ctx.drawImage(sharp, 0, 0);
+    ctx.filter = 'none';
+    bankTex.needsUpdate = true;
+    for (const m of bank) {
+      const [jx, jz] = m.userData.jitter;
+      m.scale.set(cols, 1, rows);
+      m.position.x = c0 + cols / 2 + jx;
+      m.position.z = r0 + rows / 2 + jz;
+    }
+  }
+
+  // ---------- you ----------
+  const hero = new THREE.Group();
+  scene.add(hero);
+  let heroBody = null, heroBoat = null;
+  function placeHero(h) {
+    if (!heroBody) { heroBody = models.build('hero'); heroBody.userData.person = false; hero.add(heroBody); }
+    if (!!h.onBoat !== !!heroBoat) {
+      if (heroBoat) { hero.remove(heroBoat); heroBoat = null; } else heroBoat = cutout(hero, 'boat', 0, 0.01, 0.8);
+    }
+    hero.position.set(h.x, h.y, h.z);
+    hero.rotation.y = h.heading;
+    models.pose(heroBody, h.phase, h.moving ? 1 : 0);
   }
 
   // ---------- the companion ----------
@@ -359,41 +458,66 @@ export function createScene(canvas, w, ART) {
     renderer.setPixelRatio(pixelRatio);
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
-    // A phone held upright would see a slit of the world at a fixed vertical angle, so on a tall
-    // screen the angle opens up until you see about seventy degrees across.
-    const across = 2 * Math.atan(Math.tan((70 * Math.PI / 180) / 2) / camera.aspect) * 180 / Math.PI;
-    camera.fov = Math.min(100, Math.max(76, across));
+    // The point the camera looks at sits AIM_AT of the way down the screen rather than in the
+    // middle, so you stand in the open land above the hand, with the road ahead above you.
+    const extra = height * (1 - 2 * AIM_AT);
+    camera.setViewOffset(width, height + extra, 0, extra, width, height);
+    // A phone held upright would see a slit of the land at a fixed vertical angle, so on a tall
+    // screen the angle opens up until you see about sixty degrees across.
+    const across = 2 * Math.atan(Math.tan((66 * Math.PI / 180) / 2) / camera.aspect) * 180 / Math.PI;
+    camera.fov = Math.min(100, Math.max(64, across));
     camera.updateProjectionMatrix();
   }
-  function draw(eye, t = 0) {
-    camera.position.set(eye.x, eye.y, eye.z);
-    const far = eye.fog || 1;                  // up on a hill the mist stands further off
+  // view: where you stand (x, y, z), which way the camera looks (yaw: 0 is east) and how far it
+  // tilts down, the haze scale, and you: { heading, phase, moving, onBoat }.
+  function draw(v, t = 0) {
+    const fx = Math.cos(v.yaw), fz = Math.sin(v.yaw);
+    const back = CAM_R * Math.cos(v.tilt), up = CAM_R * Math.sin(v.tilt);
+    camera.position.set(v.x - fx * back, v.y + up + 0.3, v.z - fz * back);
+    camera.lookAt(v.x + fx * LOOK_AHEAD, v.y + 0.3, v.z + fz * LOOK_AHEAD);
+    const far = v.fog || 1;                    // up on a hill the haze stands further off
     scene.fog.near = FOG_NEAR * far; scene.fog.far = FOG_FAR * far;
     const shift = Math.floor(t / 1000 * FLOW) / 16;
     for (const tx of flowing) tx.offset.y = shift;
-    camera.rotation.y = -eye.yaw - Math.PI / 2;
-    camera.rotation.x = eye.pitch;
     sky.position.copy(camera.position);
-    // every cut-out turns about its own upright to face the way you look, and one you are
-    // standing in the middle of steps aside rather than filling your eyes
-    const ry = camera.rotation.y;
-    // people turn to look at you, and step aside too when you stand where they stand
+    placeHero({ x: v.x, y: v.y, z: v.z, ...v.hero });
+
+    // Cut-outs turn about their upright to face the camera; people turn to look at you. Anyone
+    // or anything standing where you stand steps aside.
+    const ry = Math.atan2(camera.position.x - v.x, camera.position.z - v.z);
+    const aside = (o) => {
+      const home = o.userData.home;
+      if (!home) return;
+      const dx = home.x - v.x, dz = home.z - v.z, d = Math.hypot(dx, dz);
+      if (d >= 0.36) { o.position.x = home.x; o.position.z = home.z; return; }
+      const ux = d > 0.01 ? dx / d : 0.7, uz = d > 0.01 ? dz / d : 0.7;
+      o.position.x = v.x + ux * 0.36; o.position.z = v.z + uz * 0.36;
+    };
     const turn = (o) => {
-      if (o.userData.cut) {
-        o.rotation.y = ry;
-        const p = o.getWorldPosition(tmp);
-        o.visible = Math.hypot(p.x - eye.x, p.z - eye.z) > 0.3;
-      } else if (o.userData.person) {
-        const p = o.getWorldPosition(tmp);
-        o.rotation.y = Math.atan2(eye.x - p.x, eye.z - p.z);
-        o.visible = Math.hypot(p.x - eye.x, p.z - eye.z) > 0.3;
-      }
+      if (o.userData.cut) { aside(o); o.rotation.y = ry; }
+      else if (o.userData.person) { aside(o); o.rotation.y = Math.atan2(v.x - o.position.x, v.z - o.position.z); }
     };
     land.traverse(turn); partner.traverse(turn); marks.traverse(turn);
     if (partner.visible) {
       const h = partner.userData.heading;
-      partner.rotation.y = h != null ? h : Math.atan2(eye.x - partner.position.x, eye.z - partner.position.z);
-      partner.visible = Math.hypot(partner.position.x - eye.x, partner.position.z - eye.z) > 0.3;
+      partner.rotation.y = h != null ? h : Math.atan2(v.x - partner.position.x, v.z - partner.position.z);
+    }
+
+    // Anything tall between the camera and you is cut away, floor left in place, so you can
+    // always see yourself: the pine behind you, the cliff you have just come through, the roof
+    // of the cottage you are standing in.
+    const C = camera.position, vx = v.x - C.x, vz = v.z - C.z, L2 = vx * vx + vz * vz;
+    for (const { group } of squares.values()) {
+      const [r, c] = group.userData.rc;
+      const px = c + 0.5, pz = r + 0.5;
+      const k = ((px - C.x) * vx + (pz - C.z) * vz) / L2;
+      let hide = false;
+      // anything taller than your knees, on a square the camera looks across to see you
+      if (k > 0 && k < 1.08 && group.userData.top > 0.25) {
+        const perp = Math.hypot(px - (C.x + vx * k), pz - (C.z + vz * k));
+        hide = perp < 0.72;
+      }
+      for (const o of group.children) if (!o.userData.floor) o.visible = !hide;
     }
     renderer.render(scene, camera);
   }
@@ -404,7 +528,7 @@ export function createScene(canvas, w, ART) {
   function pick(nx, ny) {
     ray.setFromCamera(new THREE.Vector2(nx, ny), camera);
     if (!ray.ray.intersectPlane(ground, hit)) return null;
-    if (hit.distanceTo(camera.position) > 9) return null;
+    if (hit.distanceTo(camera.position) > 16) return null;
     return { r: Math.floor(hit.z), c: Math.floor(hit.x) };
   }
 

@@ -1,5 +1,6 @@
-/* Wayside: the screen. Since 2026-12-03 you see the coast from your own eyes: scene.js builds
-   it in three.js from the sim's cards, and this file walks you about in it, turns keys, the
+/* Wayside: the screen. Since 2026-12-03 you see the coast from up behind your shoulder (first
+   person was tried that day and dropped): scene.js builds it in three.js from the sim's cards,
+   and this file walks you about in it, turns keys, the
    mouse and fingers into sim.js verbs, and keeps the page around it (the hand, the errands,
    the dialogues, the minimap). Nothing in here changes the rules.
 
@@ -23,16 +24,14 @@ const ART = window.WaysideArt;
 const save = store('wayside-save-v5', { was: ['wayside-save-v4'] });
 const best = store('wayside-best-v1');
 const HELP_SEEN = 'wayside-seen-help';
-const EYE = 0.5;                 // eye height, in tiles
 const SPEED = 2.3;               // tiles a second
-const TURN = 2.4;                // radians a second, on the keys
-const LOOK = 0.0024;             // radians per mouse pixel
-const LOOK_TOUCH = 0.006;        // radians per finger pixel
-const PITCH = 0.7;               // how far up or down you can look
+// The camera is fixed (her call): always looking east, the way the road runs, from up behind
+// you, tilted this far down (0.6 is about 34 degrees). Up on the screen is always east.
+const TILT = 0.6, TILT_MIN = 0.35, TILT_MAX = 1.3;
 const M = 0.24;                  // how close you can walk to anything you cannot walk into
 const RES_H = 420;               // the land is drawn this many pixels tall, then blown up square
 const MINI_COLS = 19, MINI_PX = 16;
-const FACING = ['right', 'down', 'left', 'up'];   // yaw 0 looks east; a quarter turn right looks south
+const FACING = ['right', 'down', 'left', 'up'];   // angle 0 is east; a quarter turn on is south
 
 const $ = (s) => document.querySelector(s);
 
@@ -43,7 +42,7 @@ let pendingSeed = null;  // a seed from the URL, waiting for the next new walk
 
 const canvas = $('#board'), overlay = $('#overlay'), bannerEl = $('#banner');
 const handEl = $('#hand'), statsEl = $('#stats'), invEl = $('#inv'), logEl = $('#log'), hintEl = $('#hint');
-const packEl = $('#pack');
+const packEl = $('#pack'), talkEl = $('#talk');
 const questEl = $('#quests'), turnEl = $('#turn'), trayEl = $('#tray');
 const mini = $('#minimap'), mctx = mini.getContext('2d');
 const stickEl = $('#stick'), knobEl = stickEl.querySelector('i');
@@ -65,8 +64,9 @@ if (urlSeed != null && (!hadSave || w.S.seed !== urlSeed)) pendingSeed = urlSeed
 const world = createScene(canvas, w, ART);
 let dirty = true;
 
-// you: where you stand, which way you look. The sim knows only your square.
-const me = { x: START.c + 0.5, z: START.r + 0.5, yaw: 0, pitch: -0.12, walked: 0 };
+// you: where you stand, which way the camera looks (yaw), how far it tilts down, and which way
+// you face (the way you last walked). The sim knows only your square.
+const me = { x: START.c + 0.5, z: START.r + 0.5, yaw: 0, tilt: TILT, face: 0, walked: 0, moving: false };
 const pat = { x: START.c + 0.5, z: START.r + 0.5, walked: 0 };
 let known = { ...START };        // the square the sim had you on last frame
 let crossing = false;            // we are stepping you over a line ourselves
@@ -93,7 +93,7 @@ function onEvent(ev, data) {
     case 'battle-wait': setTimeout(() => w.battleResolve(), data); break;
     case 'battle-over': stopWatch(); closeOverlay(); break;
     case 'new-game':
-      snapHero(); snapPat(); me.yaw = 0; me.pitch = -0.12;
+      snapHero(); snapPat(); me.yaw = 0; me.face = 0; me.tilt = TILT;
       writeSeed(w.S.seed);
       closeOverlay();
       dirty = true;
@@ -176,11 +176,8 @@ function showBanner(ch) {
 }
 
 // ---------- dialogue and overlays ----------
-// Anything that wants the mouse frees it: you cannot click a button with the pointer locked.
 function showOverlay() {
   overlay.hidden = false;
-  if (typeof point === 'function' && pointer) point(null);
-  if (document.pointerLockElement) document.exitPointerLock();
   keys.clear();
 }
 function portrait(sprite, base) {
@@ -188,10 +185,52 @@ function portrait(sprite, base) {
   c.className = 'px portrait';
   return c;
 }
+// Meeting someone is never a wall across the screen. Whatever the land says to you (a traveller,
+// a signpost, the smith, a pedlar, a well, a toll keeper, a lamp you have lit) comes up as a
+// small panel at the top, and you can answer it or simply walk on: walking away closes it. Only
+// a fight takes the whole screen, and what you open yourself (How to play, New journey).
+const optional = (d) => !!d && (d.kind === 'lamp' || (d.kind === 'talk' && !!d.sprite));
+let talkAt = null;               // where you stood when the panel came up
+function showTalk(html, sprite, base) {
+  talkEl.innerHTML = html;
+  if (sprite) talkEl.querySelector('.t-pic').appendChild(ART.iconCanvas(sprite, 3, base));
+  talkEl.hidden = false;
+  document.body.classList.add('looked');          // the keys hint would sit behind it
+  talkAt = { x: me.x, z: me.z, r: S().hero.r, c: S().hero.c };
+}
+function closeTalk() {
+  talkEl.hidden = true;
+  talkEl.innerHTML = '';
+  talkAt = null;
+}
+// Walked off: the panel goes, as if you had said goodbye. Someone on your own square (a
+// traveller, the smith, a well, the lighthouse) keeps talking until you leave the square;
+// someone you walked into from next door (a toll keeper) until you step back from them.
+function leaveTalk() {
+  if (!talkAt || !optional(w.dlg)) return;
+  const h = S().hero, d = w.dlg;
+  const cell = w.cellAt(h.r, h.c);
+  const here = d.kind === 'lamp' || (cell && CARDS[cell.id].sprite === d.sprite);
+  if (h.r !== talkAt.r || h.c !== talkAt.c || (!here && Math.hypot(me.x - talkAt.x, me.z - talkAt.z) > 0.3)) {
+    w.closeDialog();
+    render();
+  }
+}
+const optionButtons = (d) => d.options.map((o, i) => `<button class="${o.primary ? 'primary' : ''}" data-opt="${i}" type="button" ${o.disabled ? 'disabled' : ''}><span class="key">${i + 1}</span> ${o.label}</button>`).join('');
 function showDialog() {
   const d = w.dlg;
   if (!d) return;
   if (d.kind === 'help') return renderHelp();
+  if (optional(d)) {
+    showTalk(`
+      <div class="t-pic"></div>
+      <div class="t-body">
+        <h2>${d.title}</h2>
+        <p class="say">${d.say}</p>
+        <div class="actions">${optionButtons(d)}</div>
+      </div>`, d.sprite, CARDS[d.sprite] ? CARDS[d.sprite].base : 'grass');
+    return;
+  }
   overlay.innerHTML = `
     <div class="modal" role="dialog" aria-labelledby="dlg-title">
       <div class="big"></div>
@@ -209,25 +248,24 @@ function showDialog() {
 function closeOverlay() {
   overlay.hidden = true;
   overlay.innerHTML = '';
+  closeTalk();
 }
 function lampModal(won) {
   const s = S(), B = w.BEST;
   const next = w.nextLampCard();
-  overlay.innerHTML = `
-    <div class="modal win" role="dialog" aria-labelledby="dlg-title">
-      <div class="big"></div>
-      <h2 id="dlg-title">Lamp ${s.lamps} is lit</h2>
+  showTalk(`
+    <div class="t-pic"></div>
+    <div class="t-body win">
+      <h2>Lamp ${s.lamps} is lit</h2>
       <p>The light reaches back over everything you laid. You have walked <b>${plural(s.far, 'mile')}</b> east in <b>${plural(s.steps, 'step')}</b>, laying <b>${plural(s.placed, 'card')}</b>, and you stand here with <b>${plural(s.coins, 'coin')}</b>.</p>
       ${won ? `<p class="lamp-won">That is <b>${plural(w.lampsEver(), 'lamp')}</b> lit on this coast, all told, and the coast has noticed. <b>${won.what.replace(/^an? /, '')}</b> joins your deck &mdash; from now on, on every walk.</p>`
       : next ? `<p class="muted">${plural(w.lampsEver(), 'lamp')} lit on this coast, all told. ${plural(next.at - w.lampsEver(), 'more lamp')} and ${next.what} joins your deck for good.</p>` : ''}
       <p class="muted">Your best road so far: ${plural(B.far, 'mile')}, ${plural(B.lamps, 'lamp')}. You will wake here if you fall. The coast goes on.</p>
       <div class="actions">
-        <button class="primary" data-opt="0"><span class="key">1</span> Walk on</button>
-        <button data-opt="1"><span class="key">2</span> Start a new journey</button>
+        <button class="primary" data-opt="0" type="button"><span class="key">1</span> Walk on</button>
+        <button data-opt="1" type="button"><span class="key">2</span> Start a new journey</button>
       </div>
-    </div>`;
-  overlay.querySelector('.big').appendChild(portrait('lighthouse', 'sand'));
-  showOverlay();
+    </div>`, 'lighthouse', 'sand');
 }
 function confirmNewGame() {
   if (S().steps === 0) return w.newGame(S().mode);
@@ -245,14 +283,14 @@ function renderHelp() {
       <p>The coast runs east, and every lighthouse on it is dark. There is no road, so you will have to lay one, a square at a time, and walk it with your own two feet.</p>
       <h3>Looking and walking</h3>
       <ul>
-        <li><b>Look.</b> Click the land and the mouse turns your head; <kbd>Esc</kbd> gives the mouse back. Look all the way down and keep going, and a pointer comes up over your hand so you can click a card; move it back up to look again. On a touch screen, drag across the land.</li>
-        <li><b>Walk.</b> <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>, or the arrow keys (left and right turn you). On a touch screen, the stick in the corner.</li>
+        <li><b>Look.</b> The view follows you from up behind your shoulder, always looking east, the way the road runs.</li>
+        <li><b>Walk.</b> <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or the arrow keys: up the screen is east. On a touch screen, the stick in the corner. You face the way you walk.</li>
         <li>The land is squares, and the map in the corner shows them. Walking into a square does what it says: pick up the coins, meet the traveller, wake the wolf.</li>
       </ul>
       <h3>One card for every new square</h3>
       <p><b>You may lay one card, then you must set foot on a square you have never stood on before you lay another.</b> Walking over old ground is never rationed, but it earns nothing. A card you have just laid is new ground, so: lay, walk onto it, lay again.</p>
       <ul>
-        <li><b>Lay.</b> The open square you are facing is outlined. Point at a card in your hand and a ghost of it shows there; click the card to lay it. Or pick one with <kbd>1</kbd>, <kbd>2</kbd> or <kbd>3</kbd> (or tap it), turn to aim, and press <kbd>Space</kbd> or pick it again. <kbd>Esc</kbd> puts it back.</li>
+        <li><b>Lay.</b> The open square you are facing is outlined. Point at a card in your hand and a ghost of it shows there; click the card to lay it. Or pick one with <kbd>1</kbd>, <kbd>2</kbd> or <kbd>3</kbd> (or tap it) and click any open square beside you, or press <kbd>Space</kbd> or pick it again. <kbd>Esc</kbd> puts it back.</li>
         <li>If the only new ground left in reach is something you cannot walk into, your next card comes anyway.</li>
       </ul>
       <h3>Chapters</h3>
@@ -266,7 +304,7 @@ function renderHelp() {
       <h3>Fights</h3>
       <p>Some of the land objects to company: a wolf, the bear, a toll keeper, a troll. When a fight starts you take turns: you, then (if they are alongside you) your companion, then the thing itself. Whatever you are holding is what you fight with. Every fight has a <b>Run</b>. Fall, and you come round at the last place you slept.</p>
       <h3>Face-down cards, and the mist</h3>
-      <p>Some cards were on the ground before you arrived, and they give nothing away: they look like any other ground in the dark. Come alongside one and it turns itself over. A lookout hill turns over everything within two spaces. Read the signposts and listen to travellers, because they know where things are and the mist does not tell you.</p>
+      <p>Everything you have not turned over lies under a low bank of mist. Some cards were on the ground before you arrived, and they give nothing away but a dark shape: something tall pokes up out of the mist before you can tell what it is. Come alongside one and it turns itself over. A lookout hill turns over everything within two spaces. Read the signposts and listen to travellers, because they know where things are and the mist does not tell you.</p>
       <h3>Sharing a coast</h3>
       <p>The address bar carries your coast's seed (<code>#seed=…</code>). Send the link and whoever opens it walks the same land, chapter for chapter, however differently they lay their road.</p>
       <p class="muted" style="margin-top:0.8rem">Your journey saves itself as you go. Press <kbd>H</kbd> for this page.</p>
@@ -312,7 +350,8 @@ function renderBattle() {
 // ---------- walking ----------
 // The sim says which square you are on; you may walk anywhere inside it, and up to M short of
 // anything you cannot walk into. Walking over the line into an open square is the sim's step.
-const busy = () => !!(w.dlg || w.battle || modeSelect || !overlay.hidden);
+// what stops you walking: a fight, or something you opened yourself. A panel does not.
+const busy = () => !!((w.dlg && !optional(w.dlg)) || w.battle || modeSelect || !overlay.hidden);
 function isOpen(r, c) {
   if (!inBounds(r, c)) return false;
   const cell = w.cellAt(r, c);
@@ -399,6 +438,8 @@ function walk(fwd, strafe, dt) {
   const len = Math.hypot(dx, dz);
   if (len > 1) { dx /= len; dz /= len; }
   const step = SPEED * dt;
+  me.face = Math.atan2(dz, dx);          // you turn the way you walk
+  me.moving = true;
   moveAxis('x', dx * step);
   if (busy()) return;                    // the step woke something: stand still for it
   moveAxis('z', dz * step);
@@ -407,8 +448,9 @@ function walk(fwd, strafe, dt) {
 }
 
 // ---------- the square in front of you ----------
+// the square in front of you is the one the way you face, which is the way you last walked
 function facingDir() {
-  const q = Math.round(me.yaw / (Math.PI / 2));
+  const q = Math.round(me.face / (Math.PI / 2));
   return FACING[((q % 4) + 4) % 4];
 }
 function faced() {
@@ -434,30 +476,36 @@ function pickCard(i) {
   }
   w.handPick(i);
 }
-// a click on the land, a tap, or Space: lay the card you hold, or take the slipline's card
+// a click on the land, a tap, or Space: lay the card you hold, or take the slipline's card.
+// Clicking an open square beside you turns you to face it, and lays the card you hold there.
 function primary(nx, ny) {
   const a = w.action;
+  const at = nx == null ? faced() : world.pick(nx, ny);
   if (a && a.type === 'slip' && a.phase === 'board') {
-    const at = nx == null ? faced() : world.pick(nx, ny);
     if (at && inBounds(at.r, at.c)) w.pickSlipBoard(at.r, at.c);
     return;
   }
   if (a) { flash(`${w.actionHint()} (Esc cancels.)`); return; }
+  if (nx != null && at && w.isAdjacent(at.r, at.c) && inBounds(at.r, at.c) && !w.cellAt(at.r, at.c)) {
+    const h = S().hero;
+    me.face = Math.atan2(at.r - h.r, at.c - h.c);
+    if (S().selected === null) { flash('Open ground. Click a card in your hand (or press 1, 2, 3) to lay it here.'); return; }
+  }
   if (S().selected !== null) layHere();
 }
 
 // ---------- input ----------
 const keys = new Set();
-const MOVE_KEYS = new Set(['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'q', 'e']);
+const MOVE_KEYS = new Set(['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']);
 document.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key.toLowerCase();
   const dlg = w.dlg, battle = w.battle, action = w.action;
   if (k === 'escape' && (action || (battle && !dlg))) { e.preventDefault(); if (battle && !action) w.battleMove(-1); else w.cancelAction(); return; }
   if (dlg) {
-    if (k === 'escape') { e.preventDefault(); w.chooseOption(dlg.escape != null ? dlg.escape : dlg.options.length - 1); }
-    else if (/^[1-9]$/.test(k)) { e.preventDefault(); w.chooseOption(+k - 1); }
-    return;
+    if (k === 'escape') { e.preventDefault(); w.chooseOption(dlg.escape != null ? dlg.escape : dlg.options.length - 1); return; }
+    if (/^[1-9]$/.test(k)) { e.preventDefault(); w.chooseOption(+k - 1); return; }
+    if (!(optional(dlg) && MOVE_KEYS.has(k))) return;     // a panel: walk on, and it closes
   }
   if (modeSelect) {
     if (k === '1') chooseMode('solo');
@@ -477,65 +525,10 @@ document.addEventListener('keydown', (e) => {
 document.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 addEventListener('blur', () => keys.clear());
 
-// The mouse: click the land to look about with it (pointer lock); Esc gives it back.
-let locked = false;
-document.addEventListener('pointerlockchange', () => {
-  locked = document.pointerLockElement === canvas;
-  document.body.classList.toggle('locked', locked);
-  if (!locked) point(null);
-});
-document.addEventListener('mousemove', (e) => {
-  if (!locked || busy()) return;
-  if (pointer) { movePointer(e.movementX, e.movementY); return; }
-  // looking all the way down and still pushing: the hand comes up under a pointer
-  if (me.pitch <= -PITCH + 0.001 && e.movementY > 0) {
-    pushDown += e.movementY;
-    if (pushDown > PUSH) { point({ x: innerWidth / 2, y: trayEl.getBoundingClientRect().top + 30 }); return; }
-  } else if (e.movementY < 0) pushDown = 0;
-  look(e.movementX * LOOK, e.movementY * LOOK);
-});
-
-// The drawn pointer, for reaching the hand without giving up the mouse. It clicks whatever it
-// is over; move it up off the tray and you are looking about again.
-const vcursor = $('#vcursor');
-let pointer = null, pushDown = 0, hovered = null;
-const PUSH = 50;                 // mouse pixels of pushing down past your feet before it comes up
-function point(at) {
-  pointer = at;
-  pushDown = 0;
-  document.body.classList.toggle('pointing', !!at);
-  if (!at && hovered) { hovered.classList.remove('vhover'); hovered = null; hoverCard = null; }
-  if (at) movePointer(0, 0);
-}
-function movePointer(dx, dy) {
-  pointer.x = clamp(pointer.x + dx, 0, innerWidth - 1);
-  pointer.y = clamp(pointer.y + dy, 0, innerHeight - 1);
-  if (pointer.y < trayEl.getBoundingClientRect().top - 24) { point(null); return; }
-  vcursor.style.transform = `translate(${pointer.x - 9}px, ${pointer.y}px) rotate(-20deg)`;
-  const el = document.elementFromPoint(pointer.x, pointer.y);
-  const card = el && el.closest('.hcard');
-  if (card !== hovered) {
-    if (hovered) hovered.classList.remove('vhover');
-    hovered = card;
-    if (hovered) hovered.classList.add('vhover');
-    hoverCard = hovered && !hovered.disabled ? +hovered.dataset.i : null;
-  }
-}
-function pointerClick() {
-  const el = document.elementFromPoint(pointer.x, pointer.y);
-  const b = el && el.closest('button');
-  if (b && !b.disabled) b.click();
-}
-function look(dyaw, dpitch) {
-  me.yaw += dyaw;
-  me.pitch = clamp(me.pitch - dpitch, -PITCH, PITCH);
-}
-
-// A drag across the land looks about too, with a finger, a pen, or a mouse that is not locked;
-// a tap is a click.
+// The view does not move: a click or tap on the land is a click on the land (a drag is not).
 let drag = null;
 canvas.addEventListener('pointerdown', (e) => {
-  if (locked || busy()) return;
+  if (busy()) return;
   drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0, type: e.pointerType };
   canvas.setPointerCapture(e.pointerId);
 });
@@ -544,26 +537,15 @@ canvas.addEventListener('pointermove', (e) => {
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
   drag.x = e.clientX; drag.y = e.clientY;
   drag.moved += Math.abs(dx) + Math.abs(dy);
-  const k = drag.type === 'mouse' ? LOOK : LOOK_TOUCH;
-  look(dx * k, dy * k);
 });
 canvas.addEventListener('pointerup', (e) => {
   if (!drag || drag.id !== e.pointerId) return;
   const d = drag;
   drag = null;
   if (d.moved > 8 || busy()) return;
-  if (d.type === 'mouse') {
-    // the first click takes the mouse; laying needs a second, once you can see where you aim
-    if (canvas.requestPointerLock) { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); }
-    else primary(...ndc(e));
-  } else primary(...ndc(e));
+  primary(...ndc(e));
 });
 canvas.addEventListener('pointercancel', () => { drag = null; });
-// Locked, every click lands on the canvas, wherever the drawn pointer is.
-document.addEventListener('mousedown', (e) => {
-  if (!locked || e.button !== 0 || busy()) return;
-  if (pointer) pointerClick(); else primary(0, 0);
-});
 function ndc(e) {
   const b = canvas.getBoundingClientRect();
   return [((e.clientX - b.left) / b.width) * 2 - 1, -(((e.clientY - b.top) / b.height) * 2 - 1)];
@@ -629,6 +611,10 @@ document.addEventListener('click', (e) => {
   else if (a === 'rail') document.body.classList.toggle('rail-open');
 });
 
+talkEl.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-opt]');
+  if (b && !b.disabled) w.chooseOption(+b.dataset.opt);
+});
 overlay.addEventListener('click', (e) => {
   const bm = e.target.closest('[data-bm]');
   if (bm) { w.battleMove(+bm.dataset.bm); return; }
@@ -808,11 +794,11 @@ function drawMinimap(t) {
     mctx.drawImage(ART.sprite((COMPANIONS[s.partner.type] || COMPANIONS.maren).sprite),
       Math.round(ox + (pat.x - c0) * P - P / 2), Math.round((pat.z + 1) * P - P / 2));
   }
-  // you, as an arrow pointing the way you look
+  // you, as an arrow pointing the way you face
   const hx = ox + (me.x - c0) * P, hy = (me.z + 1) * P;
   mctx.save();
   mctx.translate(hx, hy);
-  mctx.rotate(me.yaw);
+  mctx.rotate(me.face);
   mctx.fillStyle = ART.PAL.y;
   mctx.strokeStyle = ART.PAL.K;
   mctx.lineWidth = 2;
@@ -858,6 +844,16 @@ function marks() {
   return list;
 }
 
+// up on the lookout hill you stand higher, and the haze stands further off
+let viewYaw = 0;                 // the camera's way: east, except when setView says otherwise (the thumbnail)
+function drawLand(t) {
+  const up = world.groundAt(me.x, me.z);
+  const cell = w.cellAt(S().hero.r, S().hero.c);
+  world.draw({
+    x: me.x, y: up, z: me.z, yaw: viewYaw, tilt: me.tilt, fog: 1 + (up / HILL_H) * 1.4,
+    hero: { heading: Math.PI / 2 - me.face, phase: me.walked * 9, moving: me.moving, onBoat: !!(cell && cell.id === 'river') },
+  }, t);
+}
 let lastT = 0;
 function frame(t) {
   const dt = Math.min(0.05, (t - lastT) / 1000 || 0.016);
@@ -866,18 +862,19 @@ function frame(t) {
   if (s) {
     syncHero();
     if (!busy()) {
-      let fwd = 0, strafe = 0, turn = 0;
+      // up the screen is east: W and up walk east, S and down west, A and left north, D and right south
+      let fwd = 0, strafe = 0;
       if (keys.has('w') || keys.has('arrowup')) fwd += 1;
       if (keys.has('s') || keys.has('arrowdown')) fwd -= 1;
-      if (keys.has('d')) strafe += 1;
-      if (keys.has('a')) strafe -= 1;
-      if (keys.has('arrowright') || keys.has('e')) turn += 1;
-      if (keys.has('arrowleft') || keys.has('q')) turn -= 1;
+      if (keys.has('d') || keys.has('arrowright')) strafe += 1;
+      if (keys.has('a') || keys.has('arrowleft')) strafe -= 1;
       fwd -= stick.y; strafe += stick.x;
-      me.yaw += turn * TURN * dt;
-      if (gliding) glide(dt);
+      me.moving = false;
+      if (gliding) { glide(dt); me.moving = true; }
       else walk(fwd, strafe, dt);
-    }
+      if (fwd || strafe) document.body.classList.add('looked');
+    } else me.moving = false;
+    leaveTalk();
     // your companion walks between squares as the sim moves them
     if (s.mode === 'coop' && s.partner) {
       const p = s.partner;
@@ -895,9 +892,7 @@ function frame(t) {
 
     if (dirty) { world.refresh(); dirty = false; }
     world.setMarks(marks(), t);
-    // up on the lookout hill your eyes are higher, and the mist stands further off
-    const up = world.groundAt(me.x, me.z);
-    world.draw({ x: me.x, y: EYE + up + Math.sin(me.walked * 9) * 0.018, z: me.z, yaw: me.yaw, pitch: me.pitch, fog: 1 + (up / HILL_H) * 1.4 }, t);
+    drawLand(t);
     drawMinimap(t);
   }
   requestAnimationFrame(frame);
@@ -934,14 +929,14 @@ expose('__wayside', {
   partnerTurn: w.partnerTurn, tryMove: w.tryMove, placeAt: w.placeAt, moveTo: w.moveTo, act: w.act,
   handPick: w.handPick, actionPick: w.actionPick, pickSlipBoard: w.pickSlipBoard,
   battleMove: w.battleMove, startBattle: w.startBattle, showModeSelect,
-  get eye() { return { x: me.x, z: me.z, yaw: me.yaw, pitch: me.pitch, gliding, locked }; },
+  get eye() { return { x: me.x, z: me.z, yaw: me.yaw, tilt: me.tilt, face: me.face, gliding }; },
+  drawNow() { world.refresh(); world.setMarks(marks(), 0); drawLand(0); },
   faced, pickCard, lay: layHere, primary,
-  // the drawn pointer over the hand, as if pushed up from looking down
-  pointAt(x, y) { point({ x, y }); return !!pointer; },
-  pointerClick() { if (pointer) pointerClick(); },
-  get pointing() { return !!pointer; },
   clickCard, hoverCard(i) { hoverCard = i; },
-  face(dir) { me.yaw = FACING.indexOf(dir) * Math.PI / 2; },
+  // walk() moves relative to the camera, so a test that faces you another way turns the camera
+  // with you; anything that draws afterwards puts it back to east
+  face(dir) { me.yaw = me.face = FACING.indexOf(dir) * Math.PI / 2; },
+  setView({ yaw, tilt }) { if (yaw != null) viewYaw = yaw; if (tilt != null) me.tilt = clamp(tilt, TILT_MIN, TILT_MAX); },
   walk(fwd, strafe, seconds) {
     for (let i = 0; i < Math.round(seconds * 60) && !busy(); i++) {
       syncHero();
@@ -954,5 +949,5 @@ expose('__wayside', {
   ensureGenerated: w.ensureGenerated, cellAt: w.cellAt,
   setLampsEver: (n) => { w.setLampsEver(n); render(); },
   sim: w, world,
-  text: () => JSON.stringify({ seed: w.S.seed, hero: w.S.hero, eye: { x: +me.x.toFixed(2), z: +me.z.toFixed(2), yaw: +me.yaw.toFixed(2) }, faced: faced(), chapter: w.here().i, hearts: w.S.hearts, coins: w.S.coins, inv: w.S.inv, dlg: w.dlg && w.dlg.title, battle: w.battle && w.battle.id }),
+  text: () => JSON.stringify({ seed: w.S.seed, hero: w.S.hero, eye: { x: +me.x.toFixed(2), z: +me.z.toFixed(2), yaw: +me.yaw.toFixed(2), face: +me.face.toFixed(2) }, faced: faced(), chapter: w.here().i, hearts: w.S.hearts, coins: w.S.coins, inv: w.S.inv, dlg: w.dlg && w.dlg.title, battle: w.battle && w.battle.id }),
 });

@@ -1,13 +1,12 @@
 /* You can stand on the coast, look at it, and walk it.
 
-   Since 2026-12-03 Wayside is seen from your own eyes (scene.js, three.js). This walks the real
+   Since 2026-12-03 Wayside is seen from up behind your shoulder (scene.js, three.js). This walks the real
    page through the same code the keys drive (__wayside.walk / face / pickCard) and checks:
    - the land draws: the WebGL canvas holds more than mist;
    - laying: pick a card, pick it again, and it lands on the square you face;
    - walking onto it is the sim's step, and new ground brings laying back;
    - old ground does not: walk home and back and the hand stays down;
-   - a click on a card lays it on the square you face (here through the drawn pointer that
-     comes up over the hand when you look down past your feet);
+   - a click on a card lays it on the square you face;
    - you stop short of open ground, and of the woods off the edge of the road,
      instead of walking into them. */
 return (async () => {
@@ -28,8 +27,8 @@ return (async () => {
 
   // pixels: draw a frame and read it straight back
   const world = W.world;
-  world.refresh();
-  world.draw({ x: 0.5, y: 0.5, z: 2.5, yaw: 0, pitch: -0.2 });
+  W.face('right');
+  W.drawNow();
   const gl = world.renderer.getContext();
   const wd = gl.drawingBufferWidth, ht = gl.drawingBufferHeight;
   const px = new Uint8Array(wd * ht * 4);
@@ -37,7 +36,8 @@ return (async () => {
   let lit = 0;
   for (let i = 0; i < px.length; i += 4) if (Math.abs(px[i] - 8) + Math.abs(px[i + 1] - 10) + Math.abs(px[i + 2] - 22) > 30) lit++;
   const litShare = lit / (wd * ht);
-  if (litShare < 0.2) problems.push(`only ${(litShare * 100).toFixed(0)}% of the view is anything but mist`);
+  // most of a fresh field lies under the fog bank, so the land is a fraction of the view
+  if (litShare < 0.08) problems.push(`only ${(litShare * 100).toFixed(0)}% of the view is anything but mist`);
 
   // lay east, onto the square you face
   W.face('right');
@@ -59,16 +59,13 @@ return (async () => {
   at = W.walk(1, 0, 1.0);
   if (at.hero.c !== 1 || at.x > 2 - 0.2) problems.push(`walked into open ground: eye at ${at.x.toFixed(2)}, square ${at.hero.c}`);
 
-  // lay east again with the drawn pointer: over a card it shows the ghost, a click lays it;
-  // up off the tray it goes away. Then walk home and back: old ground earns nothing.
+  // lay east again by clicking a card in the hand: it goes down on the square you face. Then
+  // walk home and back: old ground earns nothing.
   sim.deselect();
   S.hand[2] = 'woods';
-  const third = document.querySelectorAll('#hand .hcard')[2].getBoundingClientRect();
-  if (!W.pointAt(third.left + third.width / 2, third.top + third.height / 2)) problems.push('the pointer did not come up over the hand');
-  W.pointerClick();
+  W.render();
+  document.querySelectorAll('#hand .hcard')[2].click();
   if (!W.cellAt(2, 2) || W.cellAt(2, 2).id !== 'woods') problems.push(`clicking the third card did not lay it ahead: ${W.cellAt(2, 2) && W.cellAt(2, 2).id}`);
-  W.pointAt(third.left + 10, 40);
-  if (W.pointing) problems.push('the pointer stayed up with nothing under it but sky');
   W.face('left');
   at = W.walk(1, 0, 1.0);
   if (at.hero.c !== 0) problems.push(`walking home ended on column ${at.hero.c}`);

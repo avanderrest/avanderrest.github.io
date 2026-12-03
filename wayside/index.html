@@ -5,7 +5,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="description"
-    content="Wayside — a first-person pixel card walk: lay the square in front of you from a hand of three, walk onto it, and push the mist east chapter by chapter to light the dark lighthouses along the coast." />
+    content="Wayside — a pixel card walk in 3D: lay the square in front of you from a hand of three, walk onto it, and push the mist east chapter by chapter to light the dark lighthouses along the coast." />
   <meta name="theme-color" content="#080a16" />
   <title>Wayside</title>
   <link rel="icon" type="image/png" href="../images/duck.png" />
@@ -22,13 +22,11 @@
 <body>
   <!-- the land fills the window; everything else floats on top of it -->
   <canvas id="board" class="px"
-    aria-label="The land, seen from your own eyes: the road you have laid, the mist over everything you have not, and the open square in front of you, outlined. Cards left here before you arrived lie hidden in the dark until you come alongside them."></canvas>
+    aria-label="The land, seen from up behind you: the road you have laid, the mist over everything you have not, and the open square in front of you, outlined. Cards left here before you arrived are dark shapes in the mist until you come alongside them."></canvas>
   <div class="ouch" id="ouch" aria-hidden="true"></div>
-  <div class="crosshair" aria-hidden="true"></div>
-  <div class="vcursor" id="vcursor" aria-hidden="true"></div>
   <canvas class="hud minimap px" id="minimap" aria-label="Map of the road around you, with you as an arrow"></canvas>
   <div class="hud pack" id="pack" aria-label="What you carry" hidden></div>
-  <p class="hud lookhint" id="lookhint">Click to look &middot; WASD to walk &middot; look down for your cards</p>
+  <p class="hud lookhint" id="lookhint">WASD or the arrows to walk &middot; point at a card to see where it goes</p>
 
   <header class="hud hud-top" id="hud-top">
     <a class="back" href="../index.html" aria-label="Back to Amber's wall">&larr;</a>
@@ -59,6 +57,7 @@
   </aside>
 
   <div class="banner" id="banner" hidden></div>
+  <div class="hud talk" id="talk" role="dialog" aria-live="polite" hidden></div>
 
   <div class="hud tray" id="tray">
     <div class="tray-head">

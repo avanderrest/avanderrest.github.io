@@ -1,7 +1,9 @@
 # Wayside: plan
 
-A road-laying walk, after Loop Hero and Carcassonne, seen from your own eyes since
-2026-12-03. Pick one of three cards, lay it on the square in front of you, walk onto it. The coast runs east chapter after chapter, each ending in a barrier with
+A road-laying walk, after Loop Hero and Carcassonne, seen from up behind your shoulder since
+2026-12-03 (top-down before that; first person was built and dropped the same day: the top-down
+felt like a journey, first person more involved, and this sits between). Pick one of three
+cards, lay it on the square in front of you, walk onto it. The coast runs east chapter after chapter, each ending in a barrier with
 one way through, and every third chapter has a dark lighthouse to light.
 
 ## The one loop
@@ -19,9 +21,14 @@ north for a while because something up there is worth it.
 - A square pays out coins once. The wishing well gives three back the once at most; after
   that a coin in is only ever a wish (`coins.node.js` walks every card twelve times).
 - One card laid per new square stood on (`cell.trod`). Walking is free and never rationed,
-  but old ground earns nothing (her call when it went first person). If nothing untrodden
+  but old ground earns nothing (her call when it went 3D). If nothing untrodden
   that you could enter is in reach, laying comes back by itself (`newGroundInReach`;
   `trod.node.js`).
+- What the land says is never in your way unless it is attacking you. A traveller, signpost,
+  smith, pedlar, well, shrine, toll keeper or a lit lamp speaks in a panel at the top of the
+  screen; you can answer it or walk on, which closes it (someone on your square: when you leave
+  the square; someone you walked into: when you step back). Fights take the whole screen, and
+  so does what you open yourself (How to play, New journey, choosing a companion). `talk.js`.
 - A card goes on the square you face, never anywhere else. With a mouse, pointing at a card
   shows its ghost there and a click lays it; with keys or a finger, pick it once to see the
   ghost and again (or Space) to lay it.
@@ -45,9 +52,14 @@ north for a while because something up there is worth it.
 
 ## Art bible
 
-- **Projection:** first person (three.js, `scene.js`), eye height half a square, field of
-  view 76° (wider on a tall screen). The land is drawn 420 px tall and blown up with
-  nearest-neighbour, so it reads as chunky pixels like the old first-person games.
+- **Projection:** a fixed follow camera (three.js, `scene.js`) 5.6 squares from you, up behind
+  your shoulder, tilted about 34° down and always looking east, so up the screen is always the
+  way the road runs (her call: the camera does not turn), field of
+  view 64° (wider on a tall screen). The point it looks at, just ahead of you, is pinned 38% of
+  the way down the screen (`setViewOffset`), so you stand above the hand with the road ahead
+  above you. You are a block figure like everyone else, facing the way you walk. Anything tall
+  on a square between the camera and you is cut away (its floor stays), so you are never hidden.
+  The land is drawn 420 px tall and blown up with nearest-neighbour, so it reads as chunky pixels.
 - **Pixels as material:** every ground is its 16x16 base from `sprites.js` on a square of
   floor, with the road painted in as the top-down game drew it. Whatever stands on a card is
   a flat cut-out of its sprite that turns about its upright to face you (`SIZE` in
@@ -56,18 +68,20 @@ north for a while because something up there is worth it.
   lighthouse) fill their square with walls and roofs, painted face by face in code at 16 px a
   square in PAL letters with a black outline, after their sprites' colours; every person is a
   figure of blocks built from `PEOPLE` in `sprites.js` (hat, cloth, trousers, what they carry),
-  who turns to look at you and swings arms and legs when walking; the lookout hill is a grassy
-  eight-sided mound you walk up (`hillHeight`), and from the top your eyes are higher and the
-  mist stands 2.4 times further off. Model faces are one-sided, so standing inside a building's
-  square you see out through it. Ground cover
+  who turns to look at you, steps aside if you stand where they stand, and swings arms and legs
+  when walking; the lookout hill is a grassy eight-sided mound you walk up (`hillHeight`), and
+  from the top the haze stands 2.4 times further off. Ground cover
   (flowers, tracks) is painted into the floor instead. Wall, gate, briar and mountain are
   boxes clad in their own ground, with the gate or cave mouth on the east and west faces;
   opened, they become a floor under a lintel. The river sits a little low and flows, a
   texture pixel at a time; the gorge drops away.
 - **Palette:** the `ART.PAL` letters in `sprites.js`. Night-blue (`#080a16`) is the sky,
-  the fog and the dark: distance fog from 2.2 to 8.5 squares, and squares you know nothing
-  about (empty, or face down) tinted dark so they read as shapes, not cards. Stars overhead;
-  a lit lighthouse glows.
+  the haze and the mist. Stars overhead; a lit lighthouse glows.
+- **The mist** is a low fog bank: five thin veils (0.1 to 0.82 up) over every square not yet
+  face up, drawn from one soft-edged map (`paintBank`). Looking down through all of them hides
+  the ground; a face-down card shows only as a dark silhouette (`SILHOUETTE`), so whatever is
+  tall (a mountain, a roof, a pine, a bear) pokes up out of the mist before you can tell what it
+  is. That is the "anything could be round the corner" of the top-down game.
 - **Companions:** Maren (blue hat, pink coat), Brin the Forager (green hood, moss coat,
   basket), Ivo the Tinkerer (dark cap, blue coat, wrench); `COMPANIONS[id].sprite`.
 - **Marks:** the square you face is outlined in yellow when you may lay there (dotted when
@@ -85,10 +99,9 @@ north for a while because something up there is worth it.
   columns behind, twelve ahead, two rows of woods either side), rebuilt per square only
   when that square changes. Also the companion's cut-out, the marks, and `pick()` (the
   square under a point on the screen).
-- `view.js`: walking (where you stand, which way you look, the sim's square under you),
-  input (keys, pointer-locked mouse-look, drag-to-look, the thumb stick; with the mouse
-  locked, looking all the way down and pushing on brings up a drawn pointer over the hand
-  that clicks the card it is over, and moving it back up off the tray returns to looking), the tray, the
+- `view.js`: walking (where you stand, which way you face, the camera's turn and tilt, the
+  sim's square under you), input (keys, clicking an open square beside you, pointing at and
+  clicking cards, the thumb stick), the talk panel, the tray, the
   minimap (the old top-down painter, small) with the pack's icons under it, the overlays, and the two timers (the
   companion's idle turns, and walking them over to a fight).
 - `models.js`: the buildings, the people and the lookout hill as low-poly models with faces
@@ -100,12 +113,13 @@ north for a while because something up there is worth it.
 - Tests: `bot.node.js` (five seeds walk six chapters and light a lamp), `save.node.js`
   (round trip, same seed same coast, old saves), `trod.node.js` (the new-square rule and its
   valve) in Node; `art.js`, `chapters.js`, `three-d.js` (the land draws; lay, walk, stop
-  short; the hill rises), `pack.js` (what you pick up shows in the pack) in the page.
+  short; the hill rises), `pack.js` (what you pick up shows in the pack), `talk.js` (meeting someone does not stop you;
+  a fight does) in the page.
 ## Open questions
 
 - Frame rate on a real GPU (her Surface) is untested; headless software GL draws it fine.
   If it stutters, lower `RES_H` in `view.js` or `AHEAD` in `scene.js` first.
 - The wall poster (`images/posters/wayside.jpg`) is her own art of the top-down board; the
-  thumbnail is the first-person view now. Whether the poster wants redoing is her call.
-- Close cut-outs are big: an NPC or wolf one square ahead fills much of the view. Sizes are in
-  `SIZE` / `PERSON` in `scene.js` if it feels cramped in play.
+  thumbnail is the follow view now. Whether the poster wants redoing is her call.
+- The camera's distance, tilt and aim (`CAM_R`, `AIM_AT` in `scene.js`, `TILT` in `view.js`)
+  were set by eye from screenshots; tune them after she has walked it.

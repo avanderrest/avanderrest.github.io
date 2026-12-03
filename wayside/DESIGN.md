@@ -2,7 +2,7 @@
 
 A walk east along a coast of unlit lighthouses. There is no road, so you lay one:
 one card for every new square you set foot on, from a hand of three, walking it
-from your own eyes. Every
+with the camera up behind your shoulder. Every
 lighthouse you light stays lit, forever, and pays you back in cards — the tenth
 walk can lay roads the first could only see by signpost.
 
@@ -18,7 +18,7 @@ companion. Plans for what is not built yet are in `ideas/for later`.
 > walk freely, over old ground as often as you like, but old ground earns
 > nothing. Only laying is rationed, to one card per new square.
 
-Since 2026-12-03 you walk freely in first person (Amber's call: "step becomes when
+Since 2026-12-03 you walk freely in 3D (Amber's call: "step becomes when
 total squares you have visited increases"); before that every step, old ground or
 new, earned a card. One safety valve: when no untrodden square you could enter is
 in reach (you laid a wolf and ran, or a block), laying comes back by itself, so the
@@ -188,10 +188,15 @@ script: every chapter is solvable blind by walking the land.
 
 ## The feel
 
-First person, like the old grid crawlers but free to walk: WASD and mouse-look
-(pointer lock; Esc frees the mouse), keys 1–3 for the hand and for dialogs, Esc to
-cancel; on a touch screen a thumb stick and drag-to-look. The square you face is
-outlined, and a ghost of the card you hold stands on it. A small top-down minimap in
+Between the top-down board and first person: the camera follows you from up behind
+your shoulder, so you see your road, the people and the buildings around you, and the
+mist ahead with dark shapes rising out of it. (Top-down felt like a journey, first
+person more involved; first person was built and dropped on 2026-12-03.) The camera
+never turns: up the screen is always east. WASD or the arrows to walk, keys 1–3 for the
+hand and for dialogs, Esc to cancel; on a touch screen a thumb stick. People and places
+speak in a panel at the top that you can answer or walk away from; only a fight stops you. The square you face (the way you last walked)
+is outlined; point at a card and its ghost stands there, click to lay it, or click any
+open square beside you with a card held. A small top-down minimap in
 the corner shows the road, the mist and you as an arrow. Everything reads at a glance —
 card kind as a dot, hearts as icons. Text is VT323; the pixel font is "Press Start
 2P". No sound.

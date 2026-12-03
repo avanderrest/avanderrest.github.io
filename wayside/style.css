@@ -90,7 +90,7 @@ button:disabled {
   height: 100vh;
   height: 100dvh;
   z-index: 0;
-  cursor: crosshair;
+  cursor: default;
   touch-action: none;
 }
 
@@ -636,8 +636,7 @@ body[data-phase="move"] .hand {
   box-shadow: inset 0 0 0 2px rgba(8, 10, 22, 0.9), 0 0 0 3px rgba(156, 98, 212, 0.35), 0 14px 30px rgba(0, 0, 0, 0.6);
 }
 
-.hcard:hover:not(:disabled),
-.hcard.vhover:not(:disabled) {
+.hcard:hover:not(:disabled) {
   transform: translateY(-12px) rotate(0deg);
   z-index: 4;
 }
@@ -745,54 +744,9 @@ body[data-phase="move"] .hand {
   font-size: 0.85em;
 }
 
-.crosshair {
-  position: fixed;
-  left: 50%;
-  top: 50%;
-  width: 6px;
-  height: 6px;
-  margin: -3px 0 0 -3px;
-  background: var(--frame);
-  box-shadow: 0 0 0 2px rgba(8, 10, 22, 0.8);
-  z-index: 2;
-  pointer-events: none;
-  opacity: 0;
-}
-
-body.locked .crosshair {
-  opacity: 0.85;
-}
-
-/* With the mouse looking about, push on down past your feet and a pointer comes up over the
-   hand: the real cursor is locked away, so this one is drawn. Move it back up off the tray and
-   you are looking again. */
-.vcursor {
-  position: fixed;
-  left: 0;
-  top: 0;
-  z-index: 30;
-  width: 0;
-  height: 0;
-  pointer-events: none;
-  border-left: 9px solid transparent;
-  border-right: 9px solid transparent;
-  border-bottom: 18px solid var(--frame);
-  filter: drop-shadow(0 0 0 #000) drop-shadow(1px 1px 0 #000) drop-shadow(-1px 0 0 #000);
-  transform-origin: 0 0;
-  display: none;
-}
-
-body.pointing .vcursor {
-  display: block;
-}
-
-body.pointing .crosshair {
-  opacity: 0;
-}
-
 .lookhint {
   left: 50%;
-  top: 38%;
+  top: 4.4rem;
   transform: translateX(-50%);
   margin: 0;
   padding: 0.35rem 0.8rem;
@@ -806,9 +760,95 @@ body.pointing .crosshair {
   transition: opacity 0.4s;
 }
 
-body.locked .lookhint,
-.has-touch .lookhint {
+/* gone once you have walked or looked about */
+body.looked .lookhint {
   opacity: 0;
+}
+
+/* it talks about keys and a mouse; a touch screen has the stick */
+.has-touch .lookhint {
+  display: none;
+}
+
+/* --------------------------------------------------------------- talk */
+/* What the land says to you sits at the top of the screen, over the sky and the far mist, and
+   never stops you walking: answer it, or walk on and it closes. */
+.talk {
+  left: 50%;
+  top: 4.2rem;
+  transform: translateX(-50%);
+  width: min(560px, calc(100vw - 2rem));
+  max-height: 40vh;
+  overflow-y: auto;
+  display: flex;
+  gap: 0.8rem;
+  align-items: flex-start;
+  padding: 0.7rem 0.8rem;
+  background: rgba(20, 25, 52, 0.9);
+  border: 3px solid var(--frame);
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 2px rgba(8, 10, 22, 0.9), 0 6px 18px rgba(0, 0, 0, 0.5);
+  pointer-events: auto;
+  z-index: 6;
+}
+
+.talk[hidden] {
+  display: none;
+}
+
+.talk .t-pic canvas {
+  display: block;
+  image-rendering: pixelated;
+  border: 2px solid var(--frame);
+}
+
+.talk .t-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.talk h2 {
+  font-size: 0.7rem;
+  color: var(--accent);
+  margin-bottom: 0.3rem;
+}
+
+.talk p {
+  margin: 0 0 0.4rem;
+}
+
+.talk .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.talk .actions button {
+  padding: 0.25rem 0.6rem;
+  background: var(--panel-2);
+  color: var(--ink);
+  border: 2px solid var(--line);
+  font-size: 0.95rem;
+}
+
+.talk .actions button.primary {
+  border-color: var(--accent);
+}
+
+.talk .actions button:hover:not(:disabled) {
+  color: var(--accent);
+}
+
+.talk .key {
+  display: inline-block;
+  min-width: 1.1em;
+  margin-right: 0.2em;
+  color: var(--accent);
+}
+
+/* the lighthouse's news covers the minimap's corner on a narrow screen, so it stays short */
+.talk .win .muted {
+  font-size: 0.9em;
 }
 
 /* a red wash when something lands a blow */

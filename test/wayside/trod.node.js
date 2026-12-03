@@ -1,6 +1,6 @@
 /* One card for every new square: old ground walks free but earns nothing.
 
-   Since the walk went first person (2026-12-03) you move freely, so "one card per step" became
+   Since the walk went 3D (2026-12-03) you move freely, so "one card per step" became
    "one card per square you have never stood on". This checks the rule and its safety valve:
    - lay a card and step onto it: laying comes back;
    - step back onto home: it does not;
