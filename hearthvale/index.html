@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="description"
+    content="Hearthvale — lay out a toy-brick village room by room, watch the villagers raise it and live in it, then walk in anyone's boots." />
+  <meta name="theme-color" content="#bfe0ef" />
+  <title>Hearthvale</title>
+  <link rel="icon"
+    href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏡</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400..700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../lib/touch.css" />
+  <link rel="stylesheet" href="style.css" />
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three/three.module.min.js" } }
+  </script>
+</head>
+
+<body>
+  <header class="topbar">
+    <a class="home" href="../index.html" title="Back to the wall" aria-label="Back to the wall">&larr;</a>
+    <h1>Hearthvale</h1>
+    <span class="hv-clock" id="hv-clock">Day 1 &middot; 08:00</span>
+    <div class="spacer"></div>
+    <button class="tiny" id="btn-speed" title="How fast the day goes">1&times;</button>
+    <button class="tiny" id="btn-roofs" aria-pressed="true" title="Show or lift the roofs">Roofs</button>
+    <button class="tiny" id="btn-new" title="Start again in a new valley">New valley</button>
+    <button class="tiny" id="btn-sound" aria-pressed="true"><span class="long">Sound: </span><span class="short" aria-hidden="true">&#9834; </span><span id="sound-state">on</span></button>
+    <button class="tiny" id="btn-help" aria-label="How to play"><span class="long">How to play</span><span class="short" aria-hidden="true">?</span></button>
+  </header>
+
+  <main class="stage" id="stage">
+    <canvas id="screen" aria-label="A toy-brick village in a green valley with a river"></canvas>
+    <p class="hv-oops" id="hv-oops" hidden>This needs WebGL, and the browser would not start it. Try another browser, or switch
+      hardware acceleration on.</p>
+
+    <div class="hv-hud" id="hv-hud">
+      <div class="hv-chips" id="hv-chips"></div>
+      <div class="hv-folk" id="hv-folk"></div>
+    </div>
+
+    <aside class="hv-card" id="hv-card" hidden></aside>
+    <div class="hv-toasts" id="hv-toasts" aria-live="polite"></div>
+    <div class="hv-notice" id="hv-notice" hidden></div>
+    <div class="hv-hint" id="hv-hint" hidden></div>
+
+    <nav class="hv-build" id="hv-build" aria-label="Build">
+      <div class="hv-tabs" id="hv-tabs" role="tablist"></div>
+      <div class="hv-items" id="hv-items"></div>
+    </nav>
+
+    <div class="hv-walk" id="hv-walk" hidden>
+      <div class="hv-say" id="hv-say" hidden></div>
+      <div class="hv-walkbar">
+        <button class="hv-btn" id="btn-back">&larr; Back to building</button>
+        <span class="hv-who" id="hv-who"></span>
+        <button class="hv-btn hv-act" id="btn-act" disabled>E &middot; Nothing here</button>
+      </div>
+    </div>
+    <div class="hv-pad" id="hv-pad" hidden><div class="hv-knob" id="hv-knob"></div></div>
+  </main>
+
+  <dialog class="hv-dialog" id="hv-help">
+    <h2>Hearthvale</h2>
+    <p>An empty valley, a cart of logs and stone, and room for a village. Lay it out room by room;
+      the villagers carry the materials over from the cart and raise it themselves.</p>
+    <ul>
+      <li><b>Start with a bedroom.</b> The first one stands at once. Every bed is room for one person:
+        add them from the <b>People</b> tab, with a trade if there is a place for one.</li>
+      <li><b>Rooms snap together.</b> Each comes with a doorway in front (the white bar); <b>R</b> or
+        <b>Turn</b> swings it round. Use the <b>Walls</b> tab for an <b>Arch</b> between two rooms, or a
+        <b>Window</b>. Rooms joined by arches are one home.</li>
+      <li><b>Plots</b> (fields, pens) are dragged out as rectangles. <b>Outdoors</b> has paths, flowers,
+        benches, lamps and bridges.</li>
+      <li><b>Nothing is bought.</b> Everything comes out of the barn: logs, stone, grain and the rest.
+        A woodcutter fells trees, a miner breaks up rocks, a farmer grows grain. Renown, earned by work,
+        opens the finer rooms.</li>
+      <li><b>Make homes lovely.</b> The <b>Furnish</b> tab puts rugs, plants, lamps and armchairs in a room.
+        The more kinds of thing a home has, the happier the people in it.</li>
+      <li><b>Walk as anyone.</b> Click a villager, then <b>Walk as</b>. WASD or the arrows to walk, drag to look,
+        <b>E</b> to do what the pill says: fell a tree, work, sit, eat, talk. <b>Esc</b> to go back.</li>
+      <li>Drag to move round, right-drag or two fingers to turn, wheel or pinch to zoom. <b>Remove</b>
+        takes a thing away (or marks a tree or rock for clearing).</li>
+    </ul>
+    <form method="dialog"><button class="hv-btn">Off you go</button></form>
+  </dialog>
+
+  <script type="module" src="view.js"></script>
+</body>
+
+</html>

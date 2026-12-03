@@ -44,7 +44,7 @@ serves loads them.
 Every folder is named after its game's display name, so the folder and the tile's heading
 agree. The 22 game folders:
 
-`backing-band`, `blackout`, `donut-works`, `furrow`, `hollowmarch`,
+`backing-band`, `blackout`, `donut-works`, `hearthvale`, `hollowmarch`,
 `image-studio`, `lantern-deep`, `letters-to-ashfield`, `machine-imaginaire`, `marble-run`,
 `my-little-kitchen`, `neon-roll`, `physics-playground`, `pocket-pal`, `route-builder`,
 `the-wizards-muddle`, `tithe`, `toy-racers`, `toy-train`,
@@ -99,7 +99,7 @@ Then, as needed:
 ```sh
 node tools/build-wall.js            # write the wall's tiles into index.html
 node tools/build-wall.js --check    # check the layout without writing
-node test/run.js furrow             # every case for furrow, then screenshots
+node test/run.js hearthvale         # every case for hearthvale, then screenshots
 node test/run.js wall               # the wall itself
 python -m http.server 8010          # serve the repo
 ```

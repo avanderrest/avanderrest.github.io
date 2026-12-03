@@ -93,7 +93,7 @@ north for a while because something up there is worth it.
   companion's idle turns, and walking them over to a fight).
 - `models.js`: the buildings, the people and the lookout hill as low-poly models with faces
   painted in code; `hillHeight()` for how high you stand on a hill.
-- `vendor/three/`: three.js r186, Wayside's own copy (same file as Creator Rooms').
+- `vendor/three/`: three.js r186, Wayside's own copy (same file as Hearthvale's).
 - Debug handle `window.__wayside` (also `window.__game`); `__wayside.sim` is the sim.
   `walk(fwd, strafe, seconds)`, `face(dir)`, `pickCard(i)` and `faced()` drive the same code
   the keys do.

@@ -74,8 +74,10 @@ not in `notes/`, once it is general enough to use twice.
   `neon-dark/` adds `art.js`: a noodle stall in a rainy neon city, every pixel painted in code
   (no image files), on a 480x270 stage the page stretches with nearest-neighbour. Its look
   comes from three SDXL renders made with `tools/pixel-art.py`.
-  `creator-rooms/` adds `pieces.js` (the piece catalogue as data) and `models.js` (every brick built in
-  code, no image files), and vendors its own three.js in `vendor/three/`, copied from Toy Train's.
+  `hearthvale/` (Furrow's 3D successor, which replaced Furrow outright on 2026-12-03, joining it
+  with Creator Rooms' room-snapping; Creator Rooms itself was removed the same day) adds `pieces.js` (the catalogue as data) and `models.js`
+  (every mesh built in code, no image files), and vendors its own three.js in `vendor/three/`,
+  the same files as Machine Imaginaire's.
   `marble-run/` (which replaced Marble Tray outright on 2026-10-16) adds `levels.js` and
   `solve.js` (the beam-search solver that proves every level; Node only, the page never loads
   it), and vendors its own three.js in `vendor/three/`: the whole board is a three.js scene.
@@ -119,7 +121,7 @@ Either way:
   button or gesture; nothing may live only on hover (first tap shows, second tap does, as in
   Blackout and Hollowmarch); a wheel zoom needs a pinch. Size full-height things with
   `dvh` after a `vh` fallback. Games that move with keys show an on-screen pad under
-  `.has-touch` (Tithe, Toy Racers, Wizz, Furrow) or `any-pointer: coarse`.
+  `.has-touch` (Tithe, Toy Racers, Wizz) or `any-pointer: coarse` (Hearthvale's walking stick).
 - A `.topbar` header with `<a class="home" href="../index.html">&larr;</a>`, an
   `<h1>`, any tabs/modes, a `.spacer`, then `.tiny` buttons (sound, How to play).
 - `style.css` defines its **own** `:root` palette — projects don't share the
@@ -132,7 +134,7 @@ Either way:
 - A generated world takes its seed from the URL (`lib/seed.js`: `#seed=123`), so a
   world can be shared as a link. Lay each part out from its own stream
   (`streamFor(seed, 'ch' + i)`) when it is generated lazily, so the world depends on
-  the seed alone and not on how the player got there. Wayside, Furrow, Route Builder
+  the seed alone and not on how the player got there. Wayside, Hearthvale, Route Builder
   and Neon Roll do this; Hollowmarch's board is fixed, so its seed picks the waves.
 
 ## Adding a tile to the wall
@@ -156,7 +158,7 @@ landscape in a photograph frame instead of as a poster. A portrait poster droppe
 `images/posters/<slug>.jpg` is used whole as a 3:4 poster in place of the thumbnail.
 
 Every folder is named after its game's display name, so the slug and the tile's `title`
-agree: `backing-band`, `blackout`, `creator-rooms`, `donut-works`, `furrow`, `hollowmarch`, `image-studio`, `lantern-deep`, `letters-to-ashfield`, `machine-imaginaire`, `marble-run`, `my-little-kitchen`, `neon-roll`, `physics-playground`, `pocket-pal`, `route-builder`,
+agree: `backing-band`, `blackout`, `donut-works`, `hearthvale`, `hollowmarch`, `image-studio`, `lantern-deep`, `letters-to-ashfield`, `machine-imaginaire`, `marble-run`, `my-little-kitchen`, `neon-roll`, `physics-playground`, `pocket-pal`, `route-builder`,
 `the-wizards-muddle`, `tithe`, `toy-racers`, `toy-train`, `wayside`, `willow-mere`, `wizz-delivery`. Name a new folder the same way.
 
 If a game is renamed, rename its folder, thumbnail and `test/` folder with it, and carry its
@@ -226,9 +228,9 @@ be shut down without touching anyone else's. One folder per
 project, named after its folder in the repo, and you normally want one at a time:
 
 ```sh
-node test/run.js furrow           # every case for furrow, then screenshots
-node test/run.js furrow growth    # one case
-node test/run.js furrow --no-shots
+node test/run.js hearthvale          # every case for hearthvale, then screenshots
+node test/run.js hearthvale scene    # one case
+node test/run.js hearthvale --no-shots
 node test/run.js wall             # the wall itself
 ```
 
@@ -241,7 +243,7 @@ it should carry the numbers. After the cases the runner saves `test/_shots/<slug
 `desktop.png` and `phone.png` (a first visit, storage cleared) and checks the page
 has no sideways scroll at 390px. See `test/README.md`.
 
-Each game exposes a debug handle on `window` (`window.furrow`, `window.__wayside`,
+Each game exposes a debug handle on `window` (`window.__hearthvale`, `window.__wayside`,
 `window.__shop`, …), also as `window.__game`, holding the live state and its verbs.
 Use it rather than synthetic clicks on a canvas, and keep exposing one from new
 projects (`expose()` from `lib/debug.js`).

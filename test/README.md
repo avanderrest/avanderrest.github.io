@@ -6,11 +6,11 @@ questions, and runs each split game's rules (`sim.js`) straight in Node. Test-ti
 dependencies belong in `package.json` as `devDependencies`.
 
 ```sh
-node test/run.js furrow           # every case for furrow, then screenshots
-node test/run.js furrow growth    # just test/furrow/growth.js
-node test/run.js furrow bot       # just test/furrow/bot.node.js
-node test/run.js furrow --no-shots
-node test/run.js furrow --sound   # let audio play (tests are silent by default)
+node test/run.js hearthvale          # every case for hearthvale, then screenshots
+node test/run.js hearthvale scene    # just test/hearthvale/scene.js
+node test/run.js hearthvale bot      # just test/hearthvale/bot.node.js
+node test/run.js hearthvale --no-shots
+node test/run.js hearthvale --sound  # let audio play (tests are silent by default)
 node test/run.js --shots          # screenshots only, every project
 node test/run.js                   # everything, every project
 ```
@@ -23,8 +23,8 @@ has one: a line of state is often enough to see what went wrong.
 
 ## Layout
 
-One folder per project, named after its folder in the repo. `test/furrow/` runs against
-`/furrow/`. Add a project by making `test/<slug>/` and dropping a case in it. A folder
+One folder per project, named after its folder in the repo. `test/hearthvale/` runs against
+`/hearthvale/`. Add a project by making `test/<slug>/` and dropping a case in it. A folder
 whose name starts with `_` is not a suite and is skipped.
 
 Before writing a case from scratch, look in [`_salvage/`](_salvage/README.md) — it holds
@@ -35,7 +35,7 @@ assertions in them are worth lifting.
 A case is a plain script evaluated inside the page. It ends by returning a verdict:
 
 ```js
-const F = window.furrow;   // whatever debug handle that game exposes
+const H = window.__hearthvale;   // whatever debug handle that game exposes
 // ...drive the game...
 return JSON.stringify({ pass: true, detail: 'what it saw, pass or fail' });
 ```
@@ -233,44 +233,22 @@ never arrive.
   tries, so a crowded chapter could lose its hermit), a campfire, and lighthouses on time.
 - **wayside/art** — every sprite, spent sprite and ground the game names draws something;
   a misspelt name is a blank tile, not an error.
-- **furrow/growth** — a village from nothing: the game starts with four people and a
-  handcart, and the case lays out a barn, houses, a field, a woodcutter and a well, hires
-  whoever is idle, adds a forester, bakery, more houses and fields, and runs twelve days
-  without doing a single task. The first buildings have to be up by day four (nobody new
-  comes until there is a well, and this player lays the well out last), the camp has
-  to hand over to the barn, the village has to reach eight, and nobody may go hungry or
-  leave. Its first run (on the old ready-made start) found the village starving from day
-  nine: once everyone had a job nobody was left to raise the bakery. Anyone whose own work
-  has run out now lends a hand at a site. The other Furrow cases start from `quickStart()`,
-  a small working village raised at once, since they are about something else.
-- **furrow/days** — four days with nobody at the controls: the field sown, watered and
-  harvested, logs in the barn, everyone fed and in bed in the small hours.
-- **furrow/live** — a day as Nell through the real keys and the same prompt the AI uses:
-  breakfast, the can filled at the well, eight jobs in the field, the barn, bed, the night
-  skipped, and Nell carrying on without you after you step back. That last check measures
-  how far she gets, not where she ends up: breakfast once brought her back to the very door
-  she started at, and an end-to-end distance read that as standing still.
-- **furrow/pockets** — there is no money, so an idle villager lifts the bite of food folk
-  pocket at breakfast; three lifts make a thief and
-  a job, given from the panel or asked for at a door, puts them straight; Q from behind
-  works and from the front gets you caught.
-- **furrow/looks** — the barber and the clothes shop through the real dialog: the cut and
-  the coat really change the sprite, and the clothes shop hands over only what is sewn.
-- **furrow/build** — a new game has nothing but the camp, and the first barn packs it away;
-  headcount and renown gate, the barber waits on a smithy and the clothes shop on a
-  sheep pen, a house over the barn door is refused, nothing goes on a tree or a rock (the
-  Clear tool only marks them), stone walls spend stone, a turned entrance is on the side
-  asked for, a building can go down on someone who then steps aside, every workplace's door
-  is reachable, and a spare bed brings a jobless newcomer down the road.
-- **furrow/clearing** — a marked tree far from the hut is felled by the woodcutter, a marked
-  rock broken up by a miner and its stone carried in, stumps rot away with nothing regrowing
-  unplanted, and a forester's saplings take and grow without walling a door off. Its first
-  run caught the forester planting once in three days: she picked a fresh random spot every
-  time she thought, so walked about for ever. (The test's own first runs filled the barn
-  with logs, so the stone had nowhere to go — leave room in the barn.)
-- **furrow/needs** — one or two newcomers a morning when there is a bed, food and water
-  (eight to a well) and the village is content; an evening note says which is short, and
-  says nothing when nothing is; and the view never zooms out past the valley's edge.
+- **hearthvale/bot** — three weeks on three seeds through the real verbs: the free bedroom
+  and two people, then a woodcutter, a field, a mason's yard, wells and barns, more bedrooms as
+  the beds fill, whatever renown opens next, and furniture once the barn can spare it. The
+  village must reach ten, build ten things, stay above 50 mood, eat, and hardly ever send
+  anyone somewhere they cannot get to. Its first runs found a forester's saplings growing into
+  a ring that walled a bedroom door in, a forge laid where it shut a household's doorway off,
+  and the cart filling with stone so the grain had nowhere to go (storage is per good now).
+- **hearthvale/rules** — the first bedroom stands at once and no other does; beds cap the
+  people and a trade needs a place; every room gets a doorway; a well on a doorstep is
+  refused but a room there is fine; an Arch joins two rooms into one household and a Window
+  does not; furniture raises comfort by kinds and comes back to the barn; a removed site gives
+  back what was carried to it; a field opens a farmer's place only once it is built.
+- **hearthvale/scene** — the page draws what the sim holds (bricks, a roof per finished room,
+  a mesh per villager), and walking as someone into a wall stops at the wall.
+- **hearthvale/save** — saved, restored and saved again identical; both copies then run on
+  alike; one seed is one valley.
 - **willow-mere/controls** — the bot rows through `row()`, so the keys and the held pointer
   are checked here on open water: W rows forward, A and D turn the right way round (A pulls
   the right-hand oar), S backs her up, a held pointer below brings her round toward it, and
@@ -280,8 +258,6 @@ never arrive.
   fed to the parser, and an invented gemstone, a story that forgets the rat in front of you,
   and choices relabelled as other choices ("Take the north passage" on the healing potion)
   must all fall back to the book's own words.
-- **furrow/save** — saved, thrown away, loaded back identical, including a half-built site
-  still standing in the way, a turned entrance and a tree marked for clearing.
 
 The pattern worth copying: assert the property, not the implementation, and set the
 
@@ -296,5 +272,5 @@ they run on seeded dice with no wall clock, so a failure is the same failure eve
 can be traced; and their bar is "a sensible player gets somewhere", set from what the bot
 actually does on a few seeds, not "plays well". When one fails, find out whether the bot or
 the game is wrong before changing either. Both have happened: the Wizz Delivery bot found
-the route arrow leading into houses (the game), and the Furrow bot starved its village by
-building no second field (the bot).
+the route arrow leading into houses (the game), and the Furrow bot (Furrow was replaced by
+Hearthvale on 2026-12-03) starved its village by building no second field (the bot).

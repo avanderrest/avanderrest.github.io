@@ -1,0 +1,178 @@
+/* Hearthvale — the valley fills the page under the topbar; the build strip runs along the
+   bottom, the barn's stock sits top left, and a card for whatever is picked slides in on the
+   right. Walking swaps the strip for the walk bar (and a stick on a touch screen). */
+
+:root {
+  --sky: #bfe0ef;
+  --bar: #f7f3ea;
+  --edge: #ddd2bd;
+  --ink: #3a3228;
+  --ink-soft: #7a6d5c;
+  --card: rgba(253, 250, 243, 0.95);
+  --accent: #c8553d;
+  --accent-dark: #a1402c;
+  --green: #4f8a3c;
+  --gold: #e0b43a;
+  --radius: 12px;
+  --font: "Fredoka", ui-rounded, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--sky);
+  color: var(--ink);
+  font-family: var(--font);
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+/* ---------- topbar ---------- */
+.topbar {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px;
+  padding: 7px 12px; background: var(--bar); border-bottom: 1px solid var(--edge); flex: 0 0 auto;
+}
+.topbar h1 { margin: 0; font-size: 1.2rem; font-weight: 600; }
+.topbar .home { color: var(--ink); text-decoration: none; font-size: 1.2rem; padding: 2px 8px; border-radius: 8px; }
+.topbar .home:hover { background: var(--edge); }
+.hv-clock { font-variant-numeric: tabular-nums; color: var(--ink-soft); font-size: 0.95rem; }
+.spacer { flex: 1 1 auto; }
+.tiny {
+  font: inherit; font-size: 0.88rem; color: var(--ink); background: #fff;
+  border: 1px solid var(--edge); border-radius: 999px; padding: 4px 11px; cursor: pointer;
+}
+.tiny:hover { background: #fff8ea; }
+.tiny[aria-pressed="false"] { opacity: 0.6; }
+.short { display: none; }
+@media (max-width: 700px) {
+  .long { display: none; }
+  .short { display: inline; }
+  .topbar h1 { font-size: 1.05rem; }
+  #btn-new { display: none; }
+}
+
+/* ---------- stage ---------- */
+.stage { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; }
+#screen { display: block; width: 100%; height: 100%; touch-action: none; outline: none; }
+.hv-oops { position: absolute; inset: 30% 10% auto; text-align: center; background: var(--card); padding: 18px; border-radius: var(--radius); }
+
+/* the stock, top left */
+.hv-hud { position: absolute; left: 10px; top: 10px; display: flex; flex-direction: column; gap: 6px; pointer-events: none; max-width: calc(100% - 20px); }
+.hv-chips, .hv-folk { display: flex; flex-wrap: wrap; gap: 5px; }
+.hv-chip {
+  background: var(--card); border: 1px solid var(--edge); border-radius: 999px; padding: 2px 9px 2px 7px;
+  font-size: 0.85rem; font-variant-numeric: tabular-nums; box-shadow: 0 1px 3px rgba(60, 40, 20, 0.12);
+}
+.hv-chip.full { background: #ffe7c2; border-color: #e7b46a; }
+.hv-chip.star { background: #fff4cf; }
+
+/* the card on the right */
+.hv-card {
+  position: absolute; right: 10px; top: 10px; width: min(330px, calc(100% - 20px)); max-height: calc(100% - 150px);
+  overflow: auto; background: var(--card); border: 1px solid var(--edge); border-radius: var(--radius);
+  padding: 12px 14px; box-shadow: 0 4px 16px rgba(60, 40, 20, 0.18); font-size: 0.92rem; z-index: 3;
+}
+.hv-card h2 { margin: 0 0 4px; font-size: 1.15rem; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+.hv-card h3 { margin: 10px 0 4px; font-size: 0.95rem; font-weight: 600; color: var(--ink-soft); }
+.hv-card p { margin: 4px 0; line-height: 1.35; }
+.hv-card ul { margin: 4px 0; padding-left: 18px; }
+.hv-card .x { margin-left: auto; font: inherit; border: 0; background: none; font-size: 1.2rem; cursor: pointer; color: var(--ink-soft); }
+.hv-card .row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.hv-card select { font: inherit; padding: 3px 6px; border-radius: 8px; border: 1px solid var(--edge); background: #fff; }
+.hv-bar { height: 8px; background: #eadfca; border-radius: 6px; overflow: hidden; margin: 4px 0; }
+.hv-bar > i { display: block; height: 100%; background: var(--green); }
+.hv-why { list-style: none; padding: 0 !important; }
+.hv-why li { display: flex; justify-content: space-between; }
+.hv-why .up { color: var(--green); }
+.hv-why .down { color: var(--accent); }
+.hv-btn {
+  font: inherit; font-size: 0.92rem; background: var(--accent); color: #fff; border: 0; border-radius: 999px;
+  padding: 6px 14px; cursor: pointer; box-shadow: 0 2px 0 var(--accent-dark);
+}
+.hv-btn:hover { filter: brightness(1.06); }
+.hv-btn:disabled { background: #c9bfae; box-shadow: none; cursor: default; }
+.hv-btn.quiet { background: #fff; color: var(--ink); border: 1px solid var(--edge); box-shadow: none; }
+.hv-list { display: flex; flex-direction: column; gap: 4px; }
+.hv-list button {
+  font: inherit; text-align: left; display: flex; justify-content: space-between; gap: 8px; align-items: center;
+  background: #fff; border: 1px solid var(--edge); border-radius: 10px; padding: 5px 9px; cursor: pointer;
+}
+.hv-list button:disabled { opacity: 0.5; cursor: default; }
+.hv-list small { color: var(--ink-soft); }
+
+/* toasts and the evening notice */
+.hv-toasts { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; z-index: 4; }
+.hv-toast { background: rgba(58, 50, 40, 0.88); color: #fff; padding: 6px 14px; border-radius: 999px; font-size: 0.9rem; animation: hv-in 0.25s ease-out; max-width: 80vw; text-align: center; }
+@keyframes hv-in { from { opacity: 0; transform: translateY(-6px); } }
+.hv-notice {
+  position: absolute; left: 10px; bottom: calc(var(--strip, 120px) + 10px); max-width: min(360px, calc(100% - 20px)); background: #fff6df;
+  border: 1px solid #e7cf98; border-radius: var(--radius); padding: 10px 12px; font-size: 0.88rem; z-index: 2;
+  box-shadow: 0 3px 10px rgba(60, 40, 20, 0.15);
+}
+.hv-notice b { display: block; margin-bottom: 3px; }
+.hv-notice ul { margin: 0; padding-left: 18px; }
+.hv-notice .x { float: right; border: 0; background: none; font: inherit; cursor: pointer; color: var(--ink-soft); }
+.hv-hint {
+  position: absolute; left: 50%; bottom: calc(var(--strip, 120px) + 8px); transform: translateX(-50%); background: rgba(58, 50, 40, 0.85);
+  color: #fff; padding: 5px 12px; border-radius: 999px; font-size: 0.85rem; pointer-events: none; white-space: nowrap; max-width: 92vw; overflow: hidden; text-overflow: ellipsis;
+}
+.hv-hint.bad { background: rgba(170, 60, 40, 0.92); }
+
+/* ---------- the build strip ---------- */
+.hv-build {
+  position: absolute; left: 0; right: 0; bottom: 0; background: var(--bar); border-top: 1px solid var(--edge);
+  padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); z-index: 2;
+}
+.hv-tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; padding-bottom: 5px; }
+.hv-tabs button {
+  font: inherit; font-size: 0.86rem; border: 1px solid var(--edge); background: #fff; border-radius: 999px;
+  padding: 3px 11px; cursor: pointer; white-space: nowrap; color: var(--ink); flex: 0 0 auto;
+}
+.hv-tabs button[aria-selected="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+.hv-tabs .tool { margin-left: auto; }
+.hv-tabs .tool[aria-pressed="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
+.hv-items { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: thin; padding-bottom: 2px; min-height: 64px; }
+.hv-item {
+  font: inherit; flex: 0 0 auto; width: 86px; min-height: 62px; border: 1px solid var(--edge); background: #fff;
+  border-radius: 10px; padding: 4px 5px; cursor: pointer; display: flex; flex-direction: column; align-items: center;
+  gap: 1px; color: var(--ink); line-height: 1.1;
+}
+.hv-item .ic { font-size: 1.3rem; }
+.hv-item .nm { font-size: 0.78rem; font-weight: 500; text-align: center; }
+.hv-item .ct { font-size: 0.68rem; color: var(--ink-soft); text-align: center; }
+.hv-item[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); background: #fff4ef; }
+.hv-item.locked { opacity: 0.5; }
+.hv-item.short .ct { color: var(--accent); }
+.hv-turn { align-self: center; }
+
+/* ---------- walking ---------- */
+.hv-walk { position: absolute; left: 0; right: 0; bottom: 0; padding: 8px 10px calc(10px + env(safe-area-inset-bottom)); z-index: 2; pointer-events: none; }
+.hv-walkbar { display: flex; align-items: center; gap: 10px; pointer-events: auto; }
+.hv-who { flex: 1; text-align: center; background: var(--card); border-radius: 999px; padding: 5px 10px; font-size: 0.9rem; }
+.hv-act { min-width: 150px; }
+.hv-say {
+  margin: 0 auto 8px; max-width: min(560px, 92vw); background: var(--card); border: 1px solid var(--edge); border-radius: var(--radius);
+  padding: 8px 12px; font-size: 0.95rem; text-align: center; box-shadow: 0 3px 10px rgba(60, 40, 20, 0.15);
+}
+.hv-pad {
+  position: absolute; left: 18px; bottom: 76px; width: 120px; height: 120px; border-radius: 50%;
+  background: rgba(255, 255, 255, 0.35); border: 2px solid rgba(255, 255, 255, 0.7); touch-action: none; z-index: 3;
+}
+.hv-knob { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px 0 0 -26px; border-radius: 50%; background: rgba(255, 255, 255, 0.85); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2); }
+
+/* ---------- how to play ---------- */
+.hv-dialog { max-width: min(560px, 92vw); border: 0; border-radius: 16px; padding: 18px 22px; font-family: var(--font); color: var(--ink); background: #fffdf8; }
+.hv-dialog::backdrop { background: rgba(40, 30, 20, 0.45); }
+.hv-dialog h2 { margin-top: 0; }
+.hv-dialog li { margin: 5px 0; line-height: 1.35; }
+
+@media (max-width: 600px) {
+  .hv-card { top: auto; bottom: calc(var(--strip, 120px) + 8px); max-height: 45%; right: 8px; left: 8px; width: auto; }
+  .hv-item { width: 76px; }
+  .hv-chip { font-size: 0.78rem; padding: 1px 7px 1px 5px; }
+  .hv-toasts { top: 84px; }
+}

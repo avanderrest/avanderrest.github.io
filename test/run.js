@@ -6,11 +6,11 @@
    protocol, and evaluates each case inside the real page. A case is a file that ends by
    returning JSON.stringify({ pass, detail }).
 
-   One folder per project, named after its folder in the repo: a case for furrow/ lives
-   in test/furrow/ and runs against /furrow/. You normally want one at a time.
+   One folder per project, named after its folder in the repo: a case for hearthvale/ lives
+   in test/hearthvale/ and runs against /hearthvale/. You normally want one at a time.
 
-       node test/run.js furrow              every case for furrow
-       node test/run.js furrow growth       just test/furrow/growth.js
+       node test/run.js hearthvale          every case for hearthvale
+       node test/run.js hearthvale scene    just test/hearthvale/scene.js
        node test/run.js                     everything, every project
 
    Exit code is 0 only if every case passed and the page logged no errors.
@@ -30,7 +30,7 @@
    `phone`, at phone width the page must not scroll sideways; `tablet` and `tablet-wide`,
    every visible control must be at least 40px for a finger (stretched or blurry pictures
    are listed in the detail, not failed). Look at the shots after a visual change.
-   --no-shots skips both; --shots does only them (node test/run.js furrow --shots).
+   --no-shots skips both; --shots does only them (node test/run.js hearthvale --shots).
    test/wall/ runs against the wall itself (/). */
 'use strict';
 
