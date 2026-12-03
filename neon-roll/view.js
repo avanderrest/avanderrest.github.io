@@ -1025,6 +1025,9 @@ import { expose } from '../lib/debug.js';
       switch (name) {
         case 'perfect': voice(880, t, 0.12, 'sine', 0.18, 6000); voice(1320, t + 0.06, 0.2, 'sine', 0.16, 6000); break;
         case 'good': voice(660, t, 0.12, 'sine', 0.12, 4000); break;
+        // a timed jump: a rising pair, the great one a fifth higher and brighter
+        case 'jump': voice(midi(64), t, 0.1, 'square', 0.07, 3000); voice(midi(71), t + 0.05, 0.18, 'square', 0.07, 4000); break;
+        case 'hop': voice(midi(64), t, 0.08, 'square', 0.05, 2000); voice(midi(67), t + 0.04, 0.12, 'square', 0.05, 2500); break;
         // kept at or under the backing music (its kick lands at about 0.055)
         case 'slam': noiseHit(t, 0.18, 0.06, 700); voice(110, t, 0.2, 'sine', 0.06, 600, null, 50); break;
         case 'shard': voice(1760 + Math.random() * 200, t, 0.08, 'sine', 0.08, 8000); break;

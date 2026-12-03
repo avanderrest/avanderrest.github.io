@@ -37,7 +37,26 @@ export function createRoll({ save, on = () => {}, pickSeed = () => (Math.random(
   const FLOW_MAX = 8;
   const FLOW_POP = 35;                      // px/s of upward lift per level on take-off
   const BASE_POP = 70;                      // ... and at any level, off a lip
-  const CRUISE_PULL = 3, CRUISE_EASE = 1;   // back down to cruise: firm enough that holding can't build 160 km/h
+  /* Back down to cruise from above at CRUISE_EASE per s. At 1 a Perfect's or a jump's extra
+     speed was gone inside a second, so timing well never felt faster (2026-12-03 playtest);
+     drag still caps it. Air Time and Endless only: in the course modes (Sprint, Race, Snakes &
+     Ladders) the speed carried a good player clean over the kicker landings and their pads,
+     and those are tuned around the quick 1. */
+  const CRUISE_PULL = 3, CRUISE_EASE = 0.3, COURSE_EASE = 1;
+  /* A timed jump (Amber, 2026-12-03: "satisfying jumps if you time it right"): hold down
+     through the dip, let go on the way up, and the take-off gets JUMP_POP more lift and
+     JUMP_KICK more speed, scaled by how much of the dip was held (JUMP_HOLD s is all of it). */
+  const JUMP_POP = 260, JUMP_KICK = 160, JUMP_HOLD = 0.5, JUMP_WINDOW = 1.5;   // s after letting go
+  /* Landing aim: while the button is up, air gravity is scaled within AIM, picked at take-off
+     (and on letting go of a dive) so the flight comes down on a downslope when one is in
+     reach. Flights run 2000 px and their reach goes with the square of the speed, so with
+     no aim every Perfect's extra speed carried the ball past the next downslope and into a
+     slam: doing well was punished. The ring shows the aimed landing, so nothing is hidden. */
+  const AIM = [0.8, 1.25];
+  const AIM_DROP = [0.6, 1.6];              // ... wider for a timed jump, and for a fall off the underside of the gold rail, which nothing steers
+  const RAIL_GRIP = 4;
+  const CEILING_LOOK = 0.05;
+  const RAIL_BOUNCE = 0.25;                 // share of the push into the rail's underside that comes back out                      // the top of the gold rail holds the ball over crests this much harder
   const CLIMB_ASSIST = 0.75;                // share of an uphill's pull cancelled while under cruising speed // per s, pull up to cruise from below / down from above
   const CRUISE_FLOOR = 0.55;                // under this fraction of cruise the pull gets firm
   const HOLD_G = 1.6;                       // gravity multiplier while held on the track
@@ -377,12 +396,13 @@ export function createRoll({ save, on = () => {}, pickSeed = () => (Math.random(
       const slope = BIG_SLOPE[0] + rnd() * (BIG_SLOPE[1] - BIG_SLOPE[0]);
       return { A, slope, w: A * Math.PI / (2 * slope) };
     }
-    function oneHill(A, w, big) {
+    // rise: the rising flank's width, if wider than w (the far side widens to match its crest)
+    function oneHill(A, w, big, rise = w) {
       const B = clamp(A - y * 0.45 + (rnd() - 0.5) * 30, A * 0.75, A * 1.3);
       const x0 = x;
-      roll(w, y + A).hill = true;
+      roll(rise, y + A).hill = true;
       const crestX = x, crestY = y;
-      roll(w * Math.sqrt(B / A), y - B).hill = true;      // same curvature at the crest either side
+      roll(rise * Math.sqrt(B / A), y - B).hill = true;   // same curvature at the crest either side
       // Snakes & Ladders: now and then a pad on a big hill's far side, where flights come down
       if (big && opts.pads && x0 > 2500 && padRnd() < 0.6) {
         const fw = x - crestX, at = crestX + fw * (0.3 + padRnd() * 0.3);
@@ -404,15 +424,40 @@ export function createRoll({ save, on = () => {}, pickSeed = () => (Math.random(
       const target = landAt === null ? x + B.w : landAt - B.w / 2;
       const room = target - (x + B.w);                     // flat distance left to fill with swells
       if (room < 900) {                                    // too little to fill with a real swell: go now
-        const crest = oneHill(B.A, B.w, true);
-        // a cruising ball leaves this hill around the middle of its rising flank, at its slope
-        const th = Math.atan(B.slope);
-        const v = CRUISE * LAUNCH_KEEP;
-        landAt = crest - B.w / 2 + v * v * Math.sin(2 * th) / AIR_G * REACH_FIT;
-        nextBig = null;
+        /* ...with its rising flank widened to take up what is left. (Dropping the leftover
+           put the big hill up to 900 px early, so the flight it was placed for came down on
+           its rising face: most of the slams in the 2026-12-03 playtest.) */
+        const rise = B.w + Math.max(0, room), x0 = x, y0 = y;
+        oneHill(B.A, B.w, true, rise);
+        nextBig = bigSpec();
+        landAt = flightLand(x0, y0, { A: B.A, w: rise }, y + nextBig.A * 0.5);
         return;
       }
       swell(room);
+    }
+
+    /* Where a cruising ball thrown off this big hill's rising flank comes back down to
+       height yT: found by flying it, drag and all, from the point where the flank first
+       curves away faster than air gravity holds it (the same test rollStep makes). The
+       old range formula ignored drag and assumed the middle of the flank, and came out
+       200-400 px long. */
+    function flightLand(x0, y0, B, yT) {
+      const v = CRUISE * LAUNCH_KEEP, k = Math.PI / B.w;
+      let lx = x0 + B.w, m = 0;
+      for (let X = x0 + B.w / 2; X < x0 + B.w; X += 4) {
+        const u = (X - x0) * k, dy = B.A * k * Math.sin(u) / 2, ddy = B.A * k * k * Math.cos(u) / 2;
+        const c = 1 / Math.sqrt(1 + dy * dy);
+        if (ddy < 0 && v * v * -ddy * c * c * c > AIR_G * c) { lx = X; m = dy; break; }
+      }
+      const c = 1 / Math.sqrt(1 + m * m), dt = 1 / 120;
+      let px = lx, py = y0 + B.A * (1 - Math.cos((lx - x0) * k)) / 2, vx = v * c, vy = v * m * c;
+      for (let i = 0; i < 2400; i++) {
+        const sp = Math.hypot(vx, vy), vx0 = vx, vy0 = vy;
+        vx -= vx * DRAG * sp * dt; vy -= (AIR_G + vy * DRAG * sp) * dt;
+        px += (vx0 + vx) / 2 * dt; py += (vy0 + vy) / 2 * dt;
+        if (vy < 0 && py <= yT) break;
+      }
+      return px;
     }
 
     // a swell, no wider than `room`
@@ -526,7 +571,8 @@ export function createRoll({ save, on = () => {}, pickSeed = () => (Math.random(
         for (let cycle = nearCycle - 2; cycle <= nearCycle + 5; cycle++) {
           for (const phase of pendingUpperGap.phases) {
             const center = (cycle + phase) * UPPER_WAVE - upperPhase;
-            if (center < lastUpperGapCenter + UPPER_GAP_MIN_SPACING || center + pendingUpperGap.width / 2 > limit) continue;
+            // (+1: a gap exactly the minimum apart can measure a hair under it)
+            if (center < lastUpperGapCenter + UPPER_GAP_MIN_SPACING + 1 || center + pendingUpperGap.width / 2 > limit) continue;
             candidates.push({ center, phase });
           }
         }
@@ -589,6 +635,7 @@ export function createRoll({ save, on = () => {}, pickSeed = () => (Math.random(
     overT: 0, overReason: '', newBest: {}, paused: false, lastLip: null, landT: -1, bestX: 0, noProgT: 0, flow: 0,
     buff: 1,                                // Race: the rubber band's nudge to cruising speed
     upperOn: false, upperCooldown: 0, upperSide: 0, upperIndex: 0, upperLines: 1, ceilingGlideDistance: 0, saveBestT: 0,
+    aim: 1, wasHeld: false, holdT: 0, pressT: 0, relT: 99, jumps: 0, jumpFlight: false,
   };
   const O = { y: 0, dy: 0, ddy: 0 };        // scratch for physics
   const Q = { y: 0, dy: 0, ddy: 0 };        // scratch for the camera and drawing
@@ -608,6 +655,7 @@ export function createRoll({ save, on = () => {}, pickSeed = () => (Math.random(
       clock: 0, airSec: 0, penalty: 0, falls: 0, gaps: 0, slams: 0, maxAir: 0, maxHeight: 0, ladders: 0, snakes: 0,
       chaseX: S.ball.x - CHASE_OPEN, overT: 0, overReason: '', newBest: {}, buff: 1,
       upperOn: false, upperCooldown: 0, upperSide: 0, upperIndex: 0, upperLines: 1, ceilingGlideDistance: 0, saveBestT: 0,
+      aim: 1, wasHeld: false, holdT: 0, pressT: 0, relT: 99, jumps: 0, jumpFlight: false,
     });
     S.bestX = S.ball.x;
     S.seed = seed;
@@ -682,6 +730,17 @@ export function createRoll({ save, on = () => {}, pickSeed = () => (Math.random(
     const b = S.ball, T = S.track;
     S.upperCooldown = Math.max(0, S.upperCooldown - dt);
     S.saveBestT = Math.max(0, S.saveBestT - dt);
+    // the button, for timed jumps and landing aim: how long it was held on the ground, and
+    // whether it was let go on the way up a slope
+    const held = S.held && S.phase === 'run';
+    if (held) { if (b.on || S.upperOn) S.holdT += dt; }
+    else if (S.wasHeld) {
+      S.pressT = S.holdT; S.holdT = 0; S.relT = 0;
+      const surf = S.upperOn ? T.upperShape(b.x, O, S.upperIndex) : b.on ? T.ground(b.x, O) : null;
+      S.relUp = !!surf && (S.upperOn ? S.upperSide > 0 : true) && O.dy * Math.sign(b.s || 1) > 0;
+      if (!b.on && !S.upperOn) aim();                     // let go of a dive: aim the rest of the flight
+    } else S.relT += dt;
+    S.wasHeld = held;
     if (S.upperOn) upperRollStep(dt);
     else if (b.on) rollStep(dt);
     else flyStep(dt);
@@ -751,7 +810,7 @@ export function createRoll({ save, on = () => {}, pickSeed = () => (Math.random(
     if (S.phase === 'run') {
       const target = cruise();
       if (b.s > 0 && b.s < target && sn > 0) a += g * sn * CLIMB_ASSIST;
-      a += (target - b.s) * (b.s < target ? CRUISE_PULL : CRUISE_EASE);
+      a += (target - b.s) * (b.s < target ? CRUISE_PULL : S.mode === 'airtime' || S.mode === 'endless' ? CRUISE_EASE : COURSE_EASE);
       if (b.s < target * CRUISE_FLOOR) a = Math.max(a, (target - b.s) * 6);
       if (boost && b.s < boost) a = Math.max(a, (boost - b.s) * 8);
     }
@@ -790,6 +849,7 @@ export function createRoll({ save, on = () => {}, pickSeed = () => (Math.random(
       if (b.vx > 0) b.vy += FLOW_POP * S.flow + BASE_POP;
       b.x = nx; b.y += b.s * sn * dt;
       leaveGround();
+      aim();
       if (b.vx > 0) { S.gaps++; S.lastLip = { s: Math.round(b.s), need: Math.round(seg.need) }; }
       return;
     }
@@ -804,9 +864,10 @@ export function createRoll({ save, on = () => {}, pickSeed = () => (Math.random(
     const m = O.dy, c = 1 / Math.sqrt(1 + m * m);
     const curv = side * O.ddy * c * c * c;
     const fade = clamp((S.ceilingGlideDistance - CEILING_GLIDE_HOLD) / CEILING_GLIDE_FADE, 0, 1);
-    const stickiness = side < 0 ? lerp(CEILING_STICKINESS, 1, fade) : 1;
+    // on top, the rail holds the ball over its crests unless the player has just timed a jump
+    const stickiness = side < 0 ? lerp(CEILING_STICKINESS, 1, fade) : jumpReady() ? 1 : RAIL_GRIP;
     const releaseThreshold = airG(S.held) * c * stickiness;
-    if (curv < 0 && S.t - S.landT > SETTLE && b.s * b.s * -curv > releaseThreshold) {
+    if ((curv < 0 && S.t - S.landT > SETTLE && b.s * b.s * -curv > releaseThreshold) || (side < 0 && fade > 0 && dropLandsWell(m))) {
       const nx = b.x + b.s * c * dt;
       T.upperShape(nx, Q, S.upperIndex);
       b.x = nx;
@@ -836,21 +897,76 @@ export function createRoll({ save, on = () => {}, pickSeed = () => (Math.random(
     b.offy = 0;
   }
 
+  /* While a ceiling glide's grip fades, let go the moment the drop would land a Perfect,
+     rather than wherever the grip runs out (a fall of 17-35 m onto whatever lay below: most
+     of the slams left after the 2026-12-03 rebalance). Checked every CEILING_LOOK s. */
+  let dropLookT = 0;
+  function dropLandsWell(m) {
+    if (S.t < dropLookT || S.phase !== 'run') return false;
+    dropLookT = S.t + CEILING_LOOK;
+    const b = S.ball, c = 1 / Math.sqrt(1 + m * m);
+    const from = { x: b.x, y: b.y, vx: b.s * c, vy: b.s * m * c - FLOW_POP * S.flow };
+    if (from.vx <= 0 || from.vy >= 0) return false;
+    const keep = S.aim;
+    let ok = false;
+    for (const a of AIMS) {
+      if (a < AIM_DROP[0] || a > AIM_DROP[1]) continue;
+      S.aim = a;
+      const L = predictLanding(false, from);
+      if (L && L.grade === 'perfect') { ok = true; break; }
+    }
+    S.aim = keep;
+    return ok;
+  }
+
   function takeOff(s, m, lip, side = 1) {
     const b = S.ball, c = 1 / Math.sqrt(1 + m * m);
     b.vx = s * c; b.vy = s * m * c;
     if (S.phase === 'run' && b.vx > 0) b.vy += side * (FLOW_POP * S.flow + (lip ? BASE_POP : 0));
+    // a timed jump: let go on the way up, after holding down through the dip
+    const jump = S.phase === 'run' && side > 0 && b.vx > 0 && b.vy > 0 && jumpReady();
+    if (jump) {
+      const q = Math.min(1, S.pressT / JUMP_HOLD), sp = Math.hypot(b.vx, b.vy);
+      b.vx += b.vx / sp * JUMP_KICK * q;
+      b.vy += b.vy / sp * JUMP_KICK * q + JUMP_POP * q;
+      S.relUp = false; S.jumps++;
+      if (q > 0.9) { say('GREAT JUMP', [34, 230, 255], 0.8, 30); burst(b.x, b.y, [34, 230, 255], 12, 220); }
+      else say('jump', [150, 220, 255], 0.6, 30);
+      sfx(q > 0.9 ? 'jump' : 'hop');
+    }
     leaveGround();
+    S.jumpFlight = jump;
+    aim(side < 0 || jump ? AIM_DROP : AIM);              // a timed jump has earned a good landing
   }
+  // let go on the way up, recently, after a real press: the next take-off is a timed jump
+  const jumpReady = () => !S.held && S.relUp && S.relT < JUMP_WINDOW && S.pressT > 0.12;
 
   const cruise = () => (CRUISE + FLOW_SPEED * S.flow) * S.buff;
   const gliding = () => S.streak >= GLIDE_STREAK;
-  // gravity in flight: a dive while held, a glide on a Perfect streak, plain otherwise
-  const airG = (held) => AIR_G * (held ? DIVE_G : gliding() ? GLIDE_G : 1);
+  // gravity in flight: a dive while held; a glide on a Perfect streak, and the landing aim, when not
+  const airG = (held) => AIR_G * (held ? DIVE_G : (gliding() ? GLIDE_G : 1) * S.aim);
+
+  // pick the landing aim (see AIM): the scale nearest 1 that lands a Perfect, else a Good
+  const AIMS = [1, 0.93, 1.07, 0.86, 1.15, 0.8, 1.25, 0.7, 1.4, 0.6, 1.6];
+  function aim(range = AIM) {
+    S.aim = 1;
+    const b = S.ball;
+    if (S.phase !== 'run' || b.on || S.upperOn || b.vx <= 0) return;
+    let good = null;
+    for (const a of AIMS) {
+      if (a < range[0] || a > range[1]) continue;
+      S.aim = a;
+      const L = predictLanding(false);
+      if (L && L.grade === 'perfect') return;
+      if (L && L.grade === 'good' && good === null) good = a;
+    }
+    S.aim = good ?? 1;
+  }
 
 
   function leaveGround() {
     const b = S.ball;
+    S.jumpFlight = false;
     b.on = false; S.upperOn = false; S.upperSide = 0; S.upperIndex = 0; S.ceilingGlideDistance = 0; b.air = 0;
     b.spin = -Math.hypot(b.vx, b.vy) * Math.sign(b.vx || 1) / R;
   }
@@ -867,13 +983,20 @@ export function createRoll({ save, on = () => {}, pickSeed = () => (Math.random(
     b.air += dt;
     if (S.phase !== 'run') { b.x = nx; b.y = ny; return; }   // falling away behind the results card
     let upperTarget = null;
-    for (let line = 0; line < S.upperLines; line++) {
+    for (let [line, top] = nearLines(nx, ny); line < top; line++) {
       const upperY = T.upperAt(nx, line);
       if (upperY == null || !T.upperSurface(nx, Q, line)) continue;
       const distance = Math.abs(ny - upperY) / Math.sqrt(1 + Q.dy * Q.dy);
-      if (distance <= R * 1.35 && (!upperTarget || distance < upperTarget.distance)) {
-        upperTarget = { line, y: upperY, distance };
+      if (distance > R * 1.35 || (upperTarget && distance >= upperTarget.distance)) continue;
+      const touch = railContact(b.x, b.y, ny, b.vx, b.vy, line, S.jumpFlight);
+      if (touch === 'bounce') {
+        if (!railBounce(b, Q.dy)) continue;
+        b.x = nx;
+        on('shake', 0.08); burst(nx, upperY, [255, 230, 90], 6, 120); sfx('good');
+        aim();
+        return;
       }
+      if (touch === 'catch') upperTarget = { line, y: upperY, distance };
     }
     if (S.mode === 'airtime' && upperTarget && S.upperCooldown <= 0) {
       const upperY = upperTarget.y;
@@ -881,12 +1004,18 @@ export function createRoll({ save, on = () => {}, pickSeed = () => (Math.random(
       const previousUpper = T.upperAt(b.x, upperTarget.line);
       S.upperSide = previousUpper == null ? (ny >= upperY ? 1 : -1) : b.y >= previousUpper ? 1 : -1;
       const c = 1 / Math.sqrt(1 + Q.dy * Q.dy), sn = Q.dy * c;
+      const air = b.air;
+      // on top it is a landing like any other; underneath, a ceiling glide keeps its momentum
+      const grade = S.upperSide > 0 ? settle(Q.dy, true) : null;
+      // a ceiling glide keeps its speed: the touch was glancing, or it would have passed through
+      if (!grade) b.s = clamp(Math.hypot(b.vx, b.vy) * Math.sign(b.vx * c + b.vy * sn || 1), -MAX_SPEED, MAX_SPEED);
+      S.aim = 1;
       S.upperOn = true;
       S.upperIndex = upperTarget.line;
       S.ceilingGlideDistance = 0;
       S.landT = S.t;
       b.y = upperY + S.upperSide * R;
-      b.s = clamp(b.vx * c + b.vy * sn, -MAX_SPEED, MAX_SPEED);
+      if (grade) { S.maxAir = Math.max(S.maxAir, air); judge(grade, air); }
       b.vx = b.s * c;
       b.vy = b.s * sn;
       b.spin = -b.s / R;
@@ -918,35 +1047,88 @@ export function createRoll({ save, on = () => {}, pickSeed = () => (Math.random(
     if (seg.kind === 'gap' && b.y < seg.yLow - FALL_DEPTH) fell(seg);
   }
 
+  // the gold rail lines a ball at (x, y) could be touching: the ones either side of it
+  function nearLines(x, y) {
+    if (S.mode !== 'airtime') return [0, 0];
+    const k = Math.floor((y - S.track.upperY(x)) / UPPER_LAYER_SPACING);
+    return [clamp(k, 0, S.upperLines), clamp(k + 2, 0, S.upperLines)];
+  }
+
+  /* What a flight does where it meets a gold rail: 'catch' (land on top, or a ceiling glide
+     underneath), 'pass' (go on through) or 'bounce' (off the underside).
+     - From above it is a landing, except for a timed jump still rising away from it.
+     - From below, a timed jump passes up through it, like a platformer's one-way ledge, and
+       can come down on top: a level up (Amber, 2026-12-03: "if you time it right ... you can
+       try to go up a level"). A glancing touch starts a ceiling glide, and anything else
+       bounces softly off, keeping its speed along the rail and its flow. (Every steep rise used
+       to stick underneath, losing two thirds of its speed, then drop into a hillside; letting
+       every rise through let a ball that never pressed climb rail after rail.) */
+  function railContact(x, y, ny, vx, vy, line, jump) {
+    const T = S.track, prev = T.upperAt(x, line), here = T.upperAt(x + 1, line);
+    T.upperShape(x, Q, line);
+    const under = prev == null ? ny < here : y < prev;
+    if (!under) return jump && vy - Q.dy * vx > 0 ? 'pass' : 'catch';     // still rising from passing up through it
+    const c = 1 / Math.sqrt(1 + Q.dy * Q.dy), sp = Math.hypot(vx, vy) || 1;
+    const mis = Math.acos(clamp((vx * c + vy * Q.dy * c) / sp, -1, 1)) * 180 / Math.PI;
+    return mis <= PERFECT_DEG ? 'catch' : jump ? 'pass' : 'bounce';
+  }
+  /* Off the underside of a rail of slope m: a bump of the head. The climb is reversed and
+     mostly absorbed, and the forward speed kept. (Reflecting off the rail's normal threw the
+     ball backwards off a steep stretch.) */
+  function railBounce(v, m) {
+    if (v.vy - m * v.vx <= 0) return false;                        // already moving away from it
+    v.vy = Math.min(v.vy, m * v.vx) - RAIL_BOUNCE * Math.abs(v.vy);
+    return true;
+  }
+
   function touchDown(o) {
-    const b = S.ball;
-    const m = o.dy, c = 1 / Math.sqrt(1 + m * m);
+    const b = S.ball, air = b.air;
+    b.on = true; b.y = o.y; S.landT = S.t;
+    const grade = settle(o.dy);
+    S.maxAir = Math.max(S.maxAir, air);
+    judge(grade, air);
+    if (S.mode === 'ladders' && grade !== 'hop') padUnder(grade);
+  }
+
+  /* Grade a landing on a surface of slope m and set the ball's rolling speed from it: the
+     ground and the top of the gold rail alike. (The rail used to keep only the along-rail
+     part of the velocity, so a steep flight onto its flat top stopped the ball dead, or
+     rolled it backwards, every few seconds.) */
+  function settle(m, rail = false) {
+    const b = S.ball, c = 1 / Math.sqrt(1 + m * m);
+    S.aim = 1;
     const sp = Math.hypot(b.vx, b.vy) || 1;
     const vt = b.vx * c + b.vy * m * c;
     const mis = Math.acos(clamp(vt / sp, -1, 1)) * 180 / Math.PI;
     const air = b.air;
-    b.on = true; b.y = o.y; S.landT = S.t;
     let grade;
     if (air < HOP_AIR) { grade = 'hop'; b.s = vt; }
     else if (mis <= PERFECT_DEG && vt > 0) {
       grade = 'perfect';
       S.flow = Math.min(FLOW_MAX, S.flow + 1);
       b.s = Math.max(sp, cruise()) + PERFECT_KICK;
+    } else if (rail && mis > GOOD_DEG) {
+      /* The gold rail catches like a grind rail: what would be a slam snaps on at cruising
+         speed, as a Good that costs a level of flow, unless a timed jump brought it there
+         (that is going up a level, the point of a jump). Half of every wave rises to meet a
+         falling ball, so graded like the ground, landing up there was mostly slams. */
+      grade = 'good';
+      if (!S.jumpFlight) S.flow = Math.max(0, S.flow - 1);
+      b.s = Math.max(vt * GOOD_KEEP, cruise());
     } else if (mis <= GOOD_DEG) {
       grade = 'good';
       // a small effect: a little speed, no flow gained, none lost (costing a level kept
       // every run under flow 5 however cleanly it was flown)
       b.s = vt * GOOD_KEEP;
     } else {
-      // back to plain cruising: still rolling on, but all the flow is gone
+      // back to plain cruising, still rolling on, and half the flow gone (all of it made a
+      // single misjudged hill wipe out a whole chain)
       grade = 'slam';
-      S.flow = 0;
+      S.flow = Math.floor(S.flow / 2);
       b.s = Math.sign(b.vx || 1) * Math.max(SLAM_MIN, CRUISE);
     }
     b.s = clamp(b.s, -MAX_SPEED, MAX_SPEED);
-    S.maxAir = Math.max(S.maxAir, air);
-    judge(grade, air);
-    if (S.mode === 'ladders' && grade !== 'hop') padUnder(grade);
+    return grade;
   }
 
   // ---------- Snakes & Ladders ----------
@@ -1042,25 +1224,28 @@ export function createRoll({ save, on = () => {}, pickSeed = () => (Math.random(
      landing it finds. Amber's slams were all long flights she didn't dive on —
      from high up, where you'll land is hard to judge by eye. */
   // held: fly the rest of the flight holding (a dive) or not; by default, whatever the button is doing now
-  function predictLanding(held = S.held) {
-    const b = S.ball, T = S.track;
+  // from: fly from this { x, y, vx, vy } rather than the ball (and its rail cooldown)
+  function predictLanding(held = S.held, from = null) {
+    const b = from || S.ball, T = S.track;
     let x = b.x, y = b.y, vx = b.vx, vy = b.vy;
-    let upperCooldown = S.upperCooldown;
+    let upperCooldown = from ? UPPER_COOLDOWN : S.upperCooldown;
     const g = airG(held), dt = 1 / 60, path = [];
     for (let i = 0; i < 300; i++) {
       upperCooldown = Math.max(0, upperCooldown - dt);
       const sp = Math.hypot(vx, vy), vx0 = vx, vy0 = vy;
       vx -= vx * DRAG * sp * dt; vy -= (g + vy * DRAG * sp) * dt;
       const nx = x + (vx0 + vx) / 2 * dt, ny = y + (vy0 + vy) / 2 * dt;
-      let upperTarget = null;
-      for (let line = 0; line < S.upperLines; line++) {
+      let upperTarget = null, bounced = false;
+      for (let [line, top] = nearLines(nx, ny); line < top; line++) {
         const upperY = T.upperAt(nx, line);
         if (upperY == null || !T.upperSurface(nx, Q, line)) continue;
         const distance = Math.abs(ny - upperY) / Math.sqrt(1 + Q.dy * Q.dy);
-        if (distance <= R * 1.35 && (!upperTarget || distance < upperTarget.distance)) {
-          upperTarget = { line, y: upperY, distance };
-        }
+        if (distance > R * 1.35 || (upperTarget && distance >= upperTarget.distance)) continue;
+        const touch = railContact(x, y, ny, vx, vy, line, S.jumpFlight);
+        if (touch === 'bounce') { const v = { vx, vy }; if (!railBounce(v, Q.dy)) continue; vx = v.vx; vy = v.vy; bounced = true; break; }
+        if (touch === 'catch') upperTarget = { line, y: upperY, distance };
       }
+      if (bounced) { x = nx; path.push(x, y); continue; }
       if (S.mode === 'airtime' && upperTarget && upperCooldown <= 0) {
         T.upperSurface(nx, Q, upperTarget.line);
         const c = 1 / Math.sqrt(1 + Q.dy * Q.dy), speed = Math.hypot(vx, vy) || 1;

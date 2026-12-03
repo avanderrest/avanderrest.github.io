@@ -6,8 +6,8 @@ along the slope for a Perfect; three in a row set it on fire.
 
 ## The one loop
 
-**Press into the dip, let go over the crest, land on the downslope.** Every Perfect adds
-a level of flow (more cruising speed, more lift); a slam takes it all away. The ring on
+**Press into the dip, let go on the way up, land on the downslope.** Every Perfect adds
+a level of flow (more cruising speed, more lift); a slam halves it. The ring on
 screen is where you land if you let go now, the diamond where you land if you dive.
 
 Good feels like: a chain of Perfects where the ball barely touches down between hills.
@@ -42,7 +42,28 @@ Good feels like: a chain of Perfects where the ball barely touches down between 
   caught after about 4.4 km.
 - Speed comes from flow, not from pumping: a ball that never presses goes about 0.85x as
   far as one that does (the in-page mechanic case keeps that ratio honest).
-- A near miss (Good) keeps speed but gains no flow; only a slam loses it.
+- A near miss (Good) keeps speed but gains no flow; only a slam loses it (half, rounded down).
+- **Balance pass, 2026-12-03** (Amber: "satisfying jumps if you time it right ... speed up
+  and try to go up a level", not "bonking into things"). A bot playtest found a pumping
+  player slamming ~12 times a minute, mostly onto the rising face of the next hill, and
+  doing well was punished: more flow, more speed, a flight past the next downslope. Now:
+  - big hills are placed by flying the launch (drag and all), and leftover room widens the
+    big hill's flank instead of being dropped (it put the hill up to 900 px early);
+  - **timed jump**: held through the dip and let go on the way up, the take-off gets up to
+    `JUMP_POP` lift and `JUMP_KICK` speed ("jump" / "GREAT JUMP");
+  - **landing aim**: with the button up, air gravity is scaled within `AIM` (wider,
+    `AIM_DROP`, after a timed jump or off a ceiling glide) so the flight comes down on a
+    downslope if one is in reach. The ring shows the aimed landing;
+  - extra speed fades at `CRUISE_EASE` 0.3/s in Air Time and Endless, so it is felt; the
+    course modes keep the old 1/s (faster flights overflew Snakes & Ladders' pads);
+  - **gold rail**: the top holds the ball over its crests (`RAIL_GRIP`) unless a jump is
+    timed; a landing on top is graded, and what would be a slam snaps on at cruise as a Good
+    costing a level of flow (free after a timed jump: that is going up a level). From below
+    only a timed jump passes through; a glancing touch starts a ceiling glide (keeping its
+    speed), anything steeper bumps its head and carries on. A fading ceiling glide lets go
+    when the drop would land a Perfect.
+  Result over 5 seeds x 2 min of Air Time: slams 12.4/min -> 0 for a pumping player, ~1 for
+  one who never presses; a good player 3000 m -> 3900 m and ~580 m high (was ~90).
 - Track pieces know their own height, slope and curvature exactly, so lift-off happens
   where the physics says, not at a polyline kink.
 - Every track but Sprint's comes from a seed; the address carries the current one, so

@@ -172,7 +172,9 @@ return (async () => {
       railY = N.track.upperAt(x);
       if (railY == null) continue;
       const curvature = (N.track.upperY(x + 8) - 2 * railY + N.track.upperY(x - 8)) / 64;
-      if (side * curvature >= 0 && N.track.upperAt(x + 80) != null) { found = true; break; }
+      const slope = (N.track.upperY(x + 8) - N.track.upperY(x - 8)) / 16;
+      // near level: from underneath only a glancing touch is caught (a steeper rise bounces off)
+      if (side * curvature >= 0 && Math.abs(slope) < 0.2 && N.track.upperAt(x + 80) != null) { found = true; break; }
     }
     if (!found) {
       problems.push(`gold rail has no available point for side ${side} contact`);

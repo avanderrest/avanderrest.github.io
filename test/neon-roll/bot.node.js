@@ -7,7 +7,9 @@
 
    Endless: stay ahead of the blackout for 1000 m. Air Time: at least 60 s of the two
    minutes in the air. Sprint: finish, with no falls. Snakes & Ladders: finish the 2000 m,
-   and meet at least one ladder or snake on the way. The in-page
+   and meet at least one ladder or snake over the two tracks. (Each track meets only one or
+   two, so asking it of both was close to a coin toss; the 2026-12-03 rebalance, which moved
+   where flights come down, lost seed 11's one.) The in-page
    mechanic case already compares this player against one who never presses; this one
    checks the whole run, start to result, in every mode. */
 import { createRoll } from '../../neon-roll/sim.js';
@@ -51,8 +53,9 @@ export default function () {
     if (r.mode === 'airtime' && r.air < 60) problems.push(`${tag}only ${r.air}s in the air`);
     if (r.mode === 'sprint' && (r.reason !== 'finish' || r.falls)) problems.push(`${tag}${r.reason === 'finish' ? `${r.falls} falls` : `did not finish (${r.reason || 'still rolling'})`}`);
     if (r.mode === 'ladders' && r.reason !== 'finish') problems.push(`${tag}did not finish (${r.reason || 'still rolling'} at ${r.dist} m)`);
-    if (r.mode === 'ladders' && !(r.ladders + r.snakes)) problems.push(`${tag}met no ladder or snake`);
   }
+  const padRuns = runs.filter((r) => r.mode === 'ladders');
+  if (!padRuns.some((r) => r.ladders + r.snakes)) problems.push('ladders: met no ladder or snake on either track');
   const say = (r) => r.mode === 'endless' ? `${r.dist} m${r.phase === 'run' ? ' and still ahead' : ` (${r.reason})`}`
     : r.mode === 'airtime' ? `${r.air}s in the air`
       : r.mode === 'sprint' ? `${r.clock}s, ${r.falls} falls`

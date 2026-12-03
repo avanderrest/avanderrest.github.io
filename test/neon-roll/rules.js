@@ -8,8 +8,8 @@
    - along the slope: a Perfect, faster than it came in;
    - 50 degrees off it, or head-on into an upslope: a slam — well under half the
      speed, but still rolling forward (SLAM_MIN), never stopped dead;
-   - flow: a Perfect raises it a level, a near miss keeps it, a slam drops it
-     to 0 and the ball to plain cruising speed;
+   - flow: a Perfect raises it a level, a near miss keeps it, a slam halves it
+     (rounding down; it used to wipe it, 2026-12-03) and drops the ball to plain cruising speed;
    - two Perfects in a row: the ball glides (falls gently with the button up),
      holding still dives, and a near miss ends it;
    - three Perfects in a row: on fire, with shards counting double;
@@ -54,7 +54,7 @@ return (async () => {
   if (!(p.s > 900)) problems.push(`a Perfect did not add speed (${p.s.toFixed(0)} from 900)`);
   notes.push(`Perfect 900->${p.s.toFixed(0)}`);
 
-  // flow: a Perfect raises it, a near miss keeps it, a slam takes it all
+  // flow: a Perfect raises it, a near miss keeps it, a slam halves it
   reset(); S().flow = 3;
   land(900, 0, 1);
   if (S().flow !== 4) problems.push(`a Perfect took flow 3 to ${S().flow}, not 4`);
@@ -62,9 +62,9 @@ return (async () => {
   if (S().flow !== 4) problems.push(`a near miss changed flow 4 to ${S().flow}; it should keep it`);
   S().flow = 5;
   const flowSlam = land(900, 50, 1);
-  if (S().flow !== 0) problems.push(`a slam left flow at ${S().flow}`);
+  if (S().flow !== 2) problems.push(`a slam took flow 5 to ${S().flow}, not 2`);
   if (Math.abs(flowSlam.s - C.CRUISE) > 1) problems.push(`a slam left ${flowSlam.s.toFixed(0)} px/s, not plain cruising (${C.CRUISE})`);
-  notes.push('flow 3->4, near miss keeps 4, slam->0');
+  notes.push('flow 3->4, near miss keeps 4, slam 5->2');
 
   reset();
   const sl = land(900, 50, 1);
