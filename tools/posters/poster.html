@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<!-- One wall poster, laid out for tools/posters/build.js to photograph at 720x960.
+     Open http://localhost:8010/tools/posters/poster.html#neon-roll to look at one by hand
+     (serve the repo root; the fonts come from node_modules, so run npm install first). -->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Poster</title>
+<link rel="stylesheet" href="/node_modules/@fontsource/lilita-one/index.css" />
+<link rel="stylesheet" href="/node_modules/@fontsource/fredoka/600.css" />
+<link rel="stylesheet" href="/node_modules/@fontsource/monoton/index.css" />
+<link rel="stylesheet" href="/node_modules/@fontsource/mr-dafoe/index.css" />
+<link rel="stylesheet" href="/node_modules/@fontsource-variable/orbitron/index.css" />
+<link rel="stylesheet" href="/node_modules/@fontsource/bungee/index.css" />
+<link rel="stylesheet" href="/node_modules/@fontsource/bungee-shade/index.css" />
+<link rel="stylesheet" href="/node_modules/@fontsource/titan-one/index.css" />
+<link rel="stylesheet" href="/node_modules/@fontsource-variable/fraunces/full-italic.css" />
+<link rel="stylesheet" href="/node_modules/@fontsource/patrick-hand/index.css" />
+<link rel="stylesheet" href="/node_modules/@fontsource/cherry-bomb-one/index.css" />
+<link rel="stylesheet" href="/node_modules/@fontsource/press-start-2p/index.css" />
+<link rel="stylesheet" href="/node_modules/@fontsource/silkscreen/index.css" />
+<link rel="stylesheet" href="/node_modules/@fontsource-variable/syne/index.css" />
+<link rel="stylesheet" href="/node_modules/@fontsource/instrument-serif/400-italic.css" />
+<style>
+  html, body { margin: 0; background: #222; }
+  #poster { position: relative; width: 720px; height: 960px; overflow: hidden; background: #000; }
+  #poster > * { position: absolute; }
+  .cover { left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; }
+</style>
+<script type="module" src="poster.js"></script>
+</head>
+<body><div id="poster"></div></body>
+</html>

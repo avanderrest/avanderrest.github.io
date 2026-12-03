@@ -1,0 +1,128 @@
+/* How each game is photographed for its poster: tools/posters/build.js opens the page at
+   `size` (default 720x960, 3:4, always at 2x), waits `settle` ms, runs `before` in the
+   page, runs `pieces` (which may return { name: dataURL } for pictures the game paints
+   itself, saved as _plates/<slug>-<name>.png), hides every control but `canvas`, runs
+   `drive`, waits `wait` ms, and shoots.
+   `before` and `drive` are bodies of async functions; the game's debug handle is the way
+   in. Leave room at the top for the title: designs.js lays it there. */
+'use strict';
+
+const tick = (ms) => `await new Promise((r) => setTimeout(r, ${ms}));`;
+
+module.exports = {
+  'hearthvale': {
+    canvas: '#screen',
+    // a small village round the green, grown for a couple of days
+    before: `const H = window.__hearthvale, w = H.w;
+      w.newGame(4242);
+      const G = w.GREEN;
+      const put = (t, x, z, r = 0) => w.place(t, G.x + x, G.z + z, r);
+      w.S.renown = 60;
+      const fails = [];
+      // each building on the nearest open ground to the green, spiralling out
+      for (const t of ['bedroom', 'bedroom', 'bedroom', 'kitchen', 'dining', 'woodcutter', 'bakery', 'forge', 'tavern', 'barn', 'well']) {
+        let ok = false;
+        for (let ring = 2; ring < 14 && !ok; ring++) for (let dx = -ring; dx <= ring && !ok; dx++) for (const dz of [-ring, ring]) {
+          if (ok) break;
+          const r = put(t, dx, dz, 0); if (r.ok) ok = true;
+          else { const r2 = put(t, dz, dx, 0); if (r2.ok) ok = true; }
+        }
+        if (!ok) fails.push(t);
+      }
+      window.__posterFails = fails;
+      put('flowers', -1, 1); put('flowers', 1, 1); put('bench', 2, 2); put('lamp', -2, 2);
+      for (let i = 0; i < 4; i++) w.addPerson(null);
+      let done = false;
+      for (let dz = 3; dz < 10 && !done; dz++) for (let dx = -9; dx < 4 && !done; dx++)
+        if (w.plotFits('field', G.x + dx, G.z + dz, G.x + dx + 3, G.z + dz + 3).ok) { w.paint('field', G.x + dx, G.z + dz, G.x + dx + 3, G.z + dz + 3); done = true; }
+      w.grant && w.grant(500);
+      H.fast(24 * 4); H.fast(((13 - JSON.parse(H.text()).hour) % 24 + 24) % 24); H.roofs(true);`,
+    drive: `const H = window.__hearthvale, G = H.w.GREEN;
+      const b = H.w.P.filter((p) => p.built && p.t !== 'cart');
+      const mx = b.reduce((a, p) => a + p.x, 0) / b.length, mz = b.reduce((a, p) => a + p.z, 0) / b.length;
+      H.look(mx + 1, mz + 2, 44, 0.65, 0.68); ${tick(1500)}
+      return H.w.P.filter((p) => p.built).length + ' built of ' + H.w.P.length + '; ' + window.__posterFails.join(', ');`,
+    wait: 1500,
+  },
+  'neon-roll': {
+    canvas: '#screen',
+    // the menu (no HUD), on the Vapor Plaza backdrop with its sun
+    before: `const N = window.__neonRoll; N.freeScenes(true);
+      document.getElementById('btn-scene').click(); ${tick(300)}
+      document.querySelector('#scenes-list .scene[data-scene="vapor"]').click(); ${tick(200)}
+      document.querySelector('#scenes .close').click(); ${tick(1500)}`,
+  },
+  'wizz-delivery': {
+    canvas: 'canvas.gl',
+    settle: 4000,
+  },
+  'toy-train': {
+    canvas: '#screen',
+    drive: `const T = window.__train, { camera, controls } = T.three;
+      const c = T.cars[0].position;
+      // the train low in the picture, the loop and its trees behind it
+      controls.target.set(c.x - 4, 0.6, c.z - 5);
+      camera.position.set(c.x + 11, 9, c.z + 13);
+      controls.update(); ${tick(1500)}`,
+    wait: 400,
+  },
+  'willow-mere': {
+    canvas: '#wm-lake',
+    before: `document.querySelector('dialog[open] button, .wm-start, [data-close]')?.click();`,
+  },
+  'donut-works': {
+    canvas: '#floor',
+    // a short line making pink sprinkled donuts, seen at an angle
+    before: `const D = window.__donut;
+      document.getElementById('overlay').hidden = true;
+      D.fresh(); D.grant(100000);
+      const u = D.factory.unlocked; u.machines.push('glazer', 'topper'); u.glazes.push('pink'); u.tops.push('sprinkles');
+      D.place(1, 3, 'mixer', 0); D.belt(2, 3, 0); D.place(3, 3, 'press', 0); D.belt(4, 3, 0);
+      D.place(5, 3, 'fryer', 0); D.belt(6, 3, 0); window.__posterFails = [D.place(7, 3, 'glazer', 0), D.place(9, 3, 'topper', 0)].join(); D.belt(8, 3, 0);
+      D.belt(10, 3, 0); D.place(11, 3, 'counter', 0);
+      D.setSpeed(1); D.step(20); D.draw();`,
+    // the game's own painter (paint.js), drawing a box of finished donuts
+    pieces: `const P = await import('/donut-works/paint.js');
+      for (let i = 0; i < 50 && !P.picturesReady('pink'); i++) await new Promise((r) => setTimeout(r, 100));
+      const out = {};
+      const box = { pink: ['sprinkles'], choc: ['chips'], lemon: ['bee'], blue: ['crown'], mint: ['candle'], raspberry: ['eyes'], sugar: [], maple: ['bacon'] };
+      for (const [glaze, tops] of Object.entries(box)) {
+        P.glazeLayer(glaze); ${tick(30)}
+        const c = document.createElement('canvas'); c.width = c.height = 260;
+        P.drawDonut(c.getContext('2d'), 128, 124, { stage: 'donut', glaze, tops }, 232);
+        out['donut-' + glaze] = c.toDataURL();
+      }
+      return out;`,
+    drive: `const D = window.__donut; D.turn(1); D.tilt(40);
+      // pan until the middle of the line sits a little below the middle of the picture
+      let best = null;
+      for (let x = -8; x <= 8; x += 0.5) for (let z = -8; z <= 8; z += 0.5) {
+        D.look(0.42, x, z); D.draw();
+        const p = D.tileToClient(6, 3), d = Math.hypot(p.x - innerWidth / 2, p.y - innerHeight * 0.6);
+        if (!best || d < best.d) best = { d, x, z };
+      }
+      D.look(0.42, best.x, best.z); D.draw(); ${tick(1200)}
+      return JSON.stringify(best) + ' glazer,topper placed: ' + window.__posterFails;`,
+  },
+  'backing-band': {
+    canvas: '#band',
+    size: [960, 600],
+    before: `document.querySelector('dialog[open] button')?.click(); window.__game.selectSong('streetlight-anthem');`,
+    // the stage at its own pixels (116x30): the shot above stretches it to the window's shape
+    pieces: `${tick(600)} return { stage: document.getElementById('band').toDataURL() };`,
+  },
+  'image-studio': {
+    canvas: '#stageCanvas',
+    // the same photo through a few of its own presets
+    pieces: `const out = {};
+      const cards = [...document.querySelectorAll('.pz-card')];
+      for (const name of ['Original', 'Candy Cutout', 'Balloon Dawn', 'Storybook', 'Glossy Pop', 'Dusk Teal', 'Instant Film']) {
+        const card = cards.find((c) => c.textContent.trim().startsWith(name));
+        if (!card) continue;
+        card.click(); ${tick(1800)}
+        out[name.toLowerCase().replace(/ /g, '-')] = document.getElementById('stageCanvas').toDataURL('image/png');
+      }
+      cards.find((c) => c.textContent.trim().startsWith('Original'))?.click(); ${tick(1500)}
+      return out;`,
+  },
+};
