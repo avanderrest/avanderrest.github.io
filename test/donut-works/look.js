@@ -1,17 +1,19 @@
-/* The top-down factory still means what it shows.
+/* The 3D factory still means what it shows.
 
-   Since 2026-10-08 the factory is seen from straight above and painted in code, with
-   only Amber's donut and topping pictures loaded. None of that is checked by the sim
-   cases, and all of it can go wrong while the game keeps working underneath:
+   Since 2026-12-03 the factory is a three.js scene that turns, tilts and zooms, painted in
+   code round Amber's donut and topping pictures. None of that is checked by the sim cases,
+   and all of it can go wrong while the game keeps working underneath:
 
-   1. Every picture loads. A missing donut falls back to a plain disc, which still
-      plays, so nobody would notice the art had gone.
-   2. Every tile picks back to itself. Placement turns a pointer into a tile through
-      the camera fit; get it wrong by half a tile and things land next to where you
-      clicked, which reads as fumbling.
-   3. The canvas shows what the grid says: bare floor is terracotta, a belt tile is a
-      wooden belt, a fryer has its oil, and the floor's grout falls on the grid's tile
-      edges, so the squares you see are the squares you build on. */
+   1. Every picture loads. A missing topping falls back to a dot, which still plays.
+   2. Every tile picks back to itself, near its middle and near its corners, from the
+      starting view, turned a quarter, and looking straight down. Placement turns a pointer
+      into a tile through the camera; half a tile out and things land beside the click.
+   3. A machine is picked by its body, not the floor behind it: it stands up off its tile,
+      and at an angle the top of it is over the next tile back.
+   4. The scene holds what the grid says: a belt model for every belt tile, a machine for
+      every machine, a donut for every donut, and the screen shows terracotta where the
+      floor is bare, wood on a belt and hot oil in the fryer.
+   5. New floor is in the scene and picks like the kitchen; the hatch can be picked up. */
 return (async () => {
   const D = window.__donut;
   const problems = [];
@@ -32,49 +34,83 @@ return (async () => {
   D.grant(100000);
   D.place(1, 3, 'mixer', 0); D.belt(2, 3, 0); D.place(3, 3, 'press', 0); D.belt(4, 3, 0);
   D.place(5, 3, 'fryer', 0); D.belt(6, 3, 0); D.belt(7, 3, 0); D.place(8, 3, 'counter', 0);
+  D.step(8);
+  D.draw();
   await frame();
 
-  // 2. picking, at the middle and near the corners of every tile
-  let wrong = 0, worst = '';
-  const step = D.tileToClient(1, 0).x - D.tileToClient(0, 0).x;
-  for (let r = 0; r < 8; r++) for (let c = 0; c < 12; c++) {
-    const p = D.tileToClient(c, r);
-    for (const [dx, dy] of [[0, 0], [-0.4, -0.4], [0.4, 0.4], [0.4, -0.4], [-0.4, 0.4]]) {
-      const hit = D.pickAt(p.x + dx * step, p.y + dy * step).floor;
-      if (!hit || hit.c !== c || hit.r !== r) { wrong++; worst = `(${c},${r})+(${dx},${dy}) picked ${hit ? `(${hit.c},${hit.r})` : 'nothing'}`; }
+  // 2. picking
+  const views = [['start', () => {}], ['turned', () => D.turn(1)], ['top-down', () => D.topDown(true)]];
+  for (const [name, set] of views) {
+    set();
+    D.draw(); await frame();
+    let wrong = 0, worst = '';
+    for (let r = 0; r < 8; r++) for (let c = 0; c < 12; c++) {
+      for (const [fx, fz] of [[0.5, 0.5], [0.15, 0.15], [0.85, 0.85], [0.15, 0.85]]) {
+        const p = D.worldToClient(c + fx, 0, r + fz);
+        const hit = D.pickAt(p.x, p.y).floor;
+        if (!hit || hit.c !== c || hit.r !== r) { wrong++; worst = `${c},${r} at ${fx},${fz} picked ${hit ? `${hit.c},${hit.r}` : 'nothing'}`; }
+      }
     }
+    if (wrong) problems.push(`${name}: ${wrong} tile points picked the wrong tile, e.g. ${worst}`);
   }
-  if (wrong) problems.push(`${wrong}/480 points do not pick their own tile, e.g. ${worst}`);
+  D.topDown(false); D.turn(-1); D.draw(); await frame();
+  notes.push('every tile picks back from three views');
 
-  // 3. the canvas shows floor, belt and fryer where the grid says
-  const canvas = document.getElementById('floor');
-  const cv = canvas.getBoundingClientRect();
-  const g = canvas.getContext('2d');
-  const dpr = canvas.width / cv.width;
-  const px = (x, y) => { const d = g.getImageData(Math.round((x - cv.left) * dpr), Math.round((y - cv.top) * dpr), 1, 1).data; return [d[0], d[1], d[2]]; };
-  const at = (c, r, fx, fy) => { const p = D.tileToClient(c, r); return px(p.x + fx * step, p.y + fy * step); };
-  const terracotta = ([r, gg, b]) => r > 150 && r - gg > 40 && gg - b > 0;
-  const wood = ([r, gg, b]) => r > 180 && gg > 140 && r - b > 50 && gg - b > 25;
-  const oil = ([r, gg, b]) => r > 180 && gg > 100 && b < 110 && r - b > 100;
-  const floorPx = at(10, 6, 0.2, 0.2), beltPx = at(6, 3, 0.07, 0.12), oilPx = at(5, 3, 0.15, -0.12);
-  if (!terracotta(floorPx)) problems.push(`empty tile (10,6) is rgb(${floorPx}) — not floor`);
-  if (!wood(beltPx)) problems.push(`belt tile (6,3) is rgb(${beltPx}) — not a belt`);
-  if (!oil(oilPx)) problems.push(`fryer (5,3) shows rgb(${oilPx}) — not hot oil`);
-  notes.push(`floor rgb(${floorPx}), belt rgb(${beltPx}), oil rgb(${oilPx})`);
-  // the grout lines are darker than the tiles either side, right on the tile edges
-  const lum = ([r, gg, b]) => (r + gg + b) / 3;
-  let darker = 0, tried = 0;
-  for (const [c, r] of [[10, 1], [11, 2], [9, 6], [10, 5], [3, 6], [5, 6], [2, 0], [11, 6]]) {
-    tried++;
-    // the darkest pixel within a couple of px of the edge, against the tile either side
-    const p = D.tileToClient(c, r), ex = p.x + step / 2, ey = p.y + step / 4;
-    let edge = 255;
-    for (let d = -2; d <= 2; d++) edge = Math.min(edge, lum(px(ex + d, ey)));
-    const inA = at(c, r, 0.38, 0.25), inB = at(c, r, 0.62, 0.25);
-    if (edge < Math.min(lum(inA), lum(inB)) - 8) darker++;
+  // 3. a machine by its body
+  const top = D.worldToClient(5.5, 0.36, 3.2);
+  const pick = D.pickAt(top.x, top.y);
+  if (!pick.thing || pick.thing.c !== 5 || pick.thing.r !== 3) problems.push(`the fryer's top picked ${JSON.stringify(pick.thing)}, the floor under it ${JSON.stringify(pick.floor)}`);
+
+  // 4. the scene and the screen
+  const sc = D.scene();
+  let belts = 0, machines = 0, items = 0;
+  for (const r of Object.keys(D.grid)) for (const t of Object.values(D.grid[r])) {
+    if (!t) continue;
+    if (t.kind === 'belt') { belts++; items += t.items.length; } else { machines++; items += (t.cur ? 1 : 0) + (t.outBuf ? 1 : 0); }
   }
-  if (darker < tried - 1) problems.push(`the floor's grout is not on the grid: only ${darker}/${tried} tile edges are darker than their tiles`);
-  notes.push(`grout on the grid at ${darker}/${tried} edges`);
+  if (sc.belts !== belts || sc.machines !== machines) problems.push(`the scene has ${sc.belts} belts and ${sc.machines} machines, the grid ${belts} and ${machines}`);
+  if (sc.items !== items) problems.push(`the scene shows ${sc.items} donuts, the factory has ${items}`);
+  if (!sc.animals.length) problems.push('nobody at the counter');
+  const cv = document.getElementById('floor');
+  const shot = document.createElement('canvas');
+  shot.width = cv.width; shot.height = cv.height;
+  const ctx = shot.getContext('2d');
+  ctx.drawImage(cv, 0, 0);
+  const k = cv.width / cv.getBoundingClientRect().width, rect = cv.getBoundingClientRect();
+  const px = (x, y, z) => { const p = D.worldToClient(x, y, z); const d = ctx.getImageData(Math.round((p.x - rect.left) * k), Math.round((p.y - rect.top) * k), 1, 1).data; return [d[0], d[1], d[2]]; };
+  const fl = px(3.5, 0, 6.5), belt = px(6.5, 0.07, 3.5), oil = px(5.3, 0.43, 3.35);
+  const rgb = (a) => `rgb(${a.join(',')})`;
+  if (!(fl[0] > fl[1] + 25 && fl[1] > fl[2] - 10)) problems.push(`bare floor looks ${rgb(fl)}, not terracotta`);
+  if (!(belt[0] > 150 && belt[1] > 110 && belt[2] < belt[1])) problems.push(`a belt looks ${rgb(belt)}, not wood`);
+  if (!(oil[0] > 170 && oil[1] > 90 && oil[2] < 110)) problems.push(`the fryer's oil looks ${rgb(oil)}`);
+  notes.push(`floor ${rgb(fl)}, belt ${rgb(belt)}, oil ${rgb(oil)}`, `${sc.belts} belts, ${sc.machines} machines, ${sc.items} donuts in the scene`);
 
-  return JSON.stringify({ pass: !problems.length, detail: problems.length ? problems.join(' | ') : `every tile picks back; ${notes.join('; ')}` });
+  // 5. new floor, and the hatch
+  const tiles0 = D.scene().floorTiles;
+  if (!D.floor(0, -3, 5, -1)) problems.push('could not build a strip of floor behind the kitchen');
+  D.draw(); await frame();
+  if (D.scene().floorTiles !== tiles0 + 18) problems.push(`the floor went from ${tiles0} to ${D.scene().floorTiles} tiles`);
+  const lp = D.worldToClient(2.5, 0, -2.5);
+  const lh = D.pickAt(lp.x, lp.y).floor;
+  if (!lh || lh.c !== 2 || lh.r !== -3) problems.push(`a new floor tile picked ${JSON.stringify(lh)}`);
+  const hp = D.worldToClient(12.0, 0.66, 4);
+  if (!D.pickAt(hp.x, hp.y).hatch) problems.push('the hatch cannot be picked up');
+
+  // 6. a right-drag tilts the camera and leaves the floor alone; a right-click still takes back
+  D.topDown(false); D.draw(); await frame();
+  const cvs = document.getElementById('floor');
+  const at = D.worldToClient(5.5, 0.36, 3.2);
+  const ptr = (type, x, y, buttons) => cvs.dispatchEvent(new PointerEvent(type, { pointerId: 7, button: type === 'pointermove' ? -1 : 2, buttons, clientX: x, clientY: y, bubbles: true }));
+  const p0 = D.camera.pitch;
+  ptr('pointerdown', at.x, at.y, 2); ptr('pointermove', at.x, at.y + 40, 2); ptr('pointermove', at.x, at.y + 80, 2); ptr('pointerup', at.x, at.y + 80, 0);
+  const p1 = D.camera.pitch;
+  if (!(p1 > p0 + 10)) problems.push(`a right-drag down 80px tilted ${p0.toFixed(1)}° to ${p1.toFixed(1)}°`);
+  if (!D.grid[3][5]) problems.push('the right-drag took the fryer away');
+  D.draw(); await frame();
+  const at2 = D.worldToClient(5.5, 0.36, 3.2);
+  ptr('pointerdown', at2.x, at2.y, 2); ptr('pointerup', at2.x, at2.y, 0);
+  if (D.grid[3][5]) problems.push('a right-click no longer takes things back');
+  notes.push(`right-drag tilted ${p0.toFixed(0)}° to ${p1.toFixed(0)}°`);
+
+  return JSON.stringify({ pass: !problems.length, detail: (problems.length ? problems.join(' | ') + ' -- ' : '') + notes.join('; ') });
 })();

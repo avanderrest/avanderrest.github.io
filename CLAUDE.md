@@ -79,6 +79,9 @@ not in `notes/`, once it is general enough to use twice.
   `marble-run/` (which replaced Marble Tray outright on 2026-10-16) adds `levels.js` and
   `solve.js` (the beam-search solver that proves every level; Node only, the page never loads
   it), and vendors its own three.js in `vendor/three/`: the whole board is a three.js scene.
+  `donut-works/` (a 3D diorama since 2026-12-03; the floor grows past the kitchen into negative rows and columns) adds
+  `models.js` (every mesh, and the animal customers, built in code) and `paint.js` (Amber's donut and
+  topping pictures on 2D canvases), and vendors its own three.js in `vendor/three/`.
 
 ## A project folder
 

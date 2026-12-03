@@ -5,8 +5,9 @@
    before. Move a topping to a later level, or write an order for a recipe whose glaze
    nobody unlocks, and the game carries on looking perfectly healthy — the player just
    never finishes that order. So this walks the unlocks level by level, starting from what
-   a fresh shop really has, and asks whether each goal could be met at that point. It runs
-   on into the standing orders, which ask for more and more different named recipes. */
+   a fresh shop really has, and asks whether each goal could be met at that point. The
+   shelves come with the stars, so each shelf's stock counts from the order the stars reach it
+   (and a player builds the shelf). */
 return (() => {
   const D = window.__donut;
   const problems = [];
@@ -59,9 +60,22 @@ return (() => {
     return why;
   }
 
-  const upTo = D.LEVELS.length + 12;          // the written levels and a good run of standing orders
-  for (let i = 0; i < upTo; i++) {
+  // the shelves come with the stars, three for every order filled before this one (the
+  // regulars' tips only bring them sooner)
+  const deliver = (stars) => {
+    for (const st of D.SHELVES) {
+      if (st.rep > stars) continue;
+      for (const [k, list] of Object.entries(st.unlock || {})) for (const x of list) {
+        if (!KNOWN[k] || !KNOWN[k][x]) problems.push(`${st.name} shelves ${k} "${x}", which does not exist`);
+        else if (!have[k].includes(x)) have[k].push(x);
+      }
+    }
+  };
+  for (let i = 0; i < D.LEVELS.length; i++) {
     const L = D.levelDef(i);
+    deliver(i * 3);
+    if (L.shelf && !D.SHELVES.some((st) => st.id === L.shelf && st.rep <= i * 3)) problems.push(`level ${i + 1} wants the ${L.shelf} shelf, which is not ready by then`);
+    if (!D.ANIMALS[L.animal]) problems.push(`level ${i + 1} "${L.name}" is ordered by "${L.animal}", who is not a customer`);
     for (const g of L.goals) {
       const why = possible(g.filter, g);
       if (why.length) problems.push(`level ${i + 1} "${L.name}", ${g.label}: ${why.join('; ')}`);
@@ -73,13 +87,16 @@ return (() => {
       }
     }
   }
+  if (D.levelDef(D.LEVELS.length) !== null) problems.push('there is an order past the last one');
+  deliver(Infinity);
+  // every regular's favourites exist
+  for (const [id, a] of Object.entries(D.ANIMALS)) for (const r of a.likes) if (!D.RECIPES.some((x) => x.id === r)) problems.push(`${a.name} likes "${r}", which is not a recipe`);
 
   const never = D.RECIPES.filter((r) => !makes(r)).map((r) => r.name);
   if (never.length) problems.push(`never makeable, whatever is unlocked: ${never.join(', ')}`);
-  const lastKinds = D.levelDef(upTo - 1).goals[0].distinct;
-  notes.push(`${D.LEVELS.length} levels and ${upTo - D.LEVELS.length} standing orders all fillable`,
-    `${D.RECIPES.filter(makes).length}/${D.RECIPES.length} recipes makeable by the end`,
-    `standing order ${upTo - D.LEVELS.length} wants ${lastKinds} kinds`, `dearest donut ${dearest()}p`);
+  const unloved = D.RECIPES.filter((r) => !Object.values(D.ANIMALS).some((a) => a.likes.includes(r.id))).length;
+  notes.push(`${D.LEVELS.length} orders all fillable`, `${D.RECIPES.filter(makes).length}/${D.RECIPES.length} recipes makeable with every shelf built`,
+    `${D.RECIPES.length - unloved} recipes some regular loves`, `dearest donut ${dearest()}p`);
 
   return JSON.stringify({ pass: !problems.length, detail: problems.length ? problems.join(' | ') : notes.join('; ') });
 })();

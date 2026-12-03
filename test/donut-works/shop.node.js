@@ -178,7 +178,7 @@ export default function () {
     notes.push(`old save refunded ${f.cash - 1000}p`);
   }
 
-  // 5. the hatch slides along the right, left and bottom walls: it sells from the wall and
+  // 5. the hatch slides along the walls (the kitchen's right, bottom and left here): it sells from the wall and
   // slots it spans now, not the ones it left, and it cannot be dragged off the edge.
   {
     const sales = [];
@@ -214,7 +214,7 @@ export default function () {
     f.moveHatch('left', 99);
     if (f.hatch.at !== ROWS - HATCH_SPAN || f.hatch.wall !== 'left') problems.push(`the hatch went past the end of the left wall: ${JSON.stringify(f.hatch)}`);
     if (f.moveHatch('left', ROWS - HATCH_SPAN) !== false) problems.push('moving the hatch to where it already is reported a change');
-    if (f.moveHatch('top', 2) !== false || f.hatch.wall !== 'left') problems.push('the hatch was put on a wall it does not use');
+    if (f.moveHatch('nowhere', 2) !== false || f.hatch.wall !== 'left') problems.push('the hatch was put on a wall that is not one');
     const back = createFactory({ saved: JSON.parse(JSON.stringify(f.serialize())) }).hatch;
     if (back.wall !== 'left' || back.at !== ROWS - HATCH_SPAN) problems.push(`the hatch came back at ${JSON.stringify(back)}`);
     const old = createFactory({ saved: { ...f.serialize(), hatch: 1 } }).hatch;

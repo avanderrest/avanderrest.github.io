@@ -538,3 +538,103 @@ button.active:hover { background: #6d8f74; }
   .side-body > .tool .desc { display: none; }
   .side-body > .tool .cost { font-size: 11.5px; }
 }
+
+/* ---------- the 3D floor (2026-12-03) ----------
+   The canvas is a three.js scene; everything written on it is DOM in .labels, put where
+   the scene says each frame. Two blurred bands at the top and bottom give the miniature
+   (tilt-shift) feel, and go when the camera looks straight down. */
+#floor { cursor: default; }
+.labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 3; }
+.labels > div { position: absolute; left: 0; top: 0; white-space: nowrap; will-change: transform; }
+.tilt { position: absolute; left: 0; right: 0; pointer-events: none; z-index: 2;
+  backdrop-filter: blur(1.6px); -webkit-backdrop-filter: blur(1.6px); }
+.tilt.top { top: 0; height: 22%; mask-image: linear-gradient(#000, transparent); -webkit-mask-image: linear-gradient(#000, transparent); }
+.tilt.bottom { bottom: 0; height: 16%; mask-image: linear-gradient(transparent, #000); -webkit-mask-image: linear-gradient(transparent, #000); }
+body.dw-top .tilt { display: none; }
+@media (prefers-reduced-motion: reduce) { .tilt { display: none; } }
+.no-gl { position: absolute; inset: 40% 20% auto; text-align: center; font-family: var(--hand); font-size: 20px; }
+
+.dw-tag {
+  font-family: var(--hand); font-size: 13px; line-height: 1; color: var(--ink);
+  background: #fffaf0; border: 1.2px solid var(--ink); border-radius: 5px;
+  padding: 2px 6px 1px; box-shadow: 0 2px 0 rgba(94, 56, 36, 0.22);
+}
+.dw-tag.slow { background: #f0c860; }
+.dw-tag.bad { background: #c06a5a; color: #fff8ec; border-color: #8a3f33; font-family: var(--font); font-weight: 800; font-size: 10px; letter-spacing: 0.04em; text-transform: uppercase; }
+.dw-badge {
+  width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center;
+  background: #c06a5a; color: #fff8ec; border: 2px solid #fff8ec; font-weight: 800; font-size: 13px;
+  box-shadow: 0 2px 4px rgba(60, 30, 20, 0.3);
+}
+.dw-tip {
+  font-family: var(--hand); font-size: 15px; color: #fdf3e4; background: rgba(91, 64, 52, 0.95);
+  border-radius: 11px; padding: 4px 12px; white-space: normal !important; max-width: 280px; text-align: center;
+}
+.dw-float { font-weight: 800; font-size: 15px; text-shadow: 0 0 3px #fffaf0, 0 0 6px #fffaf0; }
+.dw-float.bubble {
+  font-family: var(--hand); font-weight: 400; font-size: 15px; color: #5b4034; text-shadow: none;
+  background: rgba(255, 250, 240, 0.96); border: 1.4px solid rgba(107, 76, 60, 0.5); border-radius: 12px; padding: 2px 9px;
+}
+.dw-room {
+  pointer-events: auto; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; gap: 1px;
+  font-size: 12px; color: var(--ink); text-align: center;
+  background: rgba(251, 243, 228, 0.92); border: 2px dashed var(--frame); border-radius: 10px; padding: 5px 12px;
+  box-shadow: 0 4px 10px rgba(60, 30, 20, 0.2);
+}
+.dw-room b { font-family: var(--hand); font-weight: 400; font-size: 18px; line-height: 1.1; }
+.dw-room em { font-style: normal; font-weight: 800; color: #fff; background: var(--accent); border-radius: 6px; padding: 1px 8px; margin-top: 2px; }
+.dw-room.ready { border-style: solid; border-color: var(--accent-dark); }
+.dw-room.via { opacity: 0.7; }
+.dw-who {
+  pointer-events: auto; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; line-height: 1.1;
+  font-size: 11.5px; color: var(--ink-soft);
+  background: #fffaf0; border: 1.4px solid var(--ink); border-radius: 10px; padding: 3px 9px;
+  box-shadow: 0 2px 0 rgba(94, 56, 36, 0.22);
+}
+.dw-who b { font-family: var(--hand); font-weight: 400; font-size: 15px; color: var(--ink); }
+.dw-who.is-regular { background: #fdeaf0; border-color: var(--accent-dark); }
+.paused {
+  position: absolute; z-index: 4; top: 70px; left: 50%; transform: translateX(-50%);
+  font-family: var(--hand); font-size: 18px; color: #fdf3e4; background: rgba(91, 64, 52, 0.8);
+  border-radius: 15px; padding: 2px 18px; pointer-events: none;
+}
+.paused[hidden] { display: none; }
+.cam {
+  position: absolute; z-index: 5; left: 14px; top: 50%; transform: translateY(-50%);
+  display: flex; flex-direction: column; gap: 5px;
+  background: rgba(251, 243, 228, 0.85); border: 2px solid var(--frame); border-radius: 12px; padding: 6px;
+}
+.cam button { min-width: 38px; height: 34px; font-size: 16px; padding: 0 6px; }
+.cam button[data-cam="top"] { font-size: 12.5px; }
+
+.room-row {
+  display: flex; align-items: center; gap: 8px; padding: 6px 8px; margin-bottom: 6px;
+  border-radius: 12px; border: 1.5px dashed rgba(184, 148, 116, 0.8); background: rgba(255, 250, 241, 0.6);
+}
+.room-row .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+.room-row .name { font-family: var(--hand); font-size: 17px; }
+.room-row .desc { font-size: 11.5px; color: var(--ink-soft); }
+.room-row.open { border-style: solid; opacity: 0.7; }
+.room-row.ready { border-style: solid; border-color: var(--accent); background: #fdeef2; }
+.warn-line { font-size: 12.5px; color: var(--bad); margin: 0 0 6px; }
+.bench .room-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.bench .room-chips .chip { font-size: 11.5px; padding: 2px 8px 2px 5px; }
+
+@media (max-width: 720px) {
+  .cam { top: auto; bottom: 8px; transform: none; left: 8px; flex-direction: row; padding: 4px; }
+  .cam button { min-width: 36px; height: 32px; }
+  .tilt { display: none; }
+  .paused { top: 8px; }
+  .side-body > .room-row, .side-body:has(> .tool) > .room-row { display: none; }
+}
+@media (any-pointer: coarse) { .cam button { min-width: 44px; height: 44px; } }
+@media (max-width: 720px) {
+  .dw-room { padding: 2px 6px; font-size: 9.5px; border-width: 1.5px; }
+  .dw-room b { font-size: 13px; }
+  .dw-room span { display: none; }
+  .dw-who { font-size: 9.5px; padding: 1px 6px; }
+  .dw-who b { font-size: 12px; }
+  .dw-tag { font-size: 11px; padding: 1px 4px 0; }
+}

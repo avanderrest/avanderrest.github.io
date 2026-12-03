@@ -4,10 +4,10 @@
    slow one at 4s, so it should be busy nearly all the time, the press backed up behind it,
    the counter's side never counted, and slowest() should name the fryer, also at 40s,
    before the queue has reached the press (the mixer is flat out then too). Then the fryer is
-   tuned up to the top (4s -> 1.7s) and the mixer (2.5s) becomes what limits the line: no
+   given two cooling racks (4s -> 1.7s) and the mixer (2.5s) becomes what limits the line: no
    one backs up, the fryer waits for it, and the mixer is named instead. A line run into a wall is all backed up and
    nothing working, which is a stuck line, not a slow one: nothing is pointed at either. */
-import { createFactory, MAX_LVL } from '../../donut-works/sim.js';
+import { createFactory } from '../../donut-works/sim.js';
 import { mulberry32 } from '../../lib/rng.js';
 
 const pct = (u) => (u ? `work ${Math.round(u.work * 100)}% wait ${Math.round(u.wait * 100)}% full ${Math.round(u.full * 100)}%` : 'none');
@@ -36,10 +36,11 @@ export default function () {
   out.push(`slowest ${s ? `${s.c},${s.r}` : 'none'}`);
   if (!s || s.c !== 4) bad.push('slowest() does not name the fryer');
 
-  for (let i = 0; i < MAX_LVL; i++) f.upgrade(f.grid[R][4]);
+  f.unlocked.machines.push('rack');
+  if (!f.placeMachine(4, R - 1, 'rack', 0) || !f.placeMachine(4, R + 1, 'rack', 0)) bad.push('could not place the racks');
   f.step(120);
   const s2 = f.slowest();
-  out.push(`fryer tuned up: fryer ${pct(f.usage(4, R))}, mixer ${pct(f.usage(0, R))}, slowest ${s2 ? `${s2.c},${s2.r}` : 'none'}`);
+  out.push(`fryer with two racks: fryer ${pct(f.usage(4, R))}, mixer ${pct(f.usage(0, R))}, slowest ${s2 ? `${s2.c},${s2.r}` : 'none'}`);
   if (!s2 || s2.c !== 0) bad.push('with the mixer the limit, slowest() does not name the mixer');
 
   const g = createFactory({ rnd: mulberry32(4) });

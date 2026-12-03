@@ -4,13 +4,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="Donut Works — build a donut factory. Line up hoppers, presses, fryers and glazers on belts, split the line to make silly variants, and sell them for upgrades." />
+  <meta name="description" content="Donut Works — build a little 3D donut factory: belts, bridges and fryers, animal customers with silly orders, and a kitchen you build out as it grows." />
   <title>Donut Works</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🍩</text></svg>" />
   <link rel="preload" href="fonts/patrick-hand-latin.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="fonts/nunito-latin.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="../lib/touch.css" />
   <link rel="stylesheet" href="style.css" />
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three/three.module.min.js" } }
+  </script>
 </head>
 
 <body>
@@ -23,6 +26,7 @@
         <span class="lvl-bar"><i id="hud-level-bar"></i></span>
         <div class="tip" id="hud-level-tip" role="tooltip"></div>
       </div>
+      <div class="stat" title="Reputation: orders and regulars earn stars, and stars open new rooms"><span class="label">Stars</span><span class="value" id="hud-rep">★ 0</span></div>
       <div class="stat"><span class="label">Sold</span><span class="value" id="hud-sold">0</span></div>
       <div class="stat"><span class="label">Per minute</span><span class="value" id="hud-rate">0</span></div>
     </div>
@@ -39,10 +43,22 @@
   <main class="layout">
     <section class="floor">
       <div class="canvas-wrap" id="canvas-wrap">
-        <canvas id="floor" width="1376" height="768" aria-label="The factory floor"></canvas>
+        <canvas id="floor" aria-label="The factory floor"></canvas>
+        <div class="tilt top" aria-hidden="true"></div>
+        <div class="tilt bottom" aria-hidden="true"></div>
+        <div class="labels" id="labels"></div>
+        <div class="paused" id="paused" hidden>Paused</div>
+        <div class="cam" role="group" aria-label="Camera">
+          <button type="button" class="tiny" data-cam="left" title="Turn the room left (Q)" aria-label="Turn the room left">&#10226;</button>
+          <button type="button" class="tiny" data-cam="right" title="Turn the room right (E)" aria-label="Turn the room right">&#10227;</button>
+          <button type="button" class="tiny" data-cam="top" title="Look straight down (T)" aria-pressed="false">Top</button>
+          <button type="button" class="tiny" data-cam="in" title="Closer (+)" aria-label="Zoom in">+</button>
+          <button type="button" class="tiny" data-cam="out" title="Further (-)" aria-label="Zoom out">&minus;</button>
+          <button type="button" class="tiny" data-cam="home" title="Back to the whole floor" aria-label="Fit the floor">&#8962;</button>
+        </div>
       </div>
       <div class="special-banner has-tip" id="hud-special-wrap" tabindex="0" hidden>
-        <span class="label">Special Order</span>
+        <span class="label" id="hud-special-who">A regular wants</span>
         <canvas id="special-thumb" width="68" height="68" aria-hidden="true"></canvas>
         <span class="value" id="hud-special"></span>
         <span class="time"><span id="hud-special-time"></span> &middot; pays double</span>
@@ -77,16 +93,19 @@
     <div class="card">
       <h2>How to play</h2>
       <ul class="help-list">
-        <li><b>Dough goes in one end, money comes out the other.</b> A <b>Mixer</b> plops out dough, a <b>Ring Press</b> punches the hole, a <b>Fryer</b> cooks it, and the <b>hatch to the shop</b> in the right-hand wall sells whatever a belt runs into it. Join them up with <b>belts</b>.</li>
+        <li><b>Dough goes in one end, money comes out the other.</b> A <b>Mixer</b> plops out dough, a <b>Ring Press</b> punches the hole, a <b>Fryer</b> cooks it, and the <b>hatch to the shop</b> in the kitchen wall sells whatever a belt runs into it. Join them up with <b>belts</b>.</li>
         <li>Pick something in the <b>Build</b> panel, then click a floor tile to place it. Press <b>R</b> to turn it before you place it. With the belt tool, <b>click and drag</b> to paint a whole run of belts at once, and they will follow your hand.</li>
-        <li><b>Right-click</b> anything to take it back for a <b>partial refund</b>. Click a machine to open it in the bench under the floor: change its flavour, tune it up, turn it or remove it. <b>Drag</b> anything on the floor to move it somewhere else &mdash; drop it on something and the two swap places, so you can shuffle a line about without pulling it up. Placing a new thing on an occupied tile replaces what is there, refunded at the take-back rate.</li>
-        <li>Machines take things in from the <b>back or sides</b> and push them out the <b>front</b>: the side with the little sage chute and the arrow painted on the floor. The tag on a machine says what it is set to, and whatever it is working on sits in the middle of it, in plain sight.</li>
-        <li>A line backing up is <b>normal</b>: the fryer is slow, so dough queues behind it. That is a full line, not a broken one. A red <b>!</b> means something genuinely has nowhere to go &mdash; hover it and the floor will tell you why.</li>
-        <li>Belts running into the side of another belt <b>merge</b> onto it, and a belt fed only from its side <b>bends round</b> to take the corner. And a belt that leads away off the <b>side</b> of another belt is a <b>fork</b>: donuts take turns going straight on and down each branch, which is how you feed two slow fryers from one press, or send half the donuts off to be pink.</li>
-        <li>The <b>hatch</b> is there from the start, and slides along the right, left or bottom wall: pick it up and drop it wherever the line ends. When the floor gets crowded and the hatch is a long way round, a <b>Boxing Station</b> (£1) sells from anywhere: it boxes up whatever reaches it, from any side, and sends it through.</li>
+        <li><b>Looking about:</b> drag the empty floor to slide the view, <b>right-drag</b> to tilt it (down looks more from above, up more from the side), scroll or pinch to zoom, <b>Q</b> and <b>E</b> (or the arrows by the floor) turn the room a quarter at a time, and <b>T</b> or <b>Top</b> looks straight down, which is the easiest way to read a busy line. <b>&#8962;</b> fits the whole floor again.</li>
+        <li><b>Right-click</b> anything to take it back for a <b>partial refund</b>. Click a machine to open it on the bench under the floor: change its flavour, turn it or remove it. <b>Drag</b> anything on the floor to move it &mdash; drop it on something and the two swap places. Placing a new thing on an occupied tile replaces what is there, refunded at the take-back rate.</li>
+        <li>Machines take things in from the <b>back or sides</b> and push them out the <b>front</b>: the side with the sage chute and the arrow. The tag on a machine says what it is set to, and whatever it is working on sits on top of it, in plain sight.</li>
+        <li>A line backing up is <b>normal</b>: the fryer is slow, so dough queues behind it. A red <b>!</b> means something genuinely has nowhere to go &mdash; hover it and the floor will tell you why.</li>
+        <li>Belts running into the side of another belt <b>merge</b>, a belt fed only from its side <b>bends round</b>, and a belt leading away off the <b>side</b> of another is a <b>fork</b>: donuts take turns going straight on and down each branch. When two lines have to cross, a <b>bridge</b> lifts one over the other: put an up ramp down, then a down ramp facing the same way up to four tiles further on, with the other line running underneath between them.</li>
+        <li><b>Helpers</b> make a machine quicker without taking anything in: a <b>Cooling Rack</b> beside a fryer, a <b>Second Bowl</b> beside a mixer, and so on. Each one takes a third off, two at most, and one helper standing between two machines helps both.</li>
+        <li>The <b>hatch</b> slides along the kitchen's walls: drag it to wherever the line ends, and the shop and its customers come with it. A <b>Boxing Station</b> (£1) sells from anywhere on the floor, from any side.</li>
         <li><b>Glazers</b>, <b>Toppers</b> and <b>Fillers</b> only work on fried donuts. Fry a plain dough ball and you get a blob. Fry a donut twice and you get charcoal. People will buy charcoal, but they will not be happy.</li>
-        <li>Certain combinations are <b>named recipes</b> and pay half again as much. <b>Hover any entry in the recipe book</b> &mdash; even a <b>? ? ?</b> one you have not made yet &mdash; and it will spell out the glaze, filling and toppings it wants. Some of them are sensible. The <b>Special</b> on the board pays double while it lasts.</li>
-        <li>Each level is an <b>order</b> from the shop out front, and the <b>Orders</b> tab is the list of what it still wants, with the exact recipe under each line. The <b>Level</b> box in the header shows the same thing on hover, and clicking it opens the tab. Fill the order to unlock new machines, toppings and a cash bonus. Your factory stays as it is between levels, so build on what you have.</li>
+        <li>Certain combinations are <b>named recipes</b> and pay half again. <b>Hover any entry in the recipe book</b> &mdash; even a <b>? ? ?</b> one &mdash; and it spells out what it wants, and who loves it.</li>
+        <li>Every <b>order</b> is an animal at the counter with a slip; the <b>Orders</b> tab says what it still wants. Filling one pays a bonus and <b>three stars</b> of reputation. Between orders, <b>regulars</b> come in wanting their favourite: it pays double while they wait, and the first one earns a star.</li>
+        <li><b>Growing:</b> filled orders and served regulars earn <b>stars</b>, and stars unlock <b>shelves</b>: the Larder Shelf at ★9, the Chocolate Cabinet at ★21, the Cold Cabinet at ★33, each with a helper. Stand a shelf anywhere on the floor and its ingredients are yours: every glaze, filling or topping off it takes a portion, and it restocks itself. A machine waiting for one says so; a second shelf keeps a busy line going. When the floor gets crowded, the <b>Build floor</b> tool drags out a rectangle of new floor beside it: the same kitchen, only bigger, and not cheap. You cannot build over the shop in front of the hatch, but the hatch can move to any outside wall.</li>
       </ul>
       <button type="button" class="primary" id="btn-help-close">Got it</button>
     </div>
