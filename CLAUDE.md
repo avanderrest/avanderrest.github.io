@@ -53,7 +53,9 @@ not in `notes/`, once it is general enough to use twice.
   2026-10-01; that game's painted art is kept, unused, in `images/letters-to-ashfield/`);
   `image-studio/` has `js/` + a vendored `opencv.js`; `machine-imaginaire/` vendors three.js
   in `vendor/three/` (fetched with npm outside the repo and bundled — see its README);
-  `willow-mere/` adds `art.js` (all its painting, procedural canvas, no image files);
+  `willow-mere/` adds `art.js` (the lay of the land and its textures, painted in code) and `models.js`
+  (every model from three.js primitives, no image files), and vendors its own three.js in `vendor/three/`:
+  since 2026-12-03 the lake is a three.js scene;
   `wayside/` adds `sprites.js` (a classic script: all its pixel art, and `PEOPLE`), `scene.js` (the
   land in three.js from a follow camera since 2026-12-03, the sprites as cut-outs) and `models.js`
   (buildings, people and the lookout hill as pixel-textured low-poly models), and vendors its own

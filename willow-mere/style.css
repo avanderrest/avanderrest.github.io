@@ -45,6 +45,26 @@ body {
   cursor: crosshair;
 }
 
+/* the arrows at the edge, the words that rise: a flat layer over the 3D lake */
+#wm-hud {
+  position: fixed;
+  z-index: 1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+/* a soft vignette over the lake, darker at night (view.js sets --wm-vignette) */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, rgba(30, 30, 40, 0) 45%, rgba(30, 30, 40, var(--wm-vignette, 0.2)) 100%);
+}
+
 button {
   font: inherit;
   color: inherit;

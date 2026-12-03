@@ -55,21 +55,60 @@ reachable set. Streams: `lake`, `litter`, `young`, `friends` in the sim; `decor`
 
 ## Art bible
 
-- **Projection:** straight down for anything on the water, with the land seen a little
-  from the south: trees stand up the screen, far banks show a 9 px earth face, and trees
-  close above the water hang a soft, foreshortened (x0.55) reflection below them.
-- **Paint, not pixels:** layered circles in four tones (shadow, mid, light, highlight)
-  for canopies and bushes, thousands of low-alpha dabs for grass and water, nothing
-  outlined in black. Litter is the only bright, saturated colour, so it reads.
-- **Palette:** grass `#7ea459` with `#a7c574` lip; earth `#8b6343`; water from
-  `#a1c6ae` in the shallows to `#467f8f` deep; wood `#7b4f2e`; paper HUD `#f6edd9` with
-  ink `#4a3a2a`. Fonts: Fraunces for titles, Patrick Hand for everything else.
-- **Light:** a multiply tint per time of day (keyframes in `SKY` in `view.js`), a screen
-  glow at dawn and golden hour, drifting mist in the morning, and at night warm lights
-  added back into the tint (lantern, cottage windows, the jetty), then stars in the water
-  and fireflies drawn additively over the top.
-- **Scale:** the boat is 64 px long; a duckling 13, a swan 44. The camera shows about
-  560 world px across the window's shorter side.
+3D since 2026-12-03 (three.js, vendored in `vendor/three/`); the flat canvas painter it
+replaced is in git history. The sim did not change.
+
+- **Projection:** a perspective camera (38° FOV) looking down at 54° from the south, so
+  north stays up the screen as it was in 2D, and a pointer below the boat on screen is south
+  of her in the world. It follows the boat with a lead of 0.9 s of her velocity. The camera
+  shows about 560 world px across the window's shorter side (clamped as before).
+- **Units:** one world px is one unit; the sim's (x, y) is three's (x, z), water at y = 0.
+  A model faces +x and its local z is the sim's local y, so the old top-down drawings'
+  coordinates carried straight over.
+- **The ground:** one mesh over the world plus a 520 px margin (all land), 12 px spacing.
+  Height from the signed distance to the bank: the bed shelves away under the water, the
+  bank rises 10 over the first 30 px to a grassy lip, then value-noise hills further in.
+  Coloured per vertex (mud, earth on the bank, the pale lip, grass in patches, the lane)
+  and multiplied by a tiling grass-dab texture.
+- **Low-poly storybook:** canopies are flat-shaded dodecahedron lumps in the four tones of
+  each palette (lower lumps darker), pines stacked 7-sided cones, everything else spheres,
+  boxes and cylinders. Nothing outlined. Litter stays the only bright, saturated colour.
+- **Palette:** as in 2D: grass `#7ea459` with `#a7c574` lip; earth `#8b6343`; water from
+  `#a1c6ae` in the shallows to `#467f8f` deep (painted once per lake into the water's map);
+  wood `#7b4f2e`; paper HUD `#f6edd9` with ink `#4a3a2a`. Fonts: Fraunces for titles,
+  Patrick Hand for everything else.
+- **Water:** a standard-material plane with that map, a scrolling wave normal map, and the
+  sky in it (a small gradient remade through PMREM as the day turns). A strip of dashes
+  laps along the shore; the wake is two vertex-alpha ribbons; rings are a pool of 160 flat
+  ring meshes.
+- **Light:** keyframes in `SKY` in `view.js`: sky and haze colour, sun colour and strength,
+  sky-light strength, mist, night. The sun crosses from east at dawn to west at golden hour
+  and casts shadows (a 2048 map that follows the camera); at night a cool moon, the bow
+  lantern and the two cottage windows are point lights (always in the scene, at 0 by day,
+  so the shaders never recompile). Glints by day, stars in the water and fireflies by night
+  are one twinkling-points shader. Morning mist is fog plus soft patches drifting low.
+- **The flat layer:** a 2D canvas over the WebGL one carries the vignette, the arrows and
+  parchment badges at the screen's edge, the words that rise, the rings of trust over the
+  young and the pointer ring.
+- **Cost:** decor (trees, bushes, flowers, rocks, reeds, lily pads) is instanced and cut into
+  760 px squares so each square culls alone; every model is baked (`bake()` in
+  `models.js`) into one vertex-coloured mesh except the parts the page moves. Only what
+  stands still casts into the shadow map, which is redrawn when the camera has moved 90 px
+  or the day has turned a little (`SHADOW_MOVE`, `SHADOW_TURN`), not every frame; the boat
+  has a soft blob shadow instead, and birds, litter and rafts cast none. The 3D view's
+  resolution steps down by 0.25 (to 0.6) while frames average over 21 ms, and back up after
+  10 s under 17.5 ms (`adapt()`; frames over 500 ms count as stalls and are skipped), capped at the screen's own (1.5 on touch screens). The
+  vignette is CSS. `window.__mere.perf` reports scale, frame time, shadow redraws, calls and
+  triangles. About 150 draw calls and 330k triangles on a frame with no shadow redraw.
+- **The boat floats:** her floor is above the waterline (the water plane would otherwise
+  show inside her), and she rolls at most 0.08 rad so its edge stays dry.
+- **Turning the view:** hold the mouse wheel and drag, or twist two fingers, to turn the
+  camera round the boat (`cam.yaw`, kept in `willow-mere-camera-yaw`). 0 is the default,
+  north up. Rowing toward a held pointer, the edge arrows and the shadow box all go through
+  the camera, so they follow it; the turn redraws the shadow map past 0.12 rad.
+- **Lily pads** each sit at their own height (0.25 to 0.85, in seven steps), so overlapping
+  pads never fight over depth; the camera's near plane is 40 for the same reason.
+- **Scale:** the boat is 64 long; a duckling 13, a swan 44; trees 20-42 in radius.
 
 ## Sound
 
@@ -83,10 +122,18 @@ an octave lower and sparser at night; birdsong by day, crickets and an owl by ni
 
 - `sim.js`: the lake (`buildLake`), what lives on it (`populate`), and `createMere`
   with the verbs `row({ L, R, back })`, `help(on)`, `newLake(seed)`, `step(dt)`.
-- `art.js`: `paintLand` and `paintWater` (once per lake), then small per-frame painters
-  for the boat, birds, litter, rafts, lilies and the edge badges.
-- `view.js`: camera, frame, water effects, the light, input, sound, HUD and dialogs.
-  Debug handle `window.__mere` (`teleport`, `setClock`, `freeze`, `toScreen`, `text()`).
+- `art.js`: the lay of the land from the seed: `groundAt` (height), `placeDecor` (trees,
+  bushes, flowers, rocks, reeds, the lane), `placeLife` (lilies, frogs, glints, fireflies,
+  dragonflies), the textures painted in code (water colour, wave normals, grass dabs, the
+  lapping dash), and the small 2D painters for the edge badges.
+- `models.js`: every model, from three.js primitives: the boat (`makeBoat`, posed each
+  frame by `poseBoat` from `oarAngle`), birds, litter, rafts, friends, the cottage, homes,
+  nests, jetty, crate, markers, frogs, dragonflies; `bake()` merges a model's parts.
+- `view.js`: the scene, the camera, the light, the water effects, the flat layer, input,
+  sound, HUD and dialogs. Debug handle `window.__mere` (`teleport`, `setClock`, `freeze`,
+  `toScreen`, `toWorld`, `scene`, `camera`, `renderer`, `text()`).
 - Tests: `test/willow-mere/` has the bot (three lakes finished through `row()`), the
-  save case, `rules.node.js` (the young are collected: trust, keeping up, a far start) and
-  `controls.js` (real keys and a held pointer in the page).
+  save case, `rules.node.js` (the young are collected: trust, keeping up, a far start),
+  `controls.js` (real keys and a held pointer in the page, through the 3D camera) and
+  `turn.js` (a middle-button drag turns the view and is kept; a held pointer still steers
+  her once the view is turned).
