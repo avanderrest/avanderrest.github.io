@@ -98,26 +98,29 @@
     ],
   };
 
+  // ---------- who is who ----------
+  // Every person on the coast: hat, cloth and trousers as PAL letters, and what they carry. The
+  // sprites below are built from this, and so are the 3D people in models.js, so the two agree.
+  // The companions and you have a second, mid-stride frame (name + '2').
+  const PEOPLE = {
+    hero: { hat: 'o', cloth: 'y', legs: 'B', walks: true },
+    traveller: { hat: 'b', cloth: 'd', legs: 'B', hold: 'pack' },
+    smith: { hat: 'n', cloth: 'z', legs: 'B', hold: 'hammer' },
+    fisher: { hat: 'y', cloth: 'w', legs: 'B', hold: 'rod' },
+    hermit: { hat: 'l', cloth: 'p', legs: 'P', hold: 'staff' },
+    woodcutter: { hat: 'r', cloth: 'b', legs: 'B', hold: 'axe' },
+    miner: { hat: 'Y', cloth: 'T', legs: 'B', hold: 'pick' },
+    pedlar: { hat: 'p', cloth: 'o', legs: 'B', hold: 'pack' },
+    bandit: { hat: 'x', cloth: 'R', legs: 'x' },
+    // the partner who walks beside you in collaborative mode: blue hat, pink coat
+    maren: { hat: 'u', cloth: 'i', legs: 'z', walks: true },
+    // Brin the Forager: green hood, moss coat, a basket; Ivo the Tinkerer: dark cap, blue coat, a wrench
+    brin: { hat: 'G', cloth: 'd', legs: 'b', hold: 'basket', walks: true },
+    ivo: { hat: 'z', cloth: 'w', legs: 'x', hold: 'wrench', walks: true },
+  };
+
   // ---------- objects ----------
   const S = {
-    hero: person('o', 'y', 'B'),
-    hero2: person('o', 'y', 'B', PERSON_STEP),
-    traveller: { layers: [person('b', 'd', 'B'), HOLD.pack] },
-    smith: { layers: [person('n', 'z', 'B'), HOLD.hammer] },
-    fisher: { layers: [person('y', 'w', 'B'), HOLD.rod] },
-    hermit: { layers: [person('l', 'p', 'P'), HOLD.staff] },
-    woodcutter: { layers: [person('r', 'b', 'B'), HOLD.axe] },
-    miner: { layers: [person('Y', 'T', 'B'), HOLD.pick] },
-    pedlar: { layers: [person('p', 'o', 'B'), HOLD.pack] },
-    bandit: person('x', 'R', 'x'),
-    // the partner who walks beside you in collaborative mode: blue hat, pink coat
-    maren: person('u', 'i', 'z'),
-    maren2: person('u', 'i', 'z', PERSON_STEP),
-    // Brin the Forager: green hood, moss coat, a basket; Ivo the Tinkerer: dark cap, blue coat, a wrench
-    brin: { layers: [person('G', 'd', 'b'), CARRY.basket] },
-    brin2: { layers: [person('G', 'd', 'b', PERSON_STEP), CARRY.basket] },
-    ivo: { layers: [person('z', 'w', 'x'), CARRY.wrench] },
-    ivo2: { layers: [person('z', 'w', 'x', PERSON_STEP), CARRY.wrench] },
 
     home: [
       '................', '.......KK.......', '......KrrK......', '.....KrrrrK.....',
@@ -418,6 +421,13 @@
     ],
   };
 
+  for (const [name, p] of Object.entries(PEOPLE)) {
+    const extra = p.hold ? HOLD[p.hold] || CARRY[p.hold] : null;
+    const make = (rows) => (extra ? { layers: [person(p.hat, p.cloth, p.legs, rows), extra] } : person(p.hat, p.cloth, p.legs, rows));
+    S[name] = make();
+    if (p.walks) S[name + '2'] = make(PERSON_STEP);
+  }
+
   // recoloured versions of things that have been used up
   const RECOLOUR = {
     purseempty: ['purse', { y: 'b', Y: 'B' }],
@@ -578,5 +588,5 @@
     return c;
   }
 
-  window.WaysideArt = { PAL, sprite, base, iconCanvas, rng };
+  window.WaysideArt = { PAL, PEOPLE, sprite, base, iconCanvas, rng };
 })();

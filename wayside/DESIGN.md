@@ -1,7 +1,8 @@
 # Wayside — design note
 
 A walk east along a coast of unlit lighthouses. There is no road, so you lay one:
-one card for every step, one step for every card, from a hand of three. Every
+one card for every new square you set foot on, from a hand of three, walking it
+from your own eyes. Every
 lighthouse you light stays lit, forever, and pays you back in cards — the tenth
 walk can lay roads the first could only see by signpost.
 
@@ -10,14 +11,22 @@ companion. Plans for what is not built yet are in `ideas/for later`.
 
 ## The one rule
 
-> **Lay, step; lay, step.** While `phase == place` you may put down exactly one
-> card from your hand onto an empty tile beside you. Then `phase == move` and any
-> direction key is a step — onto a placed card, old ground, whatever is there.
-> Walking is never rationed: you may step anywhere adjacent, and back over old
-> ground as often as you like. Only laying is rationed, to one card per step.
+> **Lay, then stand somewhere new.** While `phase == place` you may put down
+> exactly one card from your hand onto the empty square you face. Then
+> `phase == move` until you set foot on a square you have never stood on
+> (`cell.trod`); that puts you back in `place`. Walking is never rationed: you
+> walk freely, over old ground as often as you like, but old ground earns
+> nothing. Only laying is rationed, to one card per new square.
+
+Since 2026-12-03 you walk freely in first person (Amber's call: "step becomes when
+total squares you have visited increases"); before that every step, old ground or
+new, earned a card. One safety valve: when no untrodden square you could enter is
+in reach (you laid a wolf and ran, or a block), laying comes back by itself, so the
+walk can never stop for want of new ground.
 
 Nothing is ever laid for you. If you want another card down, you pick another
-card up (1, 2, 3).
+card up (1, 2, 3), see its ghost on the square you face, and pick it again (or
+click, or Space) to lay it.
 
 ## Modes
 
@@ -157,8 +166,8 @@ joins the moment she is alongside it, and her turn comes before the enemy's.
 Her hearts drain separately and she retreats whole to the last camp before it
 costs the walk anything.
 
-She is drawn on the land like the hero, at 16px world scale, with a hurt blink
-when struck and a boat under her on river tiles.
+She stands on the land as a cut-out, like everyone else, and walks between squares
+as the sim moves her, with a boat under her on river tiles.
 
 ## Items
 
@@ -179,26 +188,32 @@ script: every chapter is solvable blind by walking the land.
 
 ## The feel
 
-One pad's screen is the whole game: WASD/mouse/d-pad, keys 1–3 for the hand and
-for dialogs, Esc to cancel. Everything reads at a glance — card kind as a dot,
-hearts as icons, your card-of-the-road as a yellow mark on the tile it would be
-laid. Text is VT323; the pixel font is "Press Start 2P". No sound.
+First person, like the old grid crawlers but free to walk: WASD and mouse-look
+(pointer lock; Esc frees the mouse), keys 1–3 for the hand and for dialogs, Esc to
+cancel; on a touch screen a thumb stick and drag-to-look. The square you face is
+outlined, and a ghost of the card you hold stands on it. A small top-down minimap in
+the corner shows the road, the mist and you as an arrow. Everything reads at a glance —
+card kind as a dot, hearts as icons. Text is VT323; the pixel font is "Press Start
+2P". No sound.
 
 ## Technical shape
 
-One `index.html`, one `style.css`, the rules in `sim.js` and the screen in `view.js`
-(ES modules on `../lib/`; see PLAN.md), pixel art in `sprites.js` as a 16×16 grid per
-sprite, procedurally seeded terrain bases. No build step, no dependencies. The coast is
+One `index.html`, one `style.css`, the rules in `sim.js`, the screen in `view.js` and the
+3D land in `scene.js` (ES modules on `../lib/` and a vendored three.js; see PLAN.md), pixel
+art in `sprites.js` as a 16×16 grid per sprite, procedurally seeded terrain bases. No build
+step. The coast is
 generated from a seed (`#seed=` in the address), one stream per chapter.
 
-- **Save.** Versioned, `wayside-save-v4`; carries the whole grid,
+- **Save.** Versioned, `wayside-save-v5` (v5 adds `trod` on each square you have stood
+  on; v4 saves come across with every used card counted as trod); carries the whole grid,
   hero/checkpoint/hearts/inventory/hand, mode, partner state, chapters, lamps,
   and `far` bests in `wayside-best-v1`. v3 saves migrate in (they become a solo
   walk with a partner-slot reserved). Battles and in-flight actions are *not*
   saved: they resolve, lapse, or are cancelled on reload.
-- **Game feel numbers.** `TILE=16` world pixels; `ROWS=5` walkable rows; cameras
-  ease on a `k = 1 - pow(0.001, dt/1000)` spring; hero/Maren lerp between tiles
-  in ~200 ms; mist is a soft-texture light stamp.
+- **Game feel numbers.** One world unit is one square; `ROWS=5` walkable rows; eye
+  height 0.5, walking 2.3 squares a second; you stop 0.24 short of anything you cannot
+  walk into; the land is drawn 420 pixels tall and blown up square; mist is distance fog
+  plus a dark tint on squares you know nothing about.
 - **Smoke tests.** `window.__wayside` exposes state and verbs exactly so a
   headless Chrome (CDP from Node) can walk the whole loop — modes, battles,
   action cards, partner join — without synthetic clicks.

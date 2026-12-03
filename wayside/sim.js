@@ -101,18 +101,19 @@ export const CARDS = {
   cross: { name: 'Crossed deck', kind: 'action', base: 'grass', sprite: 'cross', text: 'Swap a card in your hand for one from another deck — a partner\'s hand, or the deck itself.', deckswap: true },
 };
 
+// What you can carry, and (for the inventory) what each is for.
 export const ITEMS = {
-  ore: { name: 'Iron ore', sprite: 'ore' },
-  sword: { name: 'Sword', sprite: 'sword' },
-  oars: { name: 'Oars', sprite: 'oars' },
-  boat: { name: 'Boat', sprite: 'boat' },
-  mushrooms: { name: 'Mushrooms', sprite: 'mushrooms' },
-  key: { name: 'Iron key', sprite: 'key' },
-  axe: { name: 'Axe', sprite: 'axe' },
-  planks: { name: 'Planks', sprite: 'planks' },
-  honey: { name: 'Honey', sprite: 'honey' },
-  pick: { name: 'Pick', sprite: 'pick' },
-  lantern: { name: 'Lantern', sprite: 'lantern' },
+  ore: { name: 'Iron ore', sprite: 'ore', use: 'Heavy and cold. The blacksmith near home will make a sword of it.' },
+  sword: { name: 'Sword', sprite: 'sword', use: 'Slash for three in a fight.' },
+  oars: { name: 'Oars', sprite: 'oars', use: 'The fisherman\'s. Carry them back to him and his boat is yours.' },
+  boat: { name: 'Boat', sprite: 'boat', use: 'Cross any river, this one and every one after.' },
+  mushrooms: { name: 'Mushrooms', sprite: 'mushrooms', use: 'The hermit is fond of these, and has a key he never uses.' },
+  key: { name: 'Iron key', sprite: 'key', use: 'Opens the iron gate in the long wall.' },
+  axe: { name: 'Axe', sprite: 'axe', use: 'Hew for two in a fight. The woodcutter wants it back.' },
+  planks: { name: 'Planks', sprite: 'planks', use: 'Mend the broken bridge over the gorge.' },
+  honey: { name: 'Honey', sprite: 'honey', use: 'Ends a fight with a bear or a troll, or buys the troll\'s gap.' },
+  pick: { name: 'Pick', sprite: 'pick', use: 'Swing for two in a fight. The miner wants it back.' },
+  lantern: { name: 'Lantern', sprite: 'lantern', use: 'Lights the dark cave through the mountain.' },
 };
 const PRICE = { berries: 2, sword: 8, key: 6, planks: 6, honey: 4, lantern: 6 };
 
@@ -271,12 +272,13 @@ export function createWayside({ saved = null, best = null, seed = null, rnd = Ma
   }
   function freshState(sd) {
     S = {
-      v: 4, seed: sd >>> 0, mode: 'solo', companion: 'maren', partner: null, grid: Array.from({ length: ROWS }, () => []), gen: 0, chapters: [],
+      v: 5, seed: sd >>> 0, mode: 'solo', companion: 'maren', partner: null, grid: Array.from({ length: ROWS }, () => []), gen: 0, chapters: [],
       hero: { ...START }, checkpoint: { ...START }, hearts: 3, maxHearts: 3, coins: 0, inv: {}, flags: {},
       hand: [draw(), draw(), draw()], selected: null, phase: 'place',
       steps: 0, placed: 0, far: 0, lamps: 0, seenChapter: -1, rumoursTold: [], log: [],
     };
     ensureGenerated(START.c);
+    cellAt(START.r, START.c).trod = true;
   }
 
   // Lay out the next chapter of the land: a barrier at the far end, a campfire at the near
@@ -375,7 +377,7 @@ export function createWayside({ saved = null, best = null, seed = null, rnd = Ma
     revealAround(START.r, START.c, true);
     on('new-game');
     changed();
-    hint('Lay a card first: pick one with 1, 2 or 3, then press a direction. Then you may step onto it.');
+    hint('Face the open ground east and pick a card with 1, 2 or 3, then lay it. Then you may walk onto it.');
   }
 
   // A saved walk, brought up to date. A walk saved before seeds gets one now, so the chapters
@@ -383,6 +385,14 @@ export function createWayside({ saved = null, best = null, seed = null, rnd = Ma
   function restore(s) {
     if (!s || s.v < 3 || !Array.isArray(s.grid) || s.grid.length !== ROWS) return false;
     if (s.v < 4) { s.v = 4; s.mode = s.mode || 'solo'; s.companion = 'maren'; s.partner = null; }
+    // v5 counts the squares you have stood on. Older walks never kept that, so take a used card
+    // (a purse picked up, a fire rested at, grass walked over) and the square you stand on as trod.
+    if (s.v < 5) {
+      s.v = 5;
+      for (const row of s.grid) for (const cell of row) if (cell && (cell.used || cell.id === 'home')) cell.trod = true;
+      const at = s.grid[s.hero.r] && s.grid[s.hero.r][s.hero.c];
+      if (at) at.trod = true;
+    }
     if (s.seed == null) s.seed = newSeed();
     s.companion = s.companion || (s.partner && s.partner.type) || 'maren';
     if (s.mode !== 'solo' && s.mode !== 'coop') s.mode = 'solo';
@@ -422,10 +432,10 @@ export function createWayside({ saved = null, best = null, seed = null, rnd = Ma
   function defaultHint() {
     if (action) return actionHint();
     if (battle) return `The ${battle.spec.name} is watching you. Pick a move.`;
-    if (S.phase === 'move') return 'Your card is down. Take a step: WASD, the arrows, or click a tile beside you. Old ground is always free to walk.';
-    if (!hasEmptyNeighbour()) return 'No open ground beside you. Step onto any tile you like.';
-    if (S.selected !== null) return `Holding ${CARDS[S.hand[S.selected]].name}. Press a direction, or click a marked space, to lay it. Esc puts it back.`;
-    return 'Pick a card with 1, 2 or 3 to lay one. A direction on its own is just a step: nothing goes down unless you put it down.';
+    if (!canPlace()) return 'Your card is down. Set foot on ground you have never stood on, and you may lay another. Old ground is always free to walk.';
+    if (!hasEmptyNeighbour()) return 'No open ground beside you. Walk on.';
+    if (S.selected !== null) return `Holding ${CARDS[S.hand[S.selected]].name}. Face the marked square, then click, press Space, or pick the card again to lay it. Esc puts it back.`;
+    return 'Face open ground and pick a card with 1, 2 or 3. Nothing goes down unless you put it down.';
   }
   function nextRumour() {
     const ch = here();
@@ -743,14 +753,18 @@ export function createWayside({ saved = null, best = null, seed = null, rnd = Ma
           : 'A small stone shrine. You are as hardy as a person gets. It has nothing more for you.', opts);
       },
     },
+    // A square pays out coins once. The well used to be the exception: step off, step back on,
+    // toss again, and a third of the time three came back. Now it gives coins back the once; after
+    // that a coin in is only ever a wish.
     well: {
-      arrive() {
+      arrive(cell) {
         const opts = [{
           label: 'Toss in a coin', primary: true, disabled: S.coins < 1,
           do() {
             S.coins--;
             const roll = rnd();
-            if (roll < 0.35) { S.coins += 3; log('You toss a coin in. Three come back up with it, which is not how wells work.'); flash('+3 coins'); }
+            if (roll < 0.35 && !cell.paid) { cell.paid = true; S.coins += 3; log('You toss a coin in. Three come back up with it, which is not how wells work.'); flash('+3 coins'); }
+            else if (roll < 0.35) { log('You toss a coin in and wait for three to come back up. The well has paid out once and remembers it.'); flash('Plink. Not twice.'); }
             else if (roll < 0.7) heal(1, 'You toss a coin in and make a wish. %', 'A heart back.');
             else { log('You toss a coin in. It goes plink. That is all.'); flash('Plink.'); }
           },
@@ -1117,7 +1131,7 @@ export function createWayside({ saved = null, best = null, seed = null, rnd = Ma
     if (action.type === 'rework') return 'Rework: pick one of your cards (1, 2, 3) — the deck gives you a fresh card for it. Esc gives it up.';
     if (action.type === 'slip') {
       return action.phase === 'board'
-        ? 'Slipline: click a card already on the ground. It comes into your hand; one of yours takes its place.'
+        ? 'Slipline: aim at a card already on the ground and click it (Space takes the one you face). It comes into your hand; one of yours takes its place.'
         : 'Slipline: now pick a card in your hand (1, 2, 3) to leave on the ground.';
     }
     return `Crossed deck: pick a card in your hand (1, 2, 3) to trade with ${p ? `${partnerName()}'s hand` : 'the deck'}.`;
@@ -1189,8 +1203,8 @@ export function createWayside({ saved = null, best = null, seed = null, rnd = Ma
   }
 
   // ---------- the turn, and the shape of the road ----------
-  // One card for every step: lay, step, lay, step. Walking is never blocked: you may always
-  // step onto a card that is already down, including back the way you came.
+  // One card for every new square: lay, then set foot somewhere you have never stood, then lay
+  // again. Walking over old ground is never blocked, but it earns nothing.
   function hasEmptyNeighbour() {
     for (const dir of DIR_KEYS) {
       const [dr, dc] = DIRS[dir];
@@ -1199,7 +1213,33 @@ export function createWayside({ saved = null, best = null, seed = null, rnd = Ma
     }
     return false;
   }
-  const canPlace = () => S.phase === 'place';
+  // The one way that rule could stop a walk: the card you just laid is one you cannot enter
+  // (a wolf you ran from, a block from a lamp card), and every other square in reach is trod.
+  // When nothing new is in reach, laying comes back by itself.
+  function enterable(cell) {
+    if (!cell || !cell.up) return false;
+    if (CARDS[cell.id].kind !== 'block') return true;
+    return !!cell.used || (cell.id === 'river' && !!S.inv.boat);
+  }
+  function newGroundInReach() {
+    const key = (r, c) => r * 1e6 + c;
+    const seen = new Set([key(S.hero.r, S.hero.c)]);
+    const q = [[S.hero.r, S.hero.c]];
+    while (q.length) {
+      const [r, c] = q.shift();
+      for (const [dr, dc] of Object.values(DIRS)) {
+        const nr = r + dr, nc = c + dc;
+        if (seen.has(key(nr, nc))) continue;
+        seen.add(key(nr, nc));
+        const cell = cellAt(nr, nc);
+        if (!enterable(cell)) continue;
+        if (!cell.trod) return true;
+        q.push([nr, nc]);
+      }
+    }
+    return false;
+  }
+  const canPlace = () => S.phase === 'place' || !newGroundInReach();
   const phaseName = () => (canPlace() && hasEmptyNeighbour() ? 'place' : 'move');
   function turnLabel() {
     if (battle) return 'A fight';
@@ -1233,7 +1273,7 @@ export function createWayside({ saved = null, best = null, seed = null, rnd = Ma
     if (dc) on('face', { who: 'hero', d: dc });
     if (!inBounds(r, c)) { flash(c < 0 ? 'The sea is that way. The road runs east.' : 'The land ends here.'); return; }
     if (!cellAt(r, c)) {
-      if (!canPlace()) flash(`Nothing to the ${DIR_WORD[dir]} yet, and you have laid your card. Take a step, then you may lay another.`);
+      if (!canPlace()) flash(`Nothing to the ${DIR_WORD[dir]} yet, and you have laid your card. Stand somewhere new, then you may lay another.`);
       else if (S.selected === null) flash(`Open ground to the ${DIR_WORD[dir]}. Pick a card with 1, 2 or 3, then press ${DIR_WORD[dir]} to lay it there.`);
       else if (CARDS[S.hand[S.selected]].kind === 'action') flash('Action cards are played, not laid. Press 1, 2 or 3 to play the one in your hand.');
       else placeAt(r, c);
@@ -1253,7 +1293,8 @@ export function createWayside({ saved = null, best = null, seed = null, rnd = Ma
   function moveTo(r, c) {
     S.hero = { r, c };
     S.steps++;
-    S.phase = 'place';
+    const onto = cellAt(r, c);
+    if (onto && !onto.trod) { onto.trod = true; S.phase = 'place'; }
     if (c > S.far) { S.far = c; saveBest(); }
     ensureGenerated(c);
     revealAround(r, c);
@@ -1300,8 +1341,8 @@ export function createWayside({ saved = null, best = null, seed = null, rnd = Ma
       on('redraw');
       return;
     }
-    if (!canPlace()) { flash('You have laid your card. Take a step before you pick another.'); return; }
-    if (!hasEmptyNeighbour()) { flash('No open ground beside you. Step onto any tile you like.'); return; }
+    if (!canPlace()) { flash('You have laid your card. Set foot on new ground before you pick another.'); return; }
+    if (!hasEmptyNeighbour()) { flash('No open ground beside you. Walk on.'); return; }
     S.selected = S.selected === i ? null : i;
     hint(defaultHint());
     on('redraw');
@@ -1318,7 +1359,7 @@ export function createWayside({ saved = null, best = null, seed = null, rnd = Ma
     get S() { return S; }, get BEST() { return BEST; }, get dlg() { return dlg; }, get battle() { return battle; }, get action() { return action; },
     partnerName, partnerType, lampsEver, lampCardsWon, nextLampCard, deck, draw, countLampEver,
     cellAt, ensureGenerated, chapterAt, here, quests, defaultHint, actionHint, actionPickable, canPlace, phaseName, turnLabel,
-    hasEmptyNeighbour, carriesRoad, roadMask, isAdjacent, battleMoves,
+    hasEmptyNeighbour, carriesRoad, roadMask, isAdjacent, battleMoves, enterable, newGroundInReach,
     newGame, act, tryMove, moveTo, placeAt, handPick, actionPick, pickSlipBoard, cancelAction, deselect,
     dialog, chooseOption, closeDialog, partnerTurn, battleMove, battleResolve, battleWatchTick, startBattle,
     setLampsEver: (n) => { BEST.lampsEver = n; },

@@ -1,11 +1,18 @@
-/* Wayside: the screen. Draws the land, the mist and the walkers on a canvas at sixteen pixels
-   a tile, scaled up whole, and turns keys and clicks into sim.js verbs. Sprites live in
-   sprites.js (window.WaysideArt). Nothing in here changes the rules. */
+/* Wayside: the screen. Since 2026-12-03 you see the coast from your own eyes: scene.js builds
+   it in three.js from the sim's cards, and this file walks you about in it, turns keys, the
+   mouse and fingers into sim.js verbs, and keeps the page around it (the hand, the errands,
+   the dialogues, the minimap). Nothing in here changes the rules.
+
+   You walk freely, but the land is still squares: crossing into a square is the sim's step
+   (w.tryMove), so a wolf still wakes, a purse is still picked up, a river still turns you back.
+   The square in front of you is where a card goes. Sprites live in sprites.js (window.WaysideArt). */
 
 import {
   createWayside, CARDS, CHAPTERS, DECK, LAMP_CARDS, ITEMS, COMPANIONS, ROWS, TILE, START, DIRS, DIR_KEYS,
-  LIGHTHOUSE_EVERY, HERO_R, clamp, inBounds, plural,
+  LIGHTHOUSE_EVERY, clamp, inBounds, plural,
 } from './sim.js';
+import { createScene, paintRoad } from './scene.js';
+import { HILL_H } from './models.js';
 import { store } from '../lib/save.js';
 import { readSeed, writeSeed } from '../lib/seed.js';
 import { expose } from '../lib/debug.js';
@@ -13,29 +20,19 @@ import { expose } from '../lib/debug.js';
 const ART = window.WaysideArt;
 
 // ---------- constants ----------
-const save = store('wayside-save-v4');
+const save = store('wayside-save-v5', { was: ['wayside-save-v4'] });
 const best = store('wayside-best-v1');
 const HELP_SEEN = 'wayside-seen-help';
-const KEYDIR = { arrowup: 'up', w: 'up', arrowdown: 'down', s: 'down', arrowleft: 'left', a: 'left', arrowright: 'right', d: 'right' };
-// What stands on a tile is drawn smaller than the tile and sitting near the bottom of it, so a
-// tree reads as a tree in a field rather than as a wall of pine. Ground cover is the exception:
-// flowers and tracks are the field, and cover the whole square.
-// The sprite size is fixed in screen pixels rather than taken as a share of the tile, so a wolf,
-// a signpost or a traveller stays the same size on screen however big the tiles are drawn.
-const SPRITE_PX = 2;             // screen pixels per sprite pixel (sprites are 16 x 16)
-const MIN_COLS = 16;             // never draw the land so large that fewer than this fit across
-const FULL_TILE = new Set(['flowers', 'tracks']);
-
-// ---------- the mist ----------
-// The land does not stop at the five rows you can walk, and it does not stop at the last card
-// laid: it runs off into mist in every direction. Only two things hold the mist off: the cards
-// that are face up, which stay clear for good, and you. A card still lying face down does not:
-// it gives nothing away, and the ground over it looks like any other ground until you come near
-// enough for it to turn over on its own.
-const FOG_COL = '#080a16';
-const FOG_SS = 6;                // mist-canvas pixels per tile; blurred up, so this is plenty
-const LIGHT_R = 1.45;            // how far a turned-over card holds the mist off, in tiles
-const EDGE_ROWS = 1.15;          // rows of mist above and below the road before it goes dark
+const EYE = 0.5;                 // eye height, in tiles
+const SPEED = 2.3;               // tiles a second
+const TURN = 2.4;                // radians a second, on the keys
+const LOOK = 0.0024;             // radians per mouse pixel
+const LOOK_TOUCH = 0.006;        // radians per finger pixel
+const PITCH = 0.7;               // how far up or down you can look
+const M = 0.24;                  // how close you can walk to anything you cannot walk into
+const RES_H = 420;               // the land is drawn this many pixels tall, then blown up square
+const MINI_COLS = 19, MINI_PX = 16;
+const FACING = ['right', 'down', 'left', 'up'];   // yaw 0 looks east; a quarter turn right looks south
 
 const $ = (s) => document.querySelector(s);
 
@@ -46,22 +43,18 @@ let pendingSeed = null;  // a seed from the URL, waiting for the next new walk
 
 const canvas = $('#board'), overlay = $('#overlay'), bannerEl = $('#banner');
 const handEl = $('#hand'), statsEl = $('#stats'), invEl = $('#inv'), logEl = $('#log'), hintEl = $('#hint');
-const questEl = $('#quests');
-const turnEl = $('#turn');
-const topbarEl = $('#hud-top'), trayEl = $('#tray');
-const ctx = canvas.getContext('2d');
-const off = document.createElement('canvas');
-const octx = off.getContext('2d');
+const packEl = $('#pack');
+const questEl = $('#quests'), turnEl = $('#turn'), trayEl = $('#tray');
+const mini = $('#minimap'), mctx = mini.getContext('2d');
+const stickEl = $('#stick'), knobEl = stickEl.querySelector('i');
+const ouchEl = $('#ouch');
+const root = document.documentElement;
 
-let Z = 4, viewW = 176, viewH = 144, topY = 0, sprPx = 3, lastLayout = '';
-const hero = { x: START.c * TILE, y: START.r * TILE, face: 1, ouch: 0, walk: 0 };
-const mara = { x: START.c * TILE, y: START.r * TILE, face: 1, ouch: 0, walk: 0 };   // the partner, drawn on the land like the hero
-let camX = 0;
-let lastT = 0;
+// A finger on the glass (or any touch screen) shows the thumb stick.
+if (window.matchMedia && matchMedia('(any-pointer: coarse)').matches) root.classList.add('has-touch');
+addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse') root.classList.add('has-touch'); }, true);
 
 // ---------- the walk ----------
-// A seed in the URL is a coast somebody shared. With no walk saved it is the walk; with one
-// saved on a different coast, the mode screen offers the shared coast or your own road back.
 const urlSeed = readSeed();
 const saved = save.load();
 const w = createWayside({ saved, best: best.load(), seed: urlSeed, on: onEvent });
@@ -69,16 +62,26 @@ const S = () => w.S;
 const hadSave = !!saved && w.S === saved;
 if (urlSeed != null && (!hadSave || w.S.seed !== urlSeed)) pendingSeed = urlSeed;
 
+const world = createScene(canvas, w, ART);
+let dirty = true;
+
+// you: where you stand, which way you look. The sim knows only your square.
+const me = { x: START.c + 0.5, z: START.r + 0.5, yaw: 0, pitch: -0.12, walked: 0 };
+const pat = { x: START.c + 0.5, z: START.r + 0.5, walked: 0 };
+let known = { ...START };        // the square the sim had you on last frame
+let crossing = false;            // we are stepping you over a line ourselves
+let gliding = false;             // the sim moved you (a dialogue let you through): walk you there
+let bump = null;                 // the last thing you walked into, so it is told once per push
+
 function onEvent(ev, data) {
   switch (ev) {
-    case 'changed': persist(); render(); break;
-    case 'redraw': render(); break;
+    case 'changed': persist(); render(); dirty = true; break;
+    case 'redraw': render(); dirty = true; break;
     case 'flash': flash(data); break;
     case 'hint': hint(data); break;
     case 'banner': showBanner(data); break;
     case 'best': best.save(w.BEST); break;
-    case 'ouch': (data === 'pat' ? mara : hero).ouch = performance.now(); break;
-    case 'face': (data.who === 'pat' ? mara : hero).face = data.d; break;
+    case 'ouch': if (data !== 'pat') hurtFlash(); break;
     case 'snap': if (data === 'pat') snapPat(); else snapHero(); break;
     case 'dialog': showDialog(); break;
     case 'close': closeOverlay(); break;
@@ -90,14 +93,20 @@ function onEvent(ev, data) {
     case 'battle-wait': setTimeout(() => w.battleResolve(), data); break;
     case 'battle-over': stopWatch(); closeOverlay(); break;
     case 'new-game':
-      snapHero(); snapPat(); snapCamera();
+      snapHero(); snapPat(); me.yaw = 0; me.pitch = -0.12;
       writeSeed(w.S.seed);
       closeOverlay();
+      dirty = true;
       break;
   }
 }
 function persist() { if (S()) save.save(w.S); }
 function stopWatch() { if (battleWatch) { clearInterval(battleWatch); battleWatch = 0; } }
+function hurtFlash() {
+  ouchEl.classList.remove('show');
+  void ouchEl.offsetWidth;
+  ouchEl.classList.add('show');
+}
 
 // the walk begins by choosing how to walk it, and it is a choice you can make again
 function showModeSelect() {
@@ -120,7 +129,7 @@ function showModeSelect() {
       <p class="muted">A competitive mode &mdash; race an NPC, block their path, trade blows with their deck &mdash; is on the way.</p>
     </div>`;
   overlay.querySelector('.pix-big').appendChild(portrait('hero', 'grass'));
-  overlay.hidden = false;
+  showOverlay();
 }
 function chooseMode(mode, companionId) {
   modeSelect = false;
@@ -167,6 +176,13 @@ function showBanner(ch) {
 }
 
 // ---------- dialogue and overlays ----------
+// Anything that wants the mouse frees it: you cannot click a button with the pointer locked.
+function showOverlay() {
+  overlay.hidden = false;
+  if (typeof point === 'function' && pointer) point(null);
+  if (document.pointerLockElement) document.exitPointerLock();
+  keys.clear();
+}
 function portrait(sprite, base) {
   const c = ART.iconCanvas(sprite, 6, base);
   c.className = 'px portrait';
@@ -186,7 +202,7 @@ function showDialog() {
       </div>
     </div>`;
   if (d.sprite) overlay.querySelector('.big').appendChild(portrait(d.sprite, CARDS[d.sprite] ? CARDS[d.sprite].base : 'grass'));
-  overlay.hidden = false;
+  showOverlay();
   const first = overlay.querySelector('button.primary:not(:disabled)') || overlay.querySelector('button:not(:disabled)');
   if (first) first.focus();
 }
@@ -211,7 +227,7 @@ function lampModal(won) {
       </div>
     </div>`;
   overlay.querySelector('.big').appendChild(portrait('lighthouse', 'sand'));
-  overlay.hidden = false;
+  showOverlay();
 }
 function confirmNewGame() {
   if (S().steps === 0) return w.newGame(S().mode);
@@ -226,29 +242,31 @@ function renderHelp() {
   overlay.innerHTML = `
     <div class="modal help" role="dialog" aria-labelledby="dlg-title">
       <h2 id="dlg-title">How to play</h2>
-      <p>You are the one in yellow. The coast runs east, and every lighthouse on it is dark. There is no road, so you will have to lay one.</p>
-      <h3>One card per step</h3>
-      <p><b>You may lay one card for every step you take.</b> Lay, step, lay, step. Walking itself is never rationed: you can always step onto a tile that is already on the ground, and go back over old ground as often as you like.</p>
+      <p>The coast runs east, and every lighthouse on it is dark. There is no road, so you will have to lay one, a square at a time, and walk it with your own two feet.</p>
+      <h3>Looking and walking</h3>
       <ul>
-        <li><b>Lay.</b> Your hand holds three cards. Press <kbd>1</kbd>, <kbd>2</kbd> or <kbd>3</kbd> (or click) to pick one up, then press a direction, or click a marked space, to lay it beside you. You put it down and your hands are empty again: nothing is ever laid for you, so if you want another card down you pick another card up.</li>
-        <li><b>Step.</b> <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or the arrow keys move you onto any tile next to you. Clicking a neighbouring tile works too. With no card in your hands a direction is always just a step, even if there is open ground that way.</li>
-        <li>Stepping onto a tile does what it says: pick up the coins, meet the traveller, wake the wolf.</li>
+        <li><b>Look.</b> Click the land and the mouse turns your head; <kbd>Esc</kbd> gives the mouse back. Look all the way down and keep going, and a pointer comes up over your hand so you can click a card; move it back up to look again. On a touch screen, drag across the land.</li>
+        <li><b>Walk.</b> <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>, or the arrow keys (left and right turn you). On a touch screen, the stick in the corner.</li>
+        <li>The land is squares, and the map in the corner shows them. Walking into a square does what it says: pick up the coins, meet the traveller, wake the wolf.</li>
+      </ul>
+      <h3>One card for every new square</h3>
+      <p><b>You may lay one card, then you must set foot on a square you have never stood on before you lay another.</b> Walking over old ground is never rationed, but it earns nothing. A card you have just laid is new ground, so: lay, walk onto it, lay again.</p>
+      <ul>
+        <li><b>Lay.</b> The open square you are facing is outlined. Point at a card in your hand and a ghost of it shows there; click the card to lay it. Or pick one with <kbd>1</kbd>, <kbd>2</kbd> or <kbd>3</kbd> (or tap it), turn to aim, and press <kbd>Space</kbd> or pick it again. <kbd>Esc</kbd> puts it back.</li>
+        <li>If the only new ground left in reach is something you cannot walk into, your next card comes anyway.</li>
       </ul>
       <h3>Chapters</h3>
       <p>Every stretch of the land ends in something that bars the way: a river, a wall, a gorge, a briar, a mountain. Each has one way through, and what you need to open it is hidden somewhere in the stretch before it, face down. Read the signpost. Talk to people. Or find the pedlar and pay.</p>
       <p>Every third chapter begins at a dark lighthouse. Light it and it becomes a place to wake up, along with any campfire you have rested at. Run out of hearts and you come round at the last one, with everything you laid still on the ground.</p>
-      <p><b>Every lamp you light stays lit, for good.</b> The coast keeps count across all your walks, not just this one, and pays you back for it: a signpost after the first, an old mine after the second, and on up through chests, hollows, wells, hives, shrines, pedlars and worse, each one joining your deck permanently. The road you can lay on your tenth journey is not the road you could lay on your first.</p>
+      <p><b>Every lamp you light stays lit, for good.</b> The coast keeps count across all your walks, not just this one, and pays you back for it: a signpost after the first, an old mine after the second, and on up through chests, hollows, wells, hives, shrines, pedlars and worse, each one joining your deck permanently.</p>
       <h3>Two ways to walk</h3>
-      <p>You can walk the road alone, or with one of three companions. On a walk together you each take a turn: your companion has a separate hand, lays one card after you lay one, and moves on revealed ground while you wait. Each class has its own attack and one way to solve a dangerous passage.</p>
+      <p>You can walk the road alone, or with one of three companions. Your companion has a separate hand, lays one card after you lay one, and moves on revealed ground while you wait. Each class has its own attack and one way to solve a dangerous passage.</p>
       <h3>Action cards</h3>
-      <p>Three cards work from the hand rather than the ground. <b>Rework</b> trades one of your cards for a fresh card from the deck. <b>Slipline</b> pulls a card already on the ground into your hand and leaves one of yours in its place. <b>Crossed deck</b> trades a card with your companion's hand, or with the deck when you walk alone. Picking an action card starts the swap; Esc puts it away unplayed, and you cannot lay one down.</p>
+      <p>Three cards work from the hand rather than the ground. <b>Rework</b> trades one of your cards for a fresh card from the deck. <b>Slipline</b> pulls a card already on the ground into your hand and leaves one of yours in its place: aim at the card and click. <b>Crossed deck</b> trades a card with your companion's hand, or with the deck when you walk alone. Esc puts an action card away unplayed.</p>
       <h3>Fights</h3>
-      <p>Some of the land objects to company: a wolf, the bear, a toll keeper, a troll. When a fight starts you take turns: you, then (if they are alongside you) your companion, then the thing itself. Whatever you are holding is what you fight with; your companion has a class attack of their own. Every fight has a <b>Run</b>, and running is never a bad idea twice. Fall, and you come round at the last place you slept.</p>
-      <h3>The road</h3>
-      <p>Every card carries a stretch of road, and it joins up with the road on the cards around it. Water, stone and thorn carry no road at all. A bridge does, and so does a gate once it is unlocked.</p>
+      <p>Some of the land objects to company: a wolf, the bear, a toll keeper, a troll. When a fight starts you take turns: you, then (if they are alongside you) your companion, then the thing itself. Whatever you are holding is what you fight with. Every fight has a <b>Run</b>. Fall, and you come round at the last place you slept.</p>
       <h3>Face-down cards, and the mist</h3>
-      <p>Some cards were on the ground before you arrived, and they give nothing away: the ground over one looks like any other ground. Come alongside it, by walking or by laying a card, and it turns itself over. A lookout hill turns over everything within two spaces.</p>
-      <p>Everything past your road is mist. What you can see of the land, you have to take as it looks: grass, unless there is water in it, because a river is wide enough to make out from a fair way off. Read the signposts and listen to travellers, because they know where things are and the mist does not tell you.</p>
+      <p>Some cards were on the ground before you arrived, and they give nothing away: they look like any other ground in the dark. Come alongside one and it turns itself over. A lookout hill turns over everything within two spaces. Read the signposts and listen to travellers, because they know where things are and the mist does not tell you.</p>
       <h3>Sharing a coast</h3>
       <p>The address bar carries your coast's seed (<code>#seed=…</code>). Send the link and whoever opens it walks the same land, chapter for chapter, however differently they lay their road.</p>
       <p class="muted" style="margin-top:0.8rem">Your journey saves itself as you go. Press <kbd>H</kbd> for this page.</p>
@@ -256,7 +274,7 @@ function renderHelp() {
         <button class="primary" data-opt="0"><span class="key">1</span> Back to the road</button>
       </div>
     </div>`;
-  overlay.hidden = false;
+  showOverlay();
 }
 
 function renderBattle() {
@@ -288,56 +306,351 @@ function renderBattle() {
       <p class="muted">Keys 1&ndash;${moves.length} pick a move. Esc turns and runs.</p>
     </div>`;
   overlay.querySelector('.b-port').appendChild(portrait(spec.sprite, spec.base));
-  overlay.hidden = false;
+  showOverlay();
 }
 
-// ---------- drawing the land ----------
-// Everything is drawn in world units on `off`, whose context is scaled up by a whole number so
-// one world pixel is Z screen pixels and every pixel stays square. The canvas is the whole
-// window: the five rows you can walk sit in the middle of it, and the land carries on past them
-// in every direction until the mist takes it.
-function resize() {
-  const cssW = Math.max(320, window.innerWidth);
-  const cssH = Math.max(320, window.innerHeight);
-  // Whole numbers only: half a pixel would fray the road art. Draw the tiles as large as the
-  // window allows, so long as all five rows still fit in the gap the top bar and the card tray
-  // leave over, a band of mist still fits above and below, and enough tiles still fit across for
-  // you to see what is coming.
-  const top = topbarEl.offsetHeight || 52;
-  const bot = trayEl.offsetHeight || 190;
-  const gap = Math.max(160, cssH - top - bot);
-  Z = clamp(Math.min(
-    Math.floor(cssH / ((ROWS + 2) * TILE)),
-    Math.floor(gap / (ROWS * TILE)),
-    Math.floor(cssW / (MIN_COLS * TILE))), 3, 9);
-  viewW = Math.ceil(cssW / Z);
-  viewH = Math.ceil(cssH / Z);
-  // The road sits in the middle of that gap.
-  const roadPx = ROWS * TILE * Z;
-  let y = top + (cssH - top - bot - roadPx) / 2;
-  if (y < 0 || y + roadPx > cssH) y = (cssH - roadPx) / 2;
-  topY = clamp(Math.round(y / Z), 0, Math.max(0, viewH - ROWS * TILE));
+// ---------- walking ----------
+// The sim says which square you are on; you may walk anywhere inside it, and up to M short of
+// anything you cannot walk into. Walking over the line into an open square is the sim's step.
+const busy = () => !!(w.dlg || w.battle || modeSelect || !overlay.hidden);
+function isOpen(r, c) {
+  if (!inBounds(r, c)) return false;
+  const cell = w.cellAt(r, c);
+  if (!w.enterable(cell)) return false;
+  if ((cell.id === 'bridge' || cell.id === 'troll') && !cell.used) return false;   // a toll first
+  return true;
+}
+function snapHero() {
+  const h = S().hero;
+  me.x = h.c + 0.5; me.z = h.r + 0.5;
+  known = { ...h };
+  gliding = false; bump = null;
+}
+function snapPat() { const p = S() && S().partner; if (p) { pat.x = p.c + 0.5; pat.z = p.r + 0.5; } }
 
-  // Nothing about the land has actually changed: leave the canvas and the camera alone. Resizing
-  // the canvas clears it, and snapping the camera in the middle of a step teleports the view.
-  const layout = `${Z}:${viewW}:${viewH}:${topY}`;
-  if (layout === lastLayout) { sizeCards(); return; }
-  lastLayout = layout;
-
-  off.width = viewW * Z; off.height = viewH * Z;
-  octx.setTransform(Z, 0, 0, Z, 0, 0);                 // then draw in world units throughout
-  octx.imageSmoothingEnabled = false;
-  canvas.width = viewW * Z; canvas.height = viewH * Z;
-  canvas.style.width = `${canvas.width}px`;
-  canvas.style.height = `${canvas.height}px`;
-  sprPx = SPRITE_PX;
-  sizeCards();
-  snapCamera();
+// The sim moved you without our walking you there: a dialogue let you over the bridge, a gate
+// opened as you leant on it. Walk you in. Anything further than next door is a jump (waking at
+// the last fire), and you are simply there.
+function syncHero() {
+  const h = S().hero;
+  if (h.r === known.r && h.c === known.c) return;
+  const far = Math.abs(h.r - known.r) + Math.abs(h.c - known.c) > 1;
+  known = { ...h };
+  bump = null;
+  if (far) snapHero(); else gliding = true;
+  dirty = true;
+}
+function glide(dt) {
+  const h = S().hero;
+  const tx = clamp(me.x, h.c + M, h.c + 1 - M), tz = clamp(me.z, h.r + M, h.r + 1 - M);
+  const dx = tx - me.x, dz = tz - me.z, d = Math.hypot(dx, dz);
+  const step = SPEED * dt;
+  if (d <= step) { me.x = tx; me.z = tz; gliding = false; return; }
+  me.x += dx / d * step; me.z += dz / d * step;
+  me.walked += step;
 }
 
-// The cards in the tray are pixel art too, so their pictures are only ever drawn at a whole
-// number of screen pixels per art pixel. The window picks which whole number, and the tray is
-// laid out around it.
+function bumpInto(r, c, axis, edge) {
+  const key = `${r},${c}`;
+  if (bump && bump.key === key) return;
+  bump = { key, axis, edge };
+  if (!inBounds(r, c)) { flash(c < 0 ? 'The sea is that way. The road runs east.' : 'Only woods and mist that way. The road is the five squares between.'); return; }
+  if (!w.cellAt(r, c)) {
+    flash(w.canPlace() ? 'Open ground. Face it and pick a card (1, 2, 3) to lay it here.' : 'Open ground, and your card is down. Set foot somewhere new first.');
+    return;
+  }
+  w.tryMove(r, c);           // turns a face-down card over, opens a gate you have the key to, asks a toll
+}
+
+function moveAxis(axis, d) {
+  if (!d) return;
+  const h = S().hero;
+  const lo = axis === 'x' ? h.c : h.r;
+  const dir = d > 0 ? 1 : -1;
+  const nr = h.r + (axis === 'z' ? dir : 0), nc = h.c + (axis === 'x' ? dir : 0);
+  const edge = dir > 0 ? lo + 1 : lo;
+  const limit = dir > 0 ? lo + 1 - M : lo + M;
+  let p = me[axis] + d;
+  if (dir > 0 ? p > limit : p < limit) {
+    if (!isOpen(nr, nc)) { p = limit; bumpInto(nr, nc, axis, edge); }
+    else if (dir > 0 ? p >= edge : p < edge) {
+      crossing = true;
+      w.tryMove(nr, nc);
+      crossing = false;
+      const H = S().hero;
+      if (H.r === nr && H.c === nc) { known = { ...H }; bump = null; dirty = true; } else p = limit;
+    }
+  }
+  me[axis] = p;
+}
+// a corner can leave you inside a margin on the other axis: nudge out of it
+function keepClear() {
+  const h = S().hero;
+  if (!isOpen(h.r, h.c + 1)) me.x = Math.min(me.x, h.c + 1 - M);
+  if (!isOpen(h.r, h.c - 1)) me.x = Math.max(me.x, h.c + M);
+  if (!isOpen(h.r + 1, h.c)) me.z = Math.min(me.z, h.r + 1 - M);
+  if (!isOpen(h.r - 1, h.c)) me.z = Math.max(me.z, h.r + M);
+  if (bump && Math.abs(me[bump.axis] - bump.edge) > M + 0.1) bump = null;
+}
+function walk(fwd, strafe, dt) {
+  if (!fwd && !strafe) return;
+  let dx = Math.cos(me.yaw) * fwd - Math.sin(me.yaw) * strafe;
+  let dz = Math.sin(me.yaw) * fwd + Math.cos(me.yaw) * strafe;
+  const len = Math.hypot(dx, dz);
+  if (len > 1) { dx /= len; dz /= len; }
+  const step = SPEED * dt;
+  moveAxis('x', dx * step);
+  if (busy()) return;                    // the step woke something: stand still for it
+  moveAxis('z', dz * step);
+  if (!busy()) keepClear();
+  me.walked += Math.hypot(dx, dz) * step;
+}
+
+// ---------- the square in front of you ----------
+function facingDir() {
+  const q = Math.round(me.yaw / (Math.PI / 2));
+  return FACING[((q % 4) + 4) % 4];
+}
+function faced() {
+  const [dr, dc] = DIRS[facingDir()];
+  const h = S().hero;
+  return { r: h.r + dr, c: h.c + dc };
+}
+function layHere() {
+  const s = S(), t = faced();
+  if (s.selected === null) { flash('Pick a card from your hand first (1, 2, 3).'); return; }
+  if (CARDS[s.hand[s.selected]].kind === 'action') { flash('Action cards are played, not laid.'); return; }
+  if (!inBounds(t.r, t.c)) { flash('Nowhere to lay it that way. Face open ground on the road.'); return; }
+  if (w.cellAt(t.r, t.c)) { flash('Something is already there. Turn to face open ground.'); return; }
+  if (!w.canPlace()) { flash('Your card is down. Set foot somewhere new first.'); return; }
+  w.placeAt(t.r, t.c);
+}
+// pick a card: once to hold it up (a ghost shows where it would go), again to lay it
+function pickCard(i) {
+  const s = S();
+  if (!w.action && s.selected === i && CARDS[s.hand[i]].kind !== 'action') {
+    const t = faced();
+    if (inBounds(t.r, t.c) && !w.cellAt(t.r, t.c) && w.canPlace()) { layHere(); return; }
+  }
+  w.handPick(i);
+}
+// a click on the land, a tap, or Space: lay the card you hold, or take the slipline's card
+function primary(nx, ny) {
+  const a = w.action;
+  if (a && a.type === 'slip' && a.phase === 'board') {
+    const at = nx == null ? faced() : world.pick(nx, ny);
+    if (at && inBounds(at.r, at.c)) w.pickSlipBoard(at.r, at.c);
+    return;
+  }
+  if (a) { flash(`${w.actionHint()} (Esc cancels.)`); return; }
+  if (S().selected !== null) layHere();
+}
+
+// ---------- input ----------
+const keys = new Set();
+const MOVE_KEYS = new Set(['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'q', 'e']);
+document.addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  const dlg = w.dlg, battle = w.battle, action = w.action;
+  if (k === 'escape' && (action || (battle && !dlg))) { e.preventDefault(); if (battle && !action) w.battleMove(-1); else w.cancelAction(); return; }
+  if (dlg) {
+    if (k === 'escape') { e.preventDefault(); w.chooseOption(dlg.escape != null ? dlg.escape : dlg.options.length - 1); }
+    else if (/^[1-9]$/.test(k)) { e.preventDefault(); w.chooseOption(+k - 1); }
+    return;
+  }
+  if (modeSelect) {
+    if (k === '1') chooseMode('solo');
+    return;
+  }
+  if (battle) {
+    if (/^[1-9]$/.test(k)) { e.preventDefault(); w.battleMove(+k - 1); }
+    else if (MOVE_KEYS.has(k)) e.preventDefault();
+    return;
+  }
+  if (MOVE_KEYS.has(k)) { e.preventDefault(); keys.add(k); }
+  else if (k === '1' || k === '2' || k === '3') { e.preventDefault(); pickCard(+k - 1); }
+  else if (k === ' ' || k === 'enter') { if (e.target.closest && e.target.closest('button')) return; e.preventDefault(); primary(); }
+  else if (k === 'escape') w.deselect();
+  else if (k === '?' || k === 'h') showHelp();
+});
+document.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
+addEventListener('blur', () => keys.clear());
+
+// The mouse: click the land to look about with it (pointer lock); Esc gives it back.
+let locked = false;
+document.addEventListener('pointerlockchange', () => {
+  locked = document.pointerLockElement === canvas;
+  document.body.classList.toggle('locked', locked);
+  if (!locked) point(null);
+});
+document.addEventListener('mousemove', (e) => {
+  if (!locked || busy()) return;
+  if (pointer) { movePointer(e.movementX, e.movementY); return; }
+  // looking all the way down and still pushing: the hand comes up under a pointer
+  if (me.pitch <= -PITCH + 0.001 && e.movementY > 0) {
+    pushDown += e.movementY;
+    if (pushDown > PUSH) { point({ x: innerWidth / 2, y: trayEl.getBoundingClientRect().top + 30 }); return; }
+  } else if (e.movementY < 0) pushDown = 0;
+  look(e.movementX * LOOK, e.movementY * LOOK);
+});
+
+// The drawn pointer, for reaching the hand without giving up the mouse. It clicks whatever it
+// is over; move it up off the tray and you are looking about again.
+const vcursor = $('#vcursor');
+let pointer = null, pushDown = 0, hovered = null;
+const PUSH = 50;                 // mouse pixels of pushing down past your feet before it comes up
+function point(at) {
+  pointer = at;
+  pushDown = 0;
+  document.body.classList.toggle('pointing', !!at);
+  if (!at && hovered) { hovered.classList.remove('vhover'); hovered = null; hoverCard = null; }
+  if (at) movePointer(0, 0);
+}
+function movePointer(dx, dy) {
+  pointer.x = clamp(pointer.x + dx, 0, innerWidth - 1);
+  pointer.y = clamp(pointer.y + dy, 0, innerHeight - 1);
+  if (pointer.y < trayEl.getBoundingClientRect().top - 24) { point(null); return; }
+  vcursor.style.transform = `translate(${pointer.x - 9}px, ${pointer.y}px) rotate(-20deg)`;
+  const el = document.elementFromPoint(pointer.x, pointer.y);
+  const card = el && el.closest('.hcard');
+  if (card !== hovered) {
+    if (hovered) hovered.classList.remove('vhover');
+    hovered = card;
+    if (hovered) hovered.classList.add('vhover');
+    hoverCard = hovered && !hovered.disabled ? +hovered.dataset.i : null;
+  }
+}
+function pointerClick() {
+  const el = document.elementFromPoint(pointer.x, pointer.y);
+  const b = el && el.closest('button');
+  if (b && !b.disabled) b.click();
+}
+function look(dyaw, dpitch) {
+  me.yaw += dyaw;
+  me.pitch = clamp(me.pitch - dpitch, -PITCH, PITCH);
+}
+
+// A drag across the land looks about too, with a finger, a pen, or a mouse that is not locked;
+// a tap is a click.
+let drag = null;
+canvas.addEventListener('pointerdown', (e) => {
+  if (locked || busy()) return;
+  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0, type: e.pointerType };
+  canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (!drag || drag.id !== e.pointerId) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  drag.x = e.clientX; drag.y = e.clientY;
+  drag.moved += Math.abs(dx) + Math.abs(dy);
+  const k = drag.type === 'mouse' ? LOOK : LOOK_TOUCH;
+  look(dx * k, dy * k);
+});
+canvas.addEventListener('pointerup', (e) => {
+  if (!drag || drag.id !== e.pointerId) return;
+  const d = drag;
+  drag = null;
+  if (d.moved > 8 || busy()) return;
+  if (d.type === 'mouse') {
+    // the first click takes the mouse; laying needs a second, once you can see where you aim
+    if (canvas.requestPointerLock) { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); }
+    else primary(...ndc(e));
+  } else primary(...ndc(e));
+});
+canvas.addEventListener('pointercancel', () => { drag = null; });
+// Locked, every click lands on the canvas, wherever the drawn pointer is.
+document.addEventListener('mousedown', (e) => {
+  if (!locked || e.button !== 0 || busy()) return;
+  if (pointer) pointerClick(); else primary(0, 0);
+});
+function ndc(e) {
+  const b = canvas.getBoundingClientRect();
+  return [((e.clientX - b.left) / b.width) * 2 - 1, -(((e.clientY - b.top) / b.height) * 2 - 1)];
+}
+
+// the thumb stick, for touch screens
+const stick = { id: null, x: 0, y: 0 };
+stickEl.addEventListener('pointerdown', (e) => {
+  stick.id = e.pointerId;
+  stickEl.setPointerCapture(e.pointerId);
+  moveStick(e);
+});
+stickEl.addEventListener('pointermove', (e) => { if (e.pointerId === stick.id) moveStick(e); });
+const endStick = (e) => {
+  if (e.pointerId !== stick.id) return;
+  stick.id = null; stick.x = stick.y = 0;
+  knobEl.style.transform = '';
+};
+stickEl.addEventListener('pointerup', endStick);
+stickEl.addEventListener('pointercancel', endStick);
+function moveStick(e) {
+  const b = stickEl.getBoundingClientRect();
+  const rad = b.width / 2;
+  let x = (e.clientX - b.left - rad) / rad, y = (e.clientY - b.top - rad) / rad;
+  const len = Math.hypot(x, y);
+  if (len > 1) { x /= len; y /= len; }
+  stick.x = x; stick.y = y;
+  knobEl.style.transform = `translate(${x * rad * 0.55}px, ${y * rad * 0.55}px)`;
+}
+
+// With a mouse, a card shows its ghost on the square you face while the pointer is over it,
+// and a click lays it there. A finger has no hover, so on a touch screen a tap holds the card
+// up (the ghost shows) and a second tap lays it, as the keys do.
+let hoverCard = null, lastHandPointer = 'mouse';
+handEl.addEventListener('pointerdown', (e) => { lastHandPointer = e.pointerType || 'mouse'; });
+handEl.addEventListener('pointerover', (e) => {
+  if (e.pointerType !== 'mouse') return;
+  const b = e.target.closest('.hcard');
+  hoverCard = b && !b.disabled ? +b.dataset.i : null;
+});
+handEl.addEventListener('pointerleave', () => { hoverCard = null; });
+handEl.addEventListener('click', (e) => {
+  const b = e.target.closest('.hcard');
+  if (!b || b.disabled) return;
+  if (lastHandPointer === 'mouse') clickCard(+b.dataset.i); else pickCard(+b.dataset.i);
+  lastHandPointer = 'mouse';
+});
+// a click on a card: action cards are played; any other card goes down on the square you face
+function clickCard(i) {
+  const s = S();
+  if (w.action || CARDS[s.hand[i]].kind === 'action') { w.handPick(i); return; }
+  if (s.selected !== i) w.handPick(i);
+  if (s.selected === i) layHere();
+}
+
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-action]');
+  if (!b) return;
+  const a = b.dataset.action;
+  if (a === 'help') showHelp();
+  else if (a === 'close') { w.closeDialog(); render(); }
+  else if (a === 'new-game') confirmNewGame();
+  else if (a === 'rail') document.body.classList.toggle('rail-open');
+});
+
+overlay.addEventListener('click', (e) => {
+  const bm = e.target.closest('[data-bm]');
+  if (bm) { w.battleMove(+bm.dataset.bm); return; }
+  const mb = e.target.closest('[data-mode]');
+  if (mb) { chooseMode(mb.dataset.mode); return; }
+  const cb = e.target.closest('[data-companion]');
+  if (cb) { chooseMode('coop', cb.dataset.companion); return; }
+  const b = e.target.closest('[data-opt]');
+  if (b) { w.chooseOption(+b.dataset.opt); return; }
+  if (e.target === overlay && w.dlg && w.dlg.kind === 'help') { w.closeDialog(); render(); }
+});
+
+// ---------- the page around the land ----------
+function render() {
+  renderHand();
+  renderStats();
+  renderQuests();
+  renderInv();
+  renderLog();
+  if (!hintEl.classList.contains('flash')) hintEl.textContent = w.defaultHint();
+}
+
 let artScale = 0;
 function sizeCards() {
   const h = window.innerHeight, wd = window.innerWidth;
@@ -346,301 +659,6 @@ function sizeCards() {
   artScale = s;
   document.documentElement.style.setProperty('--art', `${s * 16}px`);
   if (S()) renderHand();
-}
-
-function targetCam() { return Math.max(0, S().hero.c * TILE + TILE / 2 - viewW / 2); }
-function snapCamera() { if (S()) camX = targetCam(); }
-function snapHero() { hero.x = S().hero.c * TILE; hero.y = S().hero.r * TILE; }
-function snapPat() { const p = S() && S().partner; if (p) { mara.x = p.c * TILE; mara.y = p.r * TILE; } }
-
-// A settled scatter: the same square always jitters its light the same way, so the edge of the
-// mist is ragged rather than a tidy row of circles, and it does not crawl as you walk.
-function hash(r, c, k) {
-  let h = (r * 374761393 + c * 668265263 + k * 2246822519) >>> 0;
-  h = (h ^ (h >>> 13)) >>> 0;
-  h = Math.imul(h, 1274126177) >>> 0;
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
-
-// The mist is painted on its own small canvas, a few pixels to the tile, then blown up smooth
-// over the land. One soft round light is stamped out of it for every square you know anything
-// about, and a wider one for wherever you are standing.
-const fogCv = document.createElement('canvas');
-const fctx = fogCv.getContext('2d');
-let fogC0 = 0, fogCols = 0;
-
-const LIGHT_IMG = (() => {
-  const n = 64, c = document.createElement('canvas');
-  c.width = c.height = n;
-  const cx = c.getContext('2d');
-  const g = cx.createRadialGradient(n / 2, n / 2, n * 0.14, n / 2, n / 2, n / 2);
-  g.addColorStop(0, 'rgba(255,255,255,1)');
-  g.addColorStop(0.44, 'rgba(255,255,255,0.96)');
-  g.addColorStop(0.74, 'rgba(255,255,255,0.5)');
-  g.addColorStop(1, 'rgba(255,255,255,0)');
-  cx.fillStyle = g;
-  cx.fillRect(0, 0, n, n);
-  return c;
-})();
-
-function stamp(x, y, radTiles, strength, r, c) {
-  const rad = radTiles * (0.84 + 0.3 * hash(r, c, 1)) * FOG_SS;
-  const ox = (hash(r, c, 2) - 0.5) * FOG_SS * 0.5;
-  const oy = (hash(r, c, 3) - 0.5) * FOG_SS * 0.5;
-  fctx.globalAlpha = strength;
-  fctx.drawImage(LIGHT_IMG, x + ox - rad, y + oy - rad, rad * 2, rad * 2);
-}
-
-function paintFog(c0, c1) {
-  const cols = c1 - c0 + 1;
-  const wd = cols * FOG_SS, h = Math.ceil(viewH / TILE * FOG_SS) + FOG_SS;
-  if (fogCv.width !== wd || fogCv.height !== h) { fogCv.width = wd; fogCv.height = h; }
-  const yOff = (topY / TILE) * FOG_SS;              // where row 0 falls on the mist canvas
-  fctx.setTransform(1, 0, 0, 1, 0, 0);
-  fctx.globalCompositeOperation = 'source-over';
-  fctx.globalAlpha = 1;
-  fctx.fillStyle = FOG_COL;
-  fctx.fillRect(0, 0, wd, h);
-
-  fctx.globalCompositeOperation = 'destination-out';
-  for (let c = c0; c <= c1; c++) for (let r = 0; r < ROWS; r++) {
-    const cell = w.cellAt(r, c);
-    if (!cell || !cell.up) continue;                // a card face down is no light and no clue
-    stamp((c - c0 + 0.5) * FOG_SS, yOff + (r + 0.5) * FOG_SS, LIGHT_R, 1, r, c);
-  }
-  // and a wider light for you, so the ground opens up around wherever you stand. A single circle
-  // would read as a lantern beam, so a few smaller ones are scattered round its edge, settled on
-  // the square you are standing on: your pool of clear air is as lumpy as the rest of the mist,
-  // and it takes a new shape each time you move.
-  const hr = HERO_R * FOG_SS;
-  const hx = (hero.x / TILE - c0 + 0.5) * FOG_SS, hy = yOff + (hero.y / TILE + 0.5) * FOG_SS;
-  fctx.globalAlpha = 1;
-  fctx.drawImage(LIGHT_IMG, hx - hr, hy - hr, hr * 2, hr * 2);
-  const hrow = Math.round(hero.y / TILE), hcol = Math.round(hero.x / TILE);
-  for (let i = 0; i < 5; i++) {
-    const a = (i / 5 + hash(hrow, hcol, 20 + i) * 0.2) * Math.PI * 2;
-    const d = hr * (0.55 + 0.3 * hash(hrow, hcol, 30 + i));
-    const rr = hr * (0.38 + 0.24 * hash(hrow, hcol, 40 + i));
-    fctx.drawImage(LIGHT_IMG, hx + Math.cos(a) * d - rr, hy + Math.sin(a) * d - rr, rr * 2, rr * 2);
-  }
-
-  // the road is five rows wide and no wider: above and below it the mist closes back over
-  fctx.globalCompositeOperation = 'source-over';
-  fctx.globalAlpha = 1;
-  const top0 = yOff, bot0 = yOff + ROWS * FOG_SS;
-  if (top0 > 0) {
-    const g = fctx.createLinearGradient(0, top0 - EDGE_ROWS * FOG_SS, 0, top0);
-    g.addColorStop(0, FOG_COL); g.addColorStop(1, 'rgba(8, 10, 22, 0)');
-    fctx.fillStyle = g; fctx.fillRect(0, 0, wd, top0);
-  }
-  if (bot0 < h) {
-    const g = fctx.createLinearGradient(0, bot0, 0, bot0 + EDGE_ROWS * FOG_SS);
-    g.addColorStop(0, 'rgba(8, 10, 22, 0)'); g.addColorStop(1, FOG_COL);
-    fctx.fillStyle = g; fctx.fillRect(0, bot0, wd, h - bot0);
-  }
-  fogC0 = c0; fogCols = cols;
-}
-
-// A sprite standing on the tile at (x, y): centred across it, sitting near the bottom, and
-// sized to a whole number of screen pixels per sprite pixel.
-function drawStanding(img, x, y) {
-  const dev = sprPx * 16;                  // the sprite, in screen pixels
-  const slack = TILE * Z - dev;            // what is left of the tile, in screen pixels
-  octx.drawImage(img, x + Math.round(slack / 2) / Z, y + Math.round(slack * 0.78) / Z, dev / Z, dev / Z);
-}
-
-function drawRoad(x, y, mask) {
-  octx.fillStyle = ART.PAL.T;
-  if (mask & 1) octx.fillRect(x + 5, y, 6, 8);
-  if (mask & 2) octx.fillRect(x + 8, y + 5, 8, 6);
-  if (mask & 4) octx.fillRect(x + 5, y + 8, 6, 8);
-  if (mask & 8) octx.fillRect(x, y + 5, 8, 6);
-  octx.fillRect(x + 5, y + 5, 6, 6);
-  octx.fillStyle = ART.PAL.t;
-  octx.fillRect(x + 7, y + 7, 1, 1);
-  octx.fillRect(x + 9, y + 9, 1, 1);
-  if (mask & 1) octx.fillRect(x + 6, y + 2, 1, 1);
-  if (mask & 4) octx.fillRect(x + 9, y + 13, 1, 1);
-  if (mask & 2) octx.fillRect(x + 13, y + 6, 1, 1);
-  if (mask & 8) octx.fillRect(x + 2, y + 9, 1, 1);
-}
-function drawDotted(x, y, colour, alpha) {
-  octx.fillStyle = colour;
-  octx.globalAlpha = alpha;
-  for (let i = 1; i < TILE - 1; i += 2) {
-    octx.fillRect(x + i, y + 1, 1, 1);
-    octx.fillRect(x + i, y + TILE - 2, 1, 1);
-    octx.fillRect(x + 1, y + i, 1, 1);
-    octx.fillRect(x + TILE - 2, y + i, 1, 1);
-  }
-  octx.globalAlpha = 1;
-}
-
-// What you take an unturned square to be: grass, unless it is part of a river running across
-// the land, which you can see coming long before you can read the cards in it. Off the top and
-// bottom of the road it is grass and pine, and none of your business.
-const WATER_BASE = new Set(['water', 'bridge']);
-function guessBase(cell, r, c) {
-  if (cell && WATER_BASE.has(CARDS[cell.id].base)) return 'water';
-  if (r < 0 || r >= ROWS) return hash(r, c, 7) < 0.32 ? 'woods' : 'grass';
-  return 'grass';
-}
-
-function drawWalker(who, sprite, x, y, t, onCell) {
-  if (onCell && onCell.id === 'river') drawStanding(ART.sprite('boat'), x, y + 2);
-  if (t - who.ouch < 500 && Math.floor(t / 60) % 2) return;     // a hurt blink
-  octx.fillStyle = ART.PAL.K; octx.globalAlpha = 0.3;
-  octx.fillRect(x + 5, y + TILE - 2, 6, 1);
-  octx.globalAlpha = 1;
-  if (who.face < 0) {
-    octx.save(); octx.translate(x + TILE, y); octx.scale(-1, 1);
-    drawStanding(ART.sprite(sprite), 0, 0);
-    octx.restore();
-  } else drawStanding(ART.sprite(sprite), x, y);
-}
-
-function drawWorld(t) {
-  const s = S(), action = w.action;
-  octx.imageSmoothingEnabled = false;
-  octx.fillStyle = FOG_COL;
-  octx.fillRect(0, 0, viewW, viewH);
-  const cx = Math.round(camX);
-  const c0 = Math.max(0, Math.floor(cx / TILE) - 1);
-  const c1 = Math.floor((cx + viewW) / TILE) + 1;
-  const r0 = Math.floor(-topY / TILE);
-  const r1 = Math.ceil((viewH - topY) / TILE);
-  const placing = s.selected !== null && w.canPlace();
-  const pulse = 0.18 + 0.14 * Math.sin(t / 220);
-
-  // the land, as far as you would guess it runs
-  for (let c = c0; c <= c1; c++) for (let r = r0; r < r1; r++) {
-    const x = c * TILE - cx, y = topY + r * TILE;
-    const cell = w.cellAt(r, c);
-    if (!cell || !cell.up) {
-      // a card face down looks like the ground it is lying on, and nothing else
-      octx.drawImage(ART.base(guessBase(cell, r, c)), x, y);
-      continue;
-    }
-    const def = CARDS[cell.id];
-    const look = cell.used && def.spent ? def.spent : def;
-    const baseName = look.base || def.base;
-    octx.drawImage(ART.base(baseName), x, y);
-    if (baseName !== 'bridge' && baseName !== 'plankbridge') {
-      const m = w.roadMask(r, c);
-      if (m || w.carriesRoad(cell)) drawRoad(x, y, m);
-    }
-    if (look.sprite) {
-      const img = ART.sprite(look.sprite);
-      if (FULL_TILE.has(look.sprite)) octx.drawImage(img, x, y);
-      else drawStanding(img, x, y);
-    }
-    if (!cell.mine && cell.id !== 'home') {       // a quiet mark on the cards that were here before you
-      octx.fillStyle = ART.PAL.W; octx.globalAlpha = 0.55; octx.fillRect(x + 13, y + 1, 2, 2); octx.globalAlpha = 1;
-    }
-  }
-  // the faint grid that says "these are squares", across the rows you can walk
-  octx.fillStyle = ART.PAL.K;
-  octx.globalAlpha = 0.16;
-  for (let c = c0; c <= c1 + 1; c++) octx.fillRect(c * TILE - cx, topY, 1, ROWS * TILE);
-  for (let r = 1; r < ROWS; r++) octx.fillRect(0, topY + r * TILE, viewW, 1);
-  octx.globalAlpha = 1;
-
-  // the mist over all of it
-  paintFog(c0, c1);
-  octx.imageSmoothingEnabled = true;
-  octx.drawImage(fogCv, fogC0 * TILE - cx, 0, fogCols * TILE, (fogCv.height / FOG_SS) * TILE);
-  octx.imageSmoothingEnabled = false;
-
-  // open ground beside you, and where the card in your hand would land: over the mist, because
-  // these are your own marks on the map rather than anything the land is showing you
-  for (const dir of DIR_KEYS) {
-    const [dr, dc] = DIRS[dir];
-    const r = s.hero.r + dr, c = s.hero.c + dc;
-    if (!inBounds(r, c) || w.cellAt(r, c)) continue;
-    const x = c * TILE - cx, y = topY + r * TILE;
-    if (placing) {
-      octx.fillStyle = ART.PAL.y;
-      octx.globalAlpha = pulse;
-      octx.fillRect(x + 1, y + 1, TILE - 2, TILE - 2);
-      octx.globalAlpha = 1;
-      octx.fillRect(x + 7, y + 5, 2, 6);
-      octx.fillRect(x + 5, y + 7, 6, 2);
-    } else drawDotted(x, y, ART.PAL.W, 0.34);
-  }
-
-  // where a slipline can reach: every whole, face-up card, and the one you have already picked
-  if (action && action.type === 'slip' && action.phase === 'board') {
-    for (let c = c0; c <= c1; c++) for (let r = 0; r < ROWS; r++) {
-      const cell = w.cellAt(r, c);
-      if (!cell || !cell.up || cell.used) continue;
-      if (cell.id === 'home' || cell.id === 'lighthouse') continue;
-      const k = CARDS[cell.id].kind;
-      if (k === 'action' || k === 'enemy' || k === 'block') continue;
-      const x = c * TILE - cx, y = topY + r * TILE;
-      octx.strokeStyle = ART.PAL.p;
-      octx.globalAlpha = pulse * 1.4;
-      octx.strokeRect(x + 1.5, y + 1.5, TILE - 3, TILE - 3);
-      octx.globalAlpha = 1;
-    }
-    if (action.br != null) {
-      const x = action.bc * TILE - cx, y = topY + action.br * TILE;
-      octx.strokeStyle = ART.PAL.y; octx.lineWidth = 2;
-      octx.strokeRect(x + 1, y + 1, TILE - 2, TILE - 2);
-      octx.lineWidth = 1;
-    }
-  }
-
-  // you
-  const moving = Math.abs(hero.x - s.hero.c * TILE) > 0.5 || Math.abs(hero.y - s.hero.r * TILE) > 0.5;
-  drawWalker(hero, moving && Math.floor(t / 110) % 2 ? 'hero2' : 'hero',
-    Math.round(hero.x) - cx, topY + Math.round(hero.y) - 1, t, w.cellAt(s.hero.r, s.hero.c));
-
-  // the partner, when you are walking together. They share the road rather than owning it, so
-  // they sit the same way: on a river, a boat; a hurt blink when they have been struck.
-  if (s.mode === 'coop' && s.partner) {
-    const p = s.partner;
-    const patMoving = Math.abs(mara.x - p.c * TILE) > 0.5 || Math.abs(mara.y - p.r * TILE) > 0.5;
-    const same = p.r === s.hero.r && p.c === s.hero.c;
-    const look = (COMPANIONS[p.type] || COMPANIONS.maren).sprite;
-    drawWalker(mara, patMoving && Math.floor(t / 110) % 2 ? look + '2' : look,
-      Math.round(mara.x) - cx + (same ? TILE * 0.4 : 0), topY + Math.round(mara.y) - 1, t, w.cellAt(p.r, p.c));
-  }
-
-  ctx.imageSmoothingEnabled = false;
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(off, 0, 0);
-}
-
-function frame(t) {
-  const dt = Math.min(50, t - lastT || 16);
-  lastT = t;
-  const s = S();
-  if (s) {
-    const k = 1 - Math.pow(0.001, dt / 1000);     // settle in about a fifth of a second
-    const ease = (o, tx, ty) => {
-      o.x += (tx - o.x) * Math.min(1, k * 1.4);
-      o.y += (ty - o.y) * Math.min(1, k * 1.4);
-      if (Math.abs(tx - o.x) < 0.3) o.x = tx;
-      if (Math.abs(ty - o.y) < 0.3) o.y = ty;
-    };
-    ease(hero, s.hero.c * TILE, s.hero.r * TILE);
-    if (s.mode === 'coop' && s.partner) ease(mara, s.partner.c * TILE, s.partner.r * TILE);
-    const tc = targetCam();
-    camX += (tc - camX) * Math.min(1, k * 0.8);
-    if (Math.abs(tc - camX) < 0.3) camX = tc;
-    drawWorld(t);
-  }
-  requestAnimationFrame(frame);
-}
-
-// ---------- rendering the page around the land ----------
-function render() {
-  renderHand();
-  renderStats();
-  renderQuests();
-  renderInv();
-  renderLog();
-  if (!hintEl.classList.contains('flash')) hintEl.textContent = w.defaultHint();
 }
 
 function renderHand() {
@@ -713,17 +731,30 @@ function renderQuests() {
   });
 }
 
+// The pack, twice: listed with what each thing is for in the rail, and as a strip of icons
+// under the minimap, which is always on screen even when the rail is folded away.
 function renderInv() {
   const s = S();
   invEl.innerHTML = '';
+  packEl.innerHTML = '';
   const have = Object.keys(ITEMS).filter((k) => s.inv[k]);
+  packEl.hidden = !have.length;
   if (!have.length) { invEl.innerHTML = '<span class="none">Nothing but the clothes you stand in.</span>'; return; }
   have.forEach((k) => {
+    const it = ITEMS[k];
     const el = document.createElement('span');
     el.className = 'item';
-    el.appendChild(ART.iconCanvas(ITEMS[k].sprite, 1));
-    el.appendChild(document.createTextNode(ITEMS[k].name));
+    el.title = it.use;
+    el.appendChild(ART.iconCanvas(it.sprite, 1));
+    const words = document.createElement('span');
+    words.innerHTML = `<b>${it.name}</b> <span class="use">${it.use}</span>`;
+    el.appendChild(words);
     invEl.appendChild(el);
+    const ic = ART.iconCanvas(it.sprite, 2);
+    ic.title = `${it.name}: ${it.use}`;
+    ic.setAttribute('role', 'img');
+    ic.setAttribute('aria-label', `${it.name}: ${it.use}`);
+    packEl.appendChild(ic);
   });
 }
 
@@ -731,99 +762,153 @@ function renderLog() {
   logEl.innerHTML = S().log.map((t) => `<li>${t}</li>`).join('');
 }
 
-// ---------- input ----------
-document.addEventListener('keydown', (e) => {
-  if (e.ctrlKey || e.metaKey || e.altKey) return;
-  const k = e.key.toLowerCase();
-  const dlg = w.dlg, battle = w.battle, action = w.action;
-  if (k === 'escape' && (action || (battle && !dlg))) { e.preventDefault(); if (battle && !action) w.battleMove(-1); else w.cancelAction(); return; }
-  if (dlg) {
-    if (k === 'escape') { e.preventDefault(); w.chooseOption(dlg.escape != null ? dlg.escape : dlg.options.length - 1); }
-    else if (/^[1-9]$/.test(k)) { e.preventDefault(); w.chooseOption(+k - 1); }
-    return;
+// ---------- the minimap ----------
+// The old top-down board, small, in the corner: the road, the mist, and you as an arrow.
+mini.width = MINI_COLS * MINI_PX;
+mini.height = (ROWS + 2) * MINI_PX;
+function drawMinimap(t) {
+  const P = MINI_PX, s = S();
+  const c0 = Math.floor(me.x - MINI_COLS / 2);
+  const ox = -(me.x - MINI_COLS / 2 - c0) * P;          // the map slides with you, a pixel at a time
+  mctx.imageSmoothingEnabled = false;
+  mctx.fillStyle = '#080a16';
+  mctx.fillRect(0, 0, mini.width, mini.height);
+  for (let c = c0; c <= c0 + MINI_COLS + 1; c++) for (let r = -1; r <= ROWS; r++) {
+    const x = Math.round(ox + (c - c0) * P), y = (r + 1) * P;
+    if (c < 0) { mctx.drawImage(ART.base(c === -1 ? 'sand' : 'water'), x, y); continue; }
+    const cell = w.cellAt(r, c);
+    mctx.save();
+    mctx.translate(x, y);
+    if (!cell || !cell.up) {
+      const water = cell && (CARDS[cell.id].base === 'water' || CARDS[cell.id].base === 'bridge');
+      mctx.drawImage(ART.base(water ? 'water' : 'grass'), 0, 0);
+      mctx.fillStyle = 'rgba(8, 10, 22, 0.62)';
+      mctx.fillRect(0, 0, P, P);
+    } else {
+      const def = CARDS[cell.id], look = cell.used && def.spent ? def.spent : def;
+      const base = look.base || def.base;
+      mctx.drawImage(ART.base(base), 0, 0);
+      if (base !== 'bridge' && base !== 'plankbridge' && w.carriesRoad(cell)) paintRoad(mctx, ART.PAL, w.roadMask(r, c));
+      if (look.sprite) mctx.drawImage(ART.sprite(look.sprite), 0, 0);
+    }
+    if (r < 0 || r >= ROWS) { mctx.fillStyle = 'rgba(8, 10, 22, 0.7)'; mctx.fillRect(0, 0, P, P); }
+    mctx.restore();
   }
-  if (modeSelect) {
-    if (k === '1') chooseMode('solo');
-    else if (k === '2') chooseMode('coop');
-    return;
+  // the square in front of you
+  const f = faced();
+  if (inBounds(f.r, f.c) && !w.cellAt(f.r, f.c)) {
+    mctx.strokeStyle = w.canPlace() ? ART.PAL.y : ART.PAL.W;
+    mctx.globalAlpha = w.canPlace() ? 0.6 + 0.3 * Math.sin(t / 220) : 0.4;
+    mctx.lineWidth = 2;
+    mctx.strokeRect(Math.round(ox + (f.c - c0) * P) + 1, (f.r + 1) * P + 1, P - 2, P - 2);
+    mctx.globalAlpha = 1;
   }
-  if (battle) {
-    if (/^[1-9]$/.test(k)) { e.preventDefault(); w.battleMove(+k - 1); }
-    else if (k in KEYDIR) e.preventDefault();
-    return;
+  // your companion
+  if (s.mode === 'coop' && s.partner) {
+    mctx.drawImage(ART.sprite((COMPANIONS[s.partner.type] || COMPANIONS.maren).sprite),
+      Math.round(ox + (pat.x - c0) * P - P / 2), Math.round((pat.z + 1) * P - P / 2));
   }
-  if (k in KEYDIR) { e.preventDefault(); w.act(KEYDIR[k]); }
-  else if (k === '1' || k === '2' || k === '3') { e.preventDefault(); w.handPick(+k - 1); }
-  else if (k === 'escape') w.deselect();
-  else if (k === '?' || k === 'h') showHelp();
-});
+  // you, as an arrow pointing the way you look
+  const hx = ox + (me.x - c0) * P, hy = (me.z + 1) * P;
+  mctx.save();
+  mctx.translate(hx, hy);
+  mctx.rotate(me.yaw);
+  mctx.fillStyle = ART.PAL.y;
+  mctx.strokeStyle = ART.PAL.K;
+  mctx.lineWidth = 2;
+  mctx.beginPath();
+  mctx.moveTo(8, 0); mctx.lineTo(-6, -6); mctx.lineTo(-3, 0); mctx.lineTo(-6, 6); mctx.closePath();
+  mctx.stroke(); mctx.fill();
+  mctx.restore();
+}
 
-canvas.addEventListener('click', (e) => {
-  if (w.dlg || modeSelect) return;
-  const s = S(), action = w.action;
-  const box = canvas.getBoundingClientRect();
-  const wx = (e.clientX - box.left) / Z + Math.round(camX);
-  const wy = (e.clientY - box.top) / Z - topY;
-  const c = Math.floor(wx / TILE), r = Math.floor(wy / TILE);
-  if (!inBounds(r, c)) return;
-  if (action) {
-    if (action.type === 'slip' && action.phase === 'board') w.pickSlipBoard(r, c);
-    else flash(`${w.actionHint()} (Esc cancels.)`);
-    return;
+// ---------- each frame ----------
+function resize() {
+  const wd = Math.max(320, window.innerWidth), ht = Math.max(320, window.innerHeight);
+  world.resize(wd, ht, clamp(RES_H / ht, 0.2, 1));
+  sizeCards();
+  dirty = true;
+}
+
+function marks() {
+  const s = S(), list = [], a = w.action;
+  if (a && a.type === 'slip' && a.phase === 'board') {
+    for (let c = s.hero.c - 6; c <= s.hero.c + 8; c++) for (let r = 0; r < ROWS; r++) {
+      const cell = w.cellAt(r, c);
+      if (!cell || !cell.up || cell.used || cell.id === 'home' || cell.id === 'lighthouse') continue;
+      const k = CARDS[cell.id].kind;
+      if (k === 'action' || k === 'enemy' || k === 'block') continue;
+      list.push({ r, c, colour: 0x9c62d4 });
+    }
+    if (a.br != null) list.push({ r: a.br, c: a.bc, colour: 0xf8d84c });
+    return list;
   }
-  if (!w.isAdjacent(r, c)) { if (!(r === s.hero.r && c === s.hero.c)) flash('Too far. You can only reach the tiles next to you.'); return; }
-  if (!w.cellAt(r, c)) {
-    if (!w.canPlace()) flash('Your card is already down. Take your step first.');
-    else if (s.selected === null) flash('Pick a card from your hand first (1, 2, 3).');
-    else if (CARDS[s.hand[s.selected]].kind === 'action') flash('Action cards are played, not laid. Use 1, 2 or 3.');
-    else w.placeAt(r, c);
-    return;
+  const f = faced(), can = w.canPlace();
+  for (const dir of DIR_KEYS) {
+    const [dr, dc] = DIRS[dir];
+    const r = s.hero.r + dr, c = s.hero.c + dc;
+    if (!inBounds(r, c) || w.cellAt(r, c)) continue;
+    const front = r === f.r && c === f.c;
+    if (front && can) {
+      const at = hoverCard != null ? hoverCard : s.selected;
+      const held = at !== null && s.hand[at] && CARDS[s.hand[at]].kind !== 'action' ? s.hand[at] : null;
+      list.push({ r, c, colour: 0xf8d84c, fill: !held, ghost: held });
+    } else list.push({ r, c, colour: front ? 0xf4ecd6 : 0x9aa3c8, dotted: true });
   }
-  w.tryMove(r, c);
-});
+  return list;
+}
 
-handEl.addEventListener('click', (e) => {
-  const b = e.target.closest('.hcard');
-  if (b && !b.disabled) w.handPick(+b.dataset.i);
-});
+let lastT = 0;
+function frame(t) {
+  const dt = Math.min(0.05, (t - lastT) / 1000 || 0.016);
+  lastT = t;
+  const s = S();
+  if (s) {
+    syncHero();
+    if (!busy()) {
+      let fwd = 0, strafe = 0, turn = 0;
+      if (keys.has('w') || keys.has('arrowup')) fwd += 1;
+      if (keys.has('s') || keys.has('arrowdown')) fwd -= 1;
+      if (keys.has('d')) strafe += 1;
+      if (keys.has('a')) strafe -= 1;
+      if (keys.has('arrowright') || keys.has('e')) turn += 1;
+      if (keys.has('arrowleft') || keys.has('q')) turn -= 1;
+      fwd -= stick.y; strafe += stick.x;
+      me.yaw += turn * TURN * dt;
+      if (gliding) glide(dt);
+      else walk(fwd, strafe, dt);
+    }
+    // your companion walks between squares as the sim moves them
+    if (s.mode === 'coop' && s.partner) {
+      const p = s.partner;
+      const same = p.r === s.hero.r && p.c === s.hero.c;
+      const tx = p.c + 0.5 + (same ? 0.3 : 0), tz = p.r + 0.5 + (same ? 0.3 : 0);
+      const dx = tx - pat.x, dz = tz - pat.z, d = Math.hypot(dx, dz), step = SPEED * 0.8 * dt;
+      if (d > 3) { pat.x = tx; pat.z = tz; } else if (d > step) { pat.x += dx / d * step; pat.z += dz / d * step; pat.walked += step; } else { pat.x = tx; pat.z = tz; }
+      const moving = d > step;
+      const onCell = w.cellAt(p.r, p.c);
+      world.setPartner({
+        look: (COMPANIONS[p.type] || COMPANIONS.maren).sprite, x: pat.x, z: pat.z,
+        moving, heading: Math.atan2(dx, dz), phase: pat.walked * 9, onBoat: onCell && onCell.id === 'river',
+      });
+    } else world.setPartner(null);
 
-document.querySelector('.dpad').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-dir]');
-  if (b && !w.dlg && !modeSelect && !w.battle && !w.action) w.act(b.dataset.dir);
-});
-
-document.addEventListener('click', (e) => {
-  const b = e.target.closest('[data-action]');
-  if (!b) return;
-  const a = b.dataset.action;
-  if (a === 'help') showHelp();
-  else if (a === 'close') { w.closeDialog(); render(); }
-  else if (a === 'new-game') confirmNewGame();
-  else if (a === 'rail') document.body.classList.toggle('rail-open');
-});
-
-overlay.addEventListener('click', (e) => {
-  const bm = e.target.closest('[data-bm]');
-  if (bm) { w.battleMove(+bm.dataset.bm); return; }
-  const mb = e.target.closest('[data-mode]');
-  if (mb) {
-    if (mb.dataset.mode === 'coop') {
-      const choices = overlay.querySelector('.companion-opts');
-      if (choices) { choices.hidden = false; mb.closest('.mode-opts').hidden = true; choices.querySelector('button')?.focus(); }
-    } else chooseMode(mb.dataset.mode);
-    return;
+    if (dirty) { world.refresh(); dirty = false; }
+    world.setMarks(marks(), t);
+    // up on the lookout hill your eyes are higher, and the mist stands further off
+    const up = world.groundAt(me.x, me.z);
+    world.draw({ x: me.x, y: EYE + up + Math.sin(me.walked * 9) * 0.018, z: me.z, yaw: me.yaw, pitch: me.pitch, fog: 1 + (up / HILL_H) * 1.4 }, t);
+    drawMinimap(t);
   }
-  const cb = e.target.closest('[data-companion]');
-  if (cb) { chooseMode('coop', cb.dataset.companion); return; }
-  const b = e.target.closest('[data-opt]');
-  if (b) { w.chooseOption(+b.dataset.opt); return; }
-  if (e.target === overlay && w.dlg && w.dlg.kind === 'help') { w.closeDialog(); render(); }
-});
+  requestAnimationFrame(frame);
+}
 
-window.addEventListener('resize', () => { resize(); });
-window.addEventListener('orientationchange', () => { resize(); });
-// The tray grows and shrinks with the card in hand, and the road recentres itself under it.
-if (window.ResizeObserver) new ResizeObserver(() => { if (S()) resize(); }).observe(trayEl);
+window.addEventListener('resize', resize);
+window.addEventListener('orientationchange', resize);
+// the stick sits just above the hand, however tall the hand is drawn
+const placeStick = () => { stickEl.style.bottom = `${trayEl.offsetHeight + 8}px`; };
+if (window.ResizeObserver) new ResizeObserver(placeStick).observe(trayEl);
+placeStick();
 
 // ---------- go ----------
 persist();                       // keep the land that was just generated, so it lies the same next time
@@ -839,7 +924,7 @@ requestAnimationFrame(frame);
 // the partner's turns while you stand still
 setInterval(() => { if (S() && !modeSelect) w.partnerTurn(); }, 1400);
 
-// Small hook for smoke tests.
+// Small hook for smoke tests. walk() and face() drive the same code the keys do, a frame at a time.
 expose('__wayside', {
   get S() { return w.S; }, get BEST() { return w.BEST; }, CARDS, CHAPTERS, DECK, LAMP_CARDS,
   deck: w.deck, draw: w.draw, lampsEver: w.lampsEver, lampCardsWon: w.lampCardsWon, nextLampCard: w.nextLampCard,
@@ -849,9 +934,25 @@ expose('__wayside', {
   partnerTurn: w.partnerTurn, tryMove: w.tryMove, placeAt: w.placeAt, moveTo: w.moveTo, act: w.act,
   handPick: w.handPick, actionPick: w.actionPick, pickSlipBoard: w.pickSlipBoard,
   battleMove: w.battleMove, startBattle: w.startBattle, showModeSelect,
-  get view() { return { Z, topY, viewW, viewH, camX: Math.round(camX), TILE, ROWS }; },
+  get eye() { return { x: me.x, z: me.z, yaw: me.yaw, pitch: me.pitch, gliding, locked }; },
+  faced, pickCard, lay: layHere, primary,
+  // the drawn pointer over the hand, as if pushed up from looking down
+  pointAt(x, y) { point({ x, y }); return !!pointer; },
+  pointerClick() { if (pointer) pointerClick(); },
+  get pointing() { return !!pointer; },
+  clickCard, hoverCard(i) { hoverCard = i; },
+  face(dir) { me.yaw = FACING.indexOf(dir) * Math.PI / 2; },
+  walk(fwd, strafe, seconds) {
+    for (let i = 0; i < Math.round(seconds * 60) && !busy(); i++) {
+      syncHero();
+      if (gliding) glide(1 / 60); else walk(fwd, strafe, 1 / 60);
+    }
+    syncHero();
+    return { x: me.x, z: me.z, hero: { ...S().hero } };
+  },
+  snapHero, ROWS, TILE, LIGHTHOUSE_EVERY, ITEMS,
+  ensureGenerated: w.ensureGenerated, cellAt: w.cellAt,
   setLampsEver: (n) => { w.setLampsEver(n); render(); },
-  ensureGenerated: w.ensureGenerated, cellAt: w.cellAt, ROWS, LIGHTHOUSE_EVERY, ITEMS,
-  sim: w,
-  text: () => JSON.stringify({ seed: w.S.seed, hero: w.S.hero, chapter: w.here().i, hearts: w.S.hearts, coins: w.S.coins, inv: w.S.inv, dlg: w.dlg && w.dlg.title, battle: w.battle && w.battle.id }),
+  sim: w, world,
+  text: () => JSON.stringify({ seed: w.S.seed, hero: w.S.hero, eye: { x: +me.x.toFixed(2), z: +me.z.toFixed(2), yaw: +me.yaw.toFixed(2) }, faced: faced(), chapter: w.here().i, hearts: w.S.hearts, coins: w.S.coins, inv: w.S.inv, dlg: w.dlg && w.dlg.title, battle: w.battle && w.battle.id }),
 });

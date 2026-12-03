@@ -54,6 +54,10 @@ not in `notes/`, once it is general enough to use twice.
   `image-studio/` has `js/` + a vendored `opencv.js`; `machine-imaginaire/` vendors three.js
   in `vendor/three/` (fetched with npm outside the repo and bundled — see its README);
   `willow-mere/` adds `art.js` (all its painting, procedural canvas, no image files);
+  `wayside/` adds `sprites.js` (a classic script: all its pixel art, and `PEOPLE`), `scene.js` (the
+  land in three.js, walked in first person since 2026-12-03, the sprites as cut-outs) and `models.js`
+  (buildings, people and the lookout hill as pixel-textured low-poly models), and vendors its own
+  three.js in `vendor/three/`;
   `lantern-deep/` adds `content.js`, `tell.js` (the built-in storyteller), `prompt.js` + `dm.js` +
   `dm-worker.js` (an optional language model run in the browser through WebLLM from jsDelivr),
   `player.js` (the AI hero for its Dungeon Master's mode, and the tests' bot), `editor.js` (that
