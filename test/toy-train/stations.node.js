@@ -12,7 +12,7 @@ export default function () {
   const normal = { x: -Math.sin(base.h), z: Math.cos(base.h) };
   // pick a click that yields a clear preview
   let added = null;
-  for (const off of [8, 10, 12, 14, 16]) {
+  for (const off of [8, -8, 10, -10, 12, -12, 14, -14]) {
     const click = { x: start.x + normal.x * off, z: start.z + normal.z * off };
     const r = tt.addStationAt(click.x, click.z);
     if (r.ok) { added = r; break; }
@@ -27,7 +27,7 @@ export default function () {
   check(pose.connected, 'a placed station should be connected');
 
   const saved = tt.save();
-  check(saved.v === 5 && saved.stations.length === 1, `the station was not saved in v5: ${JSON.stringify(saved.stations)}`);
+  check(saved.v === 7 && saved.stations.length === 1, `the station was not saved in v7: ${JSON.stringify(saved.stations)}`);
   const restored = createTrain({ seed: 77, saved: JSON.parse(JSON.stringify(saved)) });
   check(JSON.stringify(restored.save()) === JSON.stringify(saved), 'the station did not round-trip');
   check(createTrain({ seed: 77, saved: { ...saved, v: 4, stations: undefined } }).layout.stations.length === 0,

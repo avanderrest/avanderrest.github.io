@@ -43,14 +43,34 @@
 
     <aside class="tt-builder" id="tt-builder" aria-label="Layout tools">
       <h2>Build</h2>
-      <button class="tt-tool" type="button" data-tool="track" aria-pressed="false">Add track</button>
-      <button class="tt-tool" type="button" data-tool="tree" aria-pressed="false">Add tree</button>
-      <button class="tt-tool" type="button" data-tool="station" aria-pressed="false">Add station</button>
+      <button class="tt-tool" type="button" data-tool="track" aria-pressed="false">Track</button>
+      <button class="tt-tool" type="button" data-tool="station" aria-pressed="false">Station</button>
+      <button class="tt-tool" type="button" data-tool="cargo" aria-pressed="false">Cargo station</button>
+      <button class="tt-tool" type="button" data-tool="business" aria-pressed="false">Business</button>
+      <button class="tt-tool" type="button" data-tool="building" aria-pressed="false">Building</button>
+      <button class="tt-tool" type="button" data-tool="wagon" aria-pressed="false">Wagon</button>
       <button class="tt-tool" type="button" data-tool="delete" aria-pressed="false">Delete</button>
       <p id="tt-builder-status" role="status" aria-live="polite">Choose a tool, or click a switch lever to change its route.</p>
     </aside>
 
-    <p class="tt-hud" aria-live="off"><span id="tt-speed">0 mph</span><span id="tt-passengers">Passengers 0</span></p>
+    <p class="tt-hud" aria-live="off"><span id="tt-speed">0 mph</span><span id="tt-pax-wrap"><span class="tt-pax-word">Passengers </span><span id="tt-passengers">0/16</span></span><span id="tt-dest" hidden></span><span id="tt-cargo-wrap" hidden><span class="tt-pax-word">Cargo </span><span id="tt-cargo">0/0</span></span><span id="tt-cargo-to" hidden></span></p>
+    <div class="tt-labels" id="tt-labels" aria-hidden="true"></div>
+    <p class="tt-note" id="tt-note" role="status" aria-live="polite" hidden></p>
+    <div class="tt-select" id="tt-select" role="toolbar" aria-label="Selected" hidden>
+      <b id="tt-select-name"></b>
+      <button class="tiny" type="button" data-act="move" title="Move (M)">Move</button>
+      <button class="tiny" type="button" data-act="rotate" title="Rotate (R)">Rotate</button>
+      <button class="tiny" type="button" data-act="couple">Couple</button>
+      <button class="tiny" type="button" data-act="uncouple">Uncouple</button>
+      <button class="tiny" type="button" data-act="delete" title="Delete">Delete</button>
+      <button class="tiny" type="button" data-act="close" aria-label="Let go (Esc)">&times;</button>
+    </div>
+    <div class="tt-tray" id="tt-tray" role="group" aria-label="What to place" hidden></div>
+    <div class="tt-visit" id="tt-visit" hidden>
+      <p>You are visiting layout <b id="tt-visit-seed"></b>. Your own railway is safe at home.</p>
+      <button class="tiny" type="button" id="tt-visit-home">Back home</button>
+      <button class="tiny" type="button" id="tt-visit-keep">Make this my home</button>
+    </div>
     <p class="tt-oops" id="tt-oops" hidden>This needs WebGL, and the browser would not start it. Try another browser, or switch
       hardware acceleration on.</p>
 
@@ -60,6 +80,7 @@
         <span>Throttle</span>
         <input type="range" id="throttle" min="0" max="100" step="1" value="0" aria-label="Throttle" />
       </label>
+      <button class="tt-btn tt-reverser" id="btn-reverser" type="button" title="Reverser (Q)" aria-pressed="false" aria-label="Reverser: forward"><span class="tt-rev-arrow" aria-hidden="true"></span><span id="tt-rev-label">Forward</span></button>
       <button class="tt-btn tt-whistle" id="btn-whistle" title="Whistle (H)">Whistle</button>
     </div>
   </main>
@@ -72,20 +93,53 @@
           <kbd>S</kbd> / <kbd>&darr;</kbd> for less. Shut it and the train coasts to a stop.</li>
         <li><b>Brake.</b> Hold the button, or <kbd>Space</kbd>. It stops the train even with the throttle open, and
           the train pulls away again when you let go.</li>
+        <li><b>Reverser.</b> The <b>Forward</b> / <b>Reverse</b> button, or <kbd>Q</kbd>, sets which way the throttle drives.
+          Throw it while running and the train slows to a stand, then sets off the other way, back along the route it came by.
+          It is how you back out of a siding's dead end.</li>
         <li><b>Whistle.</b> The button, or <kbd>H</kbd>.</li>
         <li><b>Look around (Table).</b> Drag to turn the view, pinch or scroll to zoom. Use <kbd>W</kbd>/<kbd>A</kbd>/<kbd>S</kbd>/<kbd>D</kbd> or arrow keys to slide the camera while building too. In <b>Driver</b>/<b>Passenger</b>, <kbd>W</kbd>/<kbd>S</kbd> (or arrows) control the throttle and <kbd>A</kbd>/<kbd>D</kbd> are free for looking around by drag.</li>
         <li><b>Build.</b> Choose <b>Add track</b> and drag from any point along a straight to lay a siding, or from a siding's end to
           extend it. Move left or right as you drag to turn the track. Pull back to remove pieces and release to keep them.
           The train pauses while placing track. Press <kbd>R</kbd> to flip which way a new siding curves. Click a switch lever to change the route.
-          <b>Add tree</b> plants on clear grass. <b>Add station</b> shows a ghost that follows the mouse on the grid; press <kbd>R</kbd> to rotate, click to place it close to the track (then draw a siding to connect).
+          <b>Add tree</b> plants on clear grass. <b>Add station</b> shows a ghost platform beside the nearest track, on whichever side
+          of it you point; click to place it. A train that stops beside it picks up and sets down passengers.
           <b>Delete</b> removes a branch, station or scenery.</li>
+        <li><b>Goods.</b> <b>Business</b> puts a forest, farm, sawmill, flour mill, bakery or builders' yard down: right
+          beside the track it gets a goods platform of its own; further out it stands on its own, and a <b>Cargo station</b>
+          by the track serves every business within its ring, with a path to each. <b>Wagon</b> puts an open wagon (logs, stone), flat wagon (planks,
+          bricks), van (grain, flour), tanker (milk) or coach on the track: drive into it, forwards or in reverse, and
+          it couples on. Stop a wagon beside a business to load what
+          it makes or set down what it takes. The sawmill turns logs into planks and the mill grain into flour; the
+          bakery and the builders' yard take goods in. Deliveries unlock new businesses and <b>Building</b>s (a cottage,
+          barn, windmill, water tower and church) &mdash; for now everything is unlocked, for testing.</li>
+        <li><b>Move, turn, delete.</b> Whatever a tool puts down follows the pointer as a see-through ghost (red where it
+          will not fit) until you click. Click anything you have put down, with no tool chosen, to select it: <b>Move</b>
+          (<kbd>M</kbd>) lifts it to put down somewhere else, <b>Rotate</b> (<kbd>R</kbd>) gives a building a quarter
+          turn or moves a station or business to the other side of the track, and <b>Delete</b> takes it away.
+          <kbd>Esc</kbd> lets go.</li>
+        <li><b>Couple and uncouple.</b> Click your train or a wagon: <b>Couple</b> joins it to a train or wagon standing
+          within a few units of either end, and <b>Uncouple</b> splits it at the coupling you clicked nearest.</li>
+        <li><b>Passengers.</b> Stop a coach beside a <b>Station</b> and people board, each for another station; the lamp
+          and flag light at stations someone on board is going to, and the readout names them.</li>
         <li><b>Ride it.</b> <b>Driver</b> puts you on the engine, looking down the boiler at the line ahead, and <b>Passenger</b>
           gives you a window seat in the first carriage. Drag to look round from your seat. <kbd>V</kbd> steps
           through the views.</li>
-        <li><b>New layout</b> lays a different loop. The address holds the layout's seed, so the link is the layout you
-          are looking at.</li>
+        <li><b>Your railway.</b> There is one home railway, and everything you build on it is kept. <b>New layout</b> starts
+          a different loop in its place (it asks first). The address holds the seed your railway began from: a link
+          with another seed opens a fresh copy of that layout as a visit, and your own railway is left alone.</li>
       </ul>
       <div class="card-foot"><button class="tiny close">Close</button></div>
+    </div>
+  </div>
+
+  <div class="modal" id="tt-ask" hidden>
+    <div class="card" role="alertdialog" aria-modal="true" aria-labelledby="tt-ask-title" aria-describedby="tt-ask-text">
+      <h2 id="tt-ask-title"></h2>
+      <p id="tt-ask-text"></p>
+      <div class="card-foot">
+        <button class="tiny" type="button" id="tt-ask-no">Keep it</button>
+        <button class="tiny tt-yes" type="button" id="tt-ask-yes"></button>
+      </div>
     </div>
   </div>
 

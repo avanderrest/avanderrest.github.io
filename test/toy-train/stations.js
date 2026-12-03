@@ -35,7 +35,7 @@ try {
   const start = { x: base.x + Math.cos(base.h) * 8, z: base.z + Math.sin(base.h) * 8 };
   const normal = { x: -Math.sin(base.h), z: Math.cos(base.h) };
   let placed = false;
-  for (const off of [8, 10, 12, 14]) {
+  for (const off of [8, -8, 10, -10, 12, -12, 14]) {
     const clickPt = { x: start.x + normal.x * off, z: start.z + normal.z * off };
     const controls = T.three.controls;
     const damping = controls.enableDamping;
@@ -47,7 +47,7 @@ try {
       controls.target.z + normal.z * 40,
     );
     controls.update();
-    stationButton.click();
+    if (!stationButton.classList.contains('on')) stationButton.click();   // a second press puts the tool away
     check(stationButton.classList.contains('on'), 'the station tool did not activate');
     clickWorld(clickPt.x, 0, clickPt.z);
     controls.enableDamping = damping;

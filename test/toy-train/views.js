@@ -5,18 +5,15 @@
    faces: ahead for the driver, out of the side towards the middle of the loop for the
    passenger. It stays there while the train runs a quarter of the table away, there is
    still a picture on the canvas (a camera inside a solid box could show nothing at all),
-   and only the passenger gets the window frame. A drag on the canvas looks round without
+   and the Build panel is only on the table. A drag on the canvas looks round without
    turning the table. Back on Table the camera is where it was left, to the unit. */
 const T = window.__train;
 const { THREE, camera, controls, renderer } = T.three;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const problems = [], notes = [];
-const windowFrame = document.getElementById('tt-window'), buildPanel = document.getElementById('tt-builder');
-if (!windowFrame || !buildPanel) {
-  return JSON.stringify({ pass: false, detail: 'a view overlay is missing from the page' });
-}
+const buildPanel = document.getElementById('tt-builder');
+if (!buildPanel) return JSON.stringify({ pass: false, detail: 'the Build panel is missing from the page' });
 const press = (v) => document.querySelector(`.tt-view[data-view="${v}"]`).click();
-const frameHidden = () => windowFrame.hidden;
 
 function colours() {
   T.draw();
@@ -50,7 +47,6 @@ for (const [name, i] of [['driver', 0], ['passenger', 1]]) {
   if (T.view !== name) { problems.push(`the ${name} button left the view on ${T.view}`); continue; }
   if (!buildPanel.hidden) problems.push(`${name}: builder is still shown`);
   if (controls.enabled) problems.push(`${name}: the table can still be turned`);
-  if (frameHidden() !== (name !== 'passenger')) problems.push(`${name}: window frame ${frameHidden() ? 'missing' : 'showing'}`);
   const a = seat(i), at = T.cars[i].position.clone();
   T.setThrottle(1); await wait(2600); T.setThrottle(0);
   const b = seat(i), moved = T.cars[i].position.distanceTo(at), n = colours();
@@ -75,7 +71,7 @@ for (const [name, i] of [['driver', 0], ['passenger', 1]]) {
 
 press('table'); T.draw();
 const back = camera.position.distanceTo(home);
-if (T.view !== 'table' || !controls.enabled || !frameHidden()) problems.push('Table did not put the table view back');
+if (T.view !== 'table' || !controls.enabled) problems.push('Table did not put the table view back');
 if (buildPanel.hidden) problems.push('builder stayed hidden after returning to Table');
 if (back > 1) problems.push(`back on Table the camera is ${back.toFixed(1)} from where it was`);
 
