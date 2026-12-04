@@ -24,6 +24,13 @@ lantern on the bow, every ten minutes.
   heavy (the keel), so she goes where she points.
 - **A/← turns left by pulling the right-hand oar**, and the other way round. With W held
   too, the inside oar rests, so you turn while making way.
+- **Oars on screen** (touch screens: `body.has-touch`, from `any-pointer: coarse` or the
+  first touch or pen): round buttons in the bottom corners that behave exactly as A and D
+  (they hold `PadLeft` / `PadRight` in the key set), so the left one brings her round to
+  the left and both together row ahead; a Back pill between them is S. Holding a finger on
+  the water still rows toward it. The hint and the untangle button rise above the oars,
+  the edge arrows keep clear of them and of the folded journal, and on a phone on its side
+  the journal folds into its one line of counts as it does on a narrow phone.
 - **The young startle only if you row straight at them** faster than 58 px/s within
   105 px. One stroke from rest already peaks near 60, so a player who stops rowing and
   glides in is fine, and passing alongside is fine. The first rule (any speed over 50
@@ -102,7 +109,8 @@ replaced is in git history. The sim did not change.
   triangles. About 150 draw calls and 330k triangles on a frame with no shadow redraw.
 - **The boat floats:** her floor is above the waterline (the water plane would otherwise
   show inside her), and she rolls at most 0.08 rad so its edge stays dry.
-- **Turning the view:** hold the mouse wheel and drag, or twist two fingers, to turn the
+- **Turning the view:** drag with the mouse wheel or right button held (or a pen's barrel
+  button, for the Surface), or twist two fingers, to turn the
   camera round the boat (`cam.yaw`, kept in `willow-mere-camera-yaw`). 0 is the default,
   north up. Rowing toward a held pointer, the edge arrows and the shadow box all go through
   the camera, so they follow it; the turn redraws the shadow map past 0.12 rad.
@@ -136,4 +144,6 @@ an octave lower and sparser at night; birdsong by day, crickets and an owl by ni
   save case, `rules.node.js` (the young are collected: trust, keeping up, a far start),
   `controls.js` (real keys and a held pointer in the page, through the 3D camera) and
   `turn.js` (a middle-button drag turns the view and is kept; a held pointer still steers
-  her once the view is turned).
+  her once the view is turned) and `oars.js` (the on-screen oars row, turn and back her
+  through real pointer events, let go cleanly, never count as a twist, and the oars, hint
+  and untangle button never overlap).

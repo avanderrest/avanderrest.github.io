@@ -48,6 +48,13 @@
 
   <button class="wm-help" id="wm-help" type="button" hidden><span class="ring"></span><span class="wm-help-label">Hold E to untangle</span></button>
 
+  <!-- the oars, for a touch screen: hold one to turn that way, both to row ahead -->
+  <div class="wm-oars" id="wm-oars" aria-label="Oars">
+    <button class="wm-oar left" type="button" data-pad="PadLeft" aria-label="Row round to the left"><span class="blade"></span><svg class="arr" viewBox="0 0 40 40" aria-hidden="true"><path d="M31 30 C31 17 24 11 13 11" /><path d="M19 4 L11 11 L19 18" /></svg></button>
+    <button class="wm-oar back" type="button" data-pad="PadBack" aria-label="Back water">Back</button>
+    <button class="wm-oar right" type="button" data-pad="PadRight" aria-label="Row round to the right"><span class="blade"></span><svg class="arr" viewBox="0 0 40 40" aria-hidden="true"><path d="M9 30 C9 17 16 11 27 11" /><path d="M21 4 L29 11 L21 18" /></svg></button>
+  </div>
+
   <div class="wm-loading" id="wm-loading">Painting the lake&hellip;</div>
   <div class="wm-loading" id="wm-oops" hidden>This lake needs WebGL, and this browser has it turned off.</div>
 

@@ -32,7 +32,8 @@ const SHADOW_MOVE = 90;          // redraw the shadow map once the camera has mo
 const SHADOW_TURN = 0.002;       // ... or the day has turned this much (about a second)
 const SLOW_MS = 21, FAST_MS = 17.5; // frame times that step the resolution down, and back up
 const FONT = '"Patrick Hand", "Segoe Print", cursive';
-const KEY_BOTH = ['KeyW', 'ArrowUp', 'Space'], KEY_LEFT = ['KeyA', 'ArrowLeft'], KEY_RIGHT = ['KeyD', 'ArrowRight'], KEY_BACK = ['KeyS', 'ArrowDown'], KEY_HELP = ['KeyE', 'Enter'];
+// PadLeft / PadRight / PadBack are the on-screen oars (touch screens), held like keys
+const KEY_BOTH = ['KeyW', 'ArrowUp', 'Space'], KEY_LEFT = ['KeyA', 'ArrowLeft', 'PadLeft'], KEY_RIGHT = ['KeyD', 'ArrowRight', 'PadRight'], KEY_BACK = ['KeyS', 'ArrowDown', 'PadBack'], KEY_HELP = ['KeyE', 'Enter'];
 const CONTROL = new Set([...KEY_BOTH, ...KEY_LEFT, ...KEY_RIGHT, ...KEY_BACK, ...KEY_HELP]);
 // the light through the day: phase, sky and haze, sun colour, sun strength, sky-light strength, mist, night
 const SKY = [
@@ -102,6 +103,7 @@ const oarView = { L: { phi: 0.08, lift: 0, ph: -1, swirl: 0 }, R: { phi: 0.08, l
 const keys = new Set();
 const pointer = { down: false, x: 0, y: 0, id: null };
 let helpHeld = false, dirty = false, frozen = false;
+let insets = { top: 64, bottom: 30 }, insetsStale = true;   // where the edge arrows may go (hudInsets)
 const seen = new Set();    // hints already given this visit
 
 function onEvent(ev, d = {}) {
@@ -760,6 +762,7 @@ function drawHud(t, L, dt) {
     g.fillStyle = '#fff8e6'; g.fillText(f.text, s.x, s.y);
   }
   g.globalAlpha = 1;
+  if (insetsStale) { insets = hudInsets(); insetsStale = false; }
   for (const p of pointers()) edgeBadge(p, t);
   // the finger or mouse you are rowing toward
   if (pointer.down) {
@@ -786,10 +789,10 @@ function pointers() {
   return out;
 }
 function edgeBadge(p, t) {
-  const g = hctx, s = toScreen(p.x, p.y), top = 64, pad = 30;
-  if (s.x > pad && s.x < vw - pad && s.y > top && s.y < vh - pad) return;
-  const cx = vw / 2, cy = (vh + top) / 2, dx = s.x - cx, dy = s.y - cy;
-  const k = Math.min((vw / 2 - pad) / Math.abs(dx || 1e-6), ((vh - top) / 2 - pad) / Math.abs(dy || 1e-6));
+  const g = hctx, s = toScreen(p.x, p.y), pad = 30, { top, bottom } = insets;
+  if (s.x > pad && s.x < vw - pad && s.y > top && s.y < vh - bottom) return;
+  const cx = vw / 2, cy = (top + pad + vh - bottom) / 2, dx = s.x - cx, dy = s.y - cy;
+  const k = Math.min((vw / 2 - pad) / Math.abs(dx || 1e-6), ((vh - bottom - top - pad) / 2) / Math.abs(dy || 1e-6));
   const x = cx + dx * k, y = cy + dy * k, a = Math.atan2(dy, dx);
   g.save();
   g.fillStyle = '#f6edd9'; g.strokeStyle = '#8a6d4a'; g.lineWidth = 1.5;
@@ -840,7 +843,8 @@ function saveYaw() { camYaw.set(+cam.yaw.toFixed(3)); }
 const twistAngle = () => { const [a, b] = [...turn.touches.values()]; return Math.atan2(b.y - a.y, b.x - a.x); };
 canvas.addEventListener('pointerdown', (e) => {
   try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* fine */ }
-  if (e.pointerType === 'mouse' && e.button === 1) { e.preventDefault(); turn.id = e.pointerId; turn.x = e.clientX; return; }
+  // the wheel held down, or the right button / a pen's barrel button, turns the view
+  if ((e.pointerType === 'mouse' || e.pointerType === 'pen') && (e.button === 1 || e.button === 2)) { e.preventDefault(); turn.id = e.pointerId; turn.x = e.clientX; return; }
   if (e.pointerType === 'mouse' && e.button !== 0) return;
   if (e.pointerType === 'touch') {
     turn.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -866,6 +870,41 @@ for (const ev of ['pointerup', 'pointercancel']) canvas.addEventListener(ev, (e)
 canvas.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
 canvas.addEventListener('auxclick', (e) => { if (e.button === 1) e.preventDefault(); });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+// ---------- the oars on screen ----------
+// Each button holds its pad code in \`keys\` while a finger (or pen, or mouse) is on it, so
+// controls() reads it exactly as it reads A, D and S; both side oars together row ahead.
+// They show whenever the device has a touch screen at all, or once a finger or pen is used.
+const oarPad = $('#wm-oars');
+function markTouch() { if (!document.body.classList.contains('has-touch')) { document.body.classList.add('has-touch'); insetsStale = true; } }
+if (matchMedia('(any-pointer: coarse)').matches) markTouch();
+window.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch' || e.pointerType === 'pen') markTouch(); }, { capture: true, passive: true });
+for (const b of oarPad.querySelectorAll('.wm-oar')) {
+  const code = b.dataset.pad, owners = new Set();
+  const up = (e) => {
+    if (!owners.delete(e.pointerId)) return;
+    if (!owners.size) { keys.delete(code); b.classList.remove('held'); }
+  };
+  b.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    try { b.setPointerCapture(e.pointerId); } catch (err) { /* fine */ }
+    owners.add(e.pointerId); keys.add(code); b.classList.add('held');
+  });
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, up);
+  b.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+// the edge arrows keep clear of the folded journal at the top and the oars at the bottom
+function hudInsets() {
+  let top = 64, bottom = 30;
+  const j = document.querySelector('.wm-journal').getBoundingClientRect();
+  if (j.width > vw * 0.7) top = Math.max(top, j.bottom - 4);   // + pad below: a badge clears it
+  if (document.body.classList.contains('has-touch')) {
+    let t = vh;
+    for (const b of oarPad.querySelectorAll('.wm-oar')) t = Math.min(t, b.getBoundingClientRect().top);
+    if (t < vh) bottom = Math.max(bottom, vh - t + 26);
+  }
+  return { top, bottom };
+}
 
 const helpBtn = $('#wm-help');
 helpBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); helpHeld = true; });
@@ -917,7 +956,9 @@ function openDialog(html, buttons) {
   }
   dialogBody.appendChild(row);
   dialog.hidden = false; keys.clear(); pointer.down = false;
-  row.querySelector('button.primary, button')?.focus();
+  // focus without scrolling: the button sits at the foot of a long How to play, and a short
+  // screen would otherwise open the dialog on its last line
+  row.querySelector('button.primary, button')?.focus({ preventScroll: true });
 }
 function closeDialog() { dialog.hidden = true; }
 dialog.addEventListener('pointerdown', (e) => { if (e.target === dialog) closeDialog(); });
@@ -927,11 +968,12 @@ function showHelp() {
     <ul>
       <li><b>Row</b> with <kbd>W</kbd> / <kbd>↑</kbd> / <kbd>Space</kbd> (both oars), turn with <kbd>A</kbd> <kbd>D</kbd> or <kbd>←</kbd> <kbd>→</kbd>, back water with <kbd>S</kbd> / <kbd>↓</kbd>. Hold a key and the oars keep a steady stroke; press again just as they come round for a stronger one.</li>
       <li>Or <b>hold the mouse or a finger</b> on the water and the boat rows toward it.</li>
-      <li><b>Turn the view</b> by holding down the mouse wheel and dragging, or by twisting two fingers.</li>
+      <li>On a touch screen the <b>oars</b> sit in the bottom corners: hold the left one to come round to the left, the right one to the right, both to row ahead, and <b>Back</b> to back water.</li>
+      <li><b>Turn the view</b> by dragging with the mouse wheel or right button held (or a pen's barrel button), or by twisting two fingers.</li>
       <li><b>Litter</b> goes in the boat as you pass over it. When she is full, empty her into the crate on the jetty.</li>
       <li><b>Lost ducklings and cygnets</b> are shy. Glide in slowly and wait beside them, nearly still, until they decide to trust you. Then they follow your wake, but they can't keep up if you race off. Lead them to their mothers by the reeds.</li>
       <li><b>Animals adrift</b> hop aboard if you come alongside gently. Take them home.</li>
-      <li><b>Birds caught in fishing line</b>: stop beside them and hold <kbd>E</kbd> to untangle.</li>
+      <li><b>Birds caught in fishing line</b>: stop beside them and hold <kbd>E</kbd> (or the button that appears) to untangle.</li>
     </ul>`, [['Off we go', () => seenHelp.set(true), true]]);
 }
 function showComplete() {
@@ -1036,7 +1078,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) persi
 
 // ---------- start ----------
 resize();
-window.addEventListener('resize', () => { resize(); clampCam(); placeCamera(); });
+window.addEventListener('resize', () => { resize(); clampCam(); placeCamera(); insetsStale = true; });
 requestAnimationFrame(() => setTimeout(() => {
   if (!renderer) return;
   buildArt();
