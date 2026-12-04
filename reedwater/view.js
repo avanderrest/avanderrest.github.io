@@ -1,16 +1,19 @@
-/* Driftwood Lake: the screen. A three.js lake drawn from the sim, the follow camera, the tap
-   menu and the queue, the needs and mood, the panels (pack, build, journal, cook, craft, the
-   stall, the laptop), placing builds, day and night and rain, sound, saving, and the debug
-   handle.
+/* Reedwater: the screen. A three.js lake drawn from the sim, the follow camera, the tap menu
+   and the queue, the needs and mood, the panels (pack, build, journal, cook, craft, the stall,
+   the laptop), placing builds, day and night and rain, the boat and everything on the lake,
+   rowing, sound, saving, and the debug handle.
 
-   Tap anything to see what Wes can do with it; he walks there and does it, queueing what you
-   pick next. Drag turns the view, the wheel or a pinch zooms; WASD walks him directly. */
+   On land: tap anything to see what Isla can do with it; she walks there and does it,
+   queueing what you pick next. WASD walks her directly. In the boat she rows herself, one oar
+   at a time, as in Willow Mere: A/D (or the oars on a touch screen) pull one oar and turn
+   her, W both, S backs water; holding a finger on the water rows toward it. Drag turns the
+   view, the wheel or a pinch zooms. */
 
 import * as THREE from 'three';
-import { createDriftwood } from './sim.js';
+import { createReedwater, STROKE, PULL, TRUST_TIME } from './sim.js';
 import {
   W, H, ITEMS, item, base, isFine, valueOf, hasTag, CROPS, RECIPES, CRAFTS, SHOP, SHOP_BY, BUILDS, BUILD_KEYS,
-  HOUSE_PARTS, NEEDS, NEED_INFO, MOODLETS, GOALS, WILD,
+  HOUSE_PARTS, NEEDS, NEED_INFO, MOODLETS, GOALS, WILD, LITTER, YOUNG, FRIENDS, TANGLED, HOLD_CAP,
 } from './content.js';
 import * as MD from './models.js';
 import { store, setting } from '../lib/save.js';
@@ -21,33 +24,38 @@ import { expose } from '../lib/debug.js';
 import { fixedLoop } from '../lib/loop.js';
 
 // ---------- constants ----------
-const SAVE = store('driftwood-lake-save-v1');
+const SAVE = store('reedwater-save-v1');
 const SPEEDS = [1, 2, 3];
-const SPEED_PREF = setting('driftwood-lake-speed', 0);
+const SPEED_PREF = setting('reedwater-speed', 0);
+const HOLD_ROW = 0.22;                     // seconds a finger rests on the water before she rows toward it
 const MOVE_KEYS = { KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
 const POSE = {
   fish: 'fish', fishDock: 'fish', sit: 'sit', relax: 'sit', nap: 'sleep', sleep: 'sleep', play: 'play', cook: 'cook',
   craft: 'hammer', build: 'hammer', sign: 'hammer', chop: 'chop', mine: 'chop', pick: 'crouch', gather: 'crouch',
   harvest: 'crouch', plant: 'crouch', water: 'crouch', eggs: 'crouch', feed: 'crouch', collect: 'crouch', mail: 'crouch',
   decorate: 'crouch', tarp: 'hammer', eat: 'eat', chat: 'chat', swim: 'swim', call: 'laptop', pet: 'crouch', remove: 'hammer',
+  wade: 'swim', rummage: 'crouch',
 };
 const WEATHER = { sun: '☀️', cloud: '⛅', rain: '🌧️' };
 const VERB_ICON = {
   go: '👣', pick: '🫐', gather: '🤲', chop: '🪓', mine: '⛏️', fish: '🎣', fishDock: '🎣', swim: '🏊', sleep: '😴', nap: '💤',
   sit: '🪑', play: '🎶', use: '👉', cookAt: '🍳', cook: '🍳', craft: '🪚', eat: '😋', plant: '🌱', water: '💧', harvest: '🧺',
   feed: '🌽', eggs: '🥚', pet: '🐔', collect: '💵', sign: '🪧', decorate: '💐', mail: '📦', call: '📞', chat: '💬', build: '🔨',
-  tarp: '⛺', shower: '🚿', relax: '🛋️', row: '🚣', land: '🏝️', remove: '↩️',
+  tarp: '⛺', shower: '🚿', relax: '🛋️', row: '🚣', land: '🏝️', remove: '↩️', wade: '🏊', rummage: '🔦',
 };
 const hasTouch = typeof matchMedia !== 'undefined' && matchMedia('(any-pointer: coarse)').matches;
 
 // ---------- the sim ----------
 const $ = (id) => document.getElementById(id);
-const audio = createAudio('driftwood-lake-sound');
+const audio = createAudio('reedwater-sound');
 let wantSave = false, biting = false;
-const dirty = { world: true };
-const w = createDriftwood({
+const dirty = { world: true, lake: true };
+const w = createReedwater({
   on(e, d) {
     if (e === 'sfx') sfx(d);
+    else if (e === 'stroke') strokeSound(d);
+    else if (e === 'bump') sfx('bump');
+    else if (e === 'lake') dirty.lake = true;
     else if (e === 'toast') toast(d);
     else if (e === 'panel') openPanel(d.k, d);
     else if (e === 'bite') { biting = true; }
@@ -81,14 +89,25 @@ function sfx(name) {
     goal: () => { [784, 988, 1175, 1568].forEach((f, i) => A.tone({ freq: f, dur: 0.16, type: 'sine', vol: 0.05, delay: i * 0.1 })); },
     click: () => A.tone({ freq: 900, dur: 0.03, type: 'square', vol: 0.02 }),
     none: () => A.tone({ freq: 220, dur: 0.1, type: 'sine', vol: 0.03 }),
+    pickup: () => { A.noise({ dur: 0.12, vol: 0.04, filter: 'lowpass', freq: 1400 }); A.tone({ freq: 520, to: 780, dur: 0.1, type: 'triangle', vol: 0.04, delay: 0.05 }); },
+    quack: () => { for (let i = 0; i < 2; i++) A.tone({ freq: 380, to: 300, dur: 0.09, type: 'sawtooth', vol: 0.025, delay: i * 0.14 }); },
+    peep: () => { for (let i = 0; i < 3; i++) A.tone({ freq: 1900 + i * 120, to: 2300, dur: 0.05, type: 'sine', vol: 0.03, delay: i * 0.09 }); },
+    hop: () => A.tone({ freq: 500, to: 900, dur: 0.12, type: 'sine', vol: 0.04 }),
+    home: () => { [587, 740, 880, 1175].forEach((f, i) => A.tone({ freq: f, dur: 0.3, type: 'sine', vol: 0.045, delay: i * 0.12 })); },
+    bump: () => A.noise({ dur: 0.16, vol: 0.07, filter: 'lowpass', freq: 300 }),
   }[name];
   if (t) t();
 }
-// the ukulele: a little strum while he plays
-function strum() {
-  const roots = [[392, 523, 659, 880], [440, 523, 659, 880], [349, 440, 523, 698], [392, 494, 587, 784]];
-  const ch = roots[Math.floor(Math.random() * roots.length)];
-  ch.forEach((f, i) => audio.tone({ freq: f, dur: 0.5, type: 'triangle', vol: 0.03, delay: i * 0.03 }));
+// the pencil on the sketchbook: a soft scratch now and then while she draws
+function strum() { audio.noise({ dur: 0.18 + Math.random() * 0.2, vol: 0.015, filter: 'bandpass', freq: 3200 + Math.random() * 1500, q: 3 }); }
+// each oar's stroke: the blade going in, a creak of the rowlock, a drip as it comes out (a
+// chime on a stroke in time, as in Willow Mere)
+function strokeSound(d) {
+  const A = audio;
+  A.noise({ dur: 0.22, vol: 0.05, filter: 'lowpass', freq: 700 });
+  A.tone({ freq: 210 + Math.random() * 30, to: 160, dur: 0.12, type: 'triangle', vol: 0.02, delay: 0.05 });
+  A.tone({ freq: 1400 + Math.random() * 400, dur: 0.05, type: 'sine', vol: 0.015, delay: 0.5 });
+  if (d.rhythm) A.tone({ freq: 1175, dur: 0.25, type: 'sine', vol: 0.03, delay: 0.08 });
 }
 
 // ---------- three.js ----------
@@ -153,9 +172,9 @@ function rebuild(force = false) {
 }
 
 // ---------- people and moving things ----------
-const wes = MD.person({ wes: true });
-scene.add(wes);
-const boatMesh = MD.boat(); boatMesh.visible = false; scene.add(boatMesh);
+const isla = MD.person({ isla: true });
+scene.add(isla);
+const boatMesh = MD.boat(); boatMesh.scale.setScalar(1.25); boatMesh.visible = false; scene.add(boatMesh);
 const bob = MD.bobber(); bob.visible = false; scene.add(bob);
 const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), new THREE.LineBasicMaterial({ color: '#f2eee4', transparent: true, opacity: 0.7 }));
 line.visible = false; scene.add(line);
@@ -182,6 +201,90 @@ function syncHikers() {
     }
   }
   for (const [id, m] of hikerMeshes) if (!seen.has(id)) { scene.remove(m); hikerMeshes.delete(id); }
+}
+
+
+// ---------- the lake's life: litter, the young and their mothers, friends adrift, tangled birds ----------
+const lakeG = new THREE.Group(); scene.add(lakeG);
+const lakeMeshes = new Map();                 // id -> mesh, for everything that moves on the water
+const rings = new Map();                      // id -> a progress ring (trust, untangling)
+let nestG = null;
+function lakeMesh(id, make) {
+  let m = lakeMeshes.get(id);
+  if (!m) { m = make(); m.userData.seen = 0; lakeG.add(m); lakeMeshes.set(id, m); }
+  m.userData.seen = clock;
+  return m;
+}
+function ringFor(id, f, x, y, z) {
+  let r = rings.get(id);
+  if (!r) { r = MD.progressRing(); lakeG.add(r); rings.set(id, r); }
+  r.userData.seen = clock;
+  MD.setRing(r, f);
+  r.position.set(x, y, z);
+  r.quaternion.copy(camera.quaternion);
+}
+const bobY = (ph, k = 1) => Math.sin(clock * 1.6 + ph) * 0.04 * k;
+// a model facing +z, turned to a sim angle a (heading (cos a, sin a) in x, z)
+const faceA = (a) => Math.PI / 2 - a;
+function syncLake() {
+  const S = w.S;
+  if (!nestG || dirty.lake === 'nests') {
+    if (nestG) lakeG.remove(nestG);
+    nestG = new THREE.Group();
+    for (const n of Object.values(S.nests)) { const m = MD.nest(); m.position.set(n.x, -0.1, n.z); nestG.add(m); }
+    lakeG.add(nestG);
+  }
+  dirty.lake = false;
+  for (const l of S.litter) {
+    if (l.state !== 'water') continue;
+    const m = lakeMesh(l.id, () => MD.litterMesh(l.kind, parseInt(l.id.slice(1), 10)));
+    m.position.set(l.x, -0.06 + bobY(l.ph), l.z);
+    m.rotation.z = Math.sin(clock * 1.1 + l.ph) * 0.08;
+  }
+  for (const y of S.young) {
+    const m = lakeMesh(y.id, () => MD.waterbird(y.kind));
+    m.position.set(y.x, -0.05 + bobY(y.ph, 0.6), y.z);
+    m.rotation.y = faceA(y.a);
+    if (y.state === 'lost' && y.trust > 0.05) ringFor(y.id, y.trust / TRUST_TIME, y.x, 1.1, y.z);
+  }
+  for (const [who, mo] of Object.entries(S.mothers)) {
+    const m = lakeMesh('m-' + who, () => MD.waterbird(who));
+    m.position.set(mo.x, -0.05 + bobY(who.length), mo.z);
+    m.rotation.y = faceA(mo.a);
+  }
+  for (const f of S.friends) {
+    if (f.state === 'home') continue;
+    const r = lakeMesh(f.id + 'r', () => MD.raft(f.raft));
+    r.position.set(f.rx, -0.08 + bobY(f.ph), f.rz); r.rotation.y = f.ra;
+    const c = lakeMesh(f.id, () => MD.critter(f.kind));
+    if (f.state === 'adrift') { c.position.set(f.rx, 0.22 + bobY(f.ph), f.rz); c.rotation.y = f.ra + Math.sin(clock * 0.7 + f.ph) * 0.4; }
+    else if (f.state === 'aboard') {
+      // sitting up in the bow
+      const a = w.P.inBoat && w.P.b ? w.P.b.a : 0;
+      c.position.set(f.x + Math.cos(a) * 1.05, 0.25, f.z + Math.sin(a) * 1.05); c.rotation.y = faceA(a);
+      const h = S.homes[f.kind];
+      const mk = lakeMesh('home-' + f.kind, () => MD.homeMarker());
+      mk.position.set(h.x, w.heightAt(h.x, h.z), h.z);
+      const star = mk.getObjectByName('star'); if (star) { star.rotation.y = clock * 2; star.position.y = 1.6 + Math.sin(clock * 3) * 0.12; }
+    } else {
+      // a hop in an arc up the bank
+      const k = Math.min(1, f.t / 1.6);
+      c.position.set(f.x, w.heightAt(f.x, f.z) + Math.sin(k * Math.PI) * 0.9 + 0.1, f.z);
+    }
+  }
+  for (const t of S.tangled) {
+    const m = lakeMesh(t.id, () => { const g = MD.waterbird(t.kind); const tg = MD.tangle(); tg.name = 'tangle'; g.add(tg); return g; });
+    m.position.set(t.x, -0.05 + bobY(t.ph), t.z);
+    m.rotation.y = faceA(t.a);
+    const tg = m.getObjectByName('tangle'); if (tg) tg.visible = t.state === 'tangled';
+    if (t.state === 'tangled') {
+      if (t.p > 0) ringFor(t.id, t.p, t.x, 1.6, t.z);
+      m.rotation.z = Math.sin(clock * 9 + t.ph) * 0.12;       // flapping, stuck
+    } else m.rotation.z = 0;
+  }
+  // drop what has gone (picked up, home and grown, flown off)
+  for (const [id, m] of lakeMeshes) if (m.userData.seen !== clock) { lakeG.remove(m); lakeMeshes.delete(id); }
+  for (const [id, r] of rings) if (r.userData.seen !== clock) { lakeG.remove(r); r.geometry.dispose(); rings.delete(id); }
 }
 
 // ---------- the camera ----------
@@ -325,7 +428,12 @@ function animPerson(m, pose, t, speed = 1) {
       u.props.rod.visible = true; aR.rotation.x = -1.0 + Math.sin(t * 1.3) * 0.05; aL.rotation.x = -0.8;
       if (pose === 'boatfish') { u.body.position.y = -0.42; lL.rotation.x = lR.rotation.x = -1.45; }
       break;
-    case 'play': u.props.uke.visible = true; aR.rotation.x = -0.6 + Math.sin(t * 14) * 0.25; aL.rotation.x = -1.1; aL.rotation.z = 0.5; u.head.rotation.z = Math.sin(t * 2) * 0.12; break;
+    case 'play':
+      // sitting with the sketchbook on her knees, pencil moving, looking up now and then
+      u.body.position.y = -0.42; lL.rotation.x = lR.rotation.x = -1.45; u.props.sketch.visible = true;
+      aL.rotation.x = -0.9; aR.rotation.x = -0.95 + Math.sin(t * 7) * 0.08; aR.rotation.z = Math.sin(t * 5) * 0.08;
+      u.head.rotation.x = Math.sin(t * 0.5) > 0.6 ? -0.15 : 0.35;
+      break;
     case 'cook': u.props.pan.visible = true; aR.rotation.x = -0.9 + Math.sin(t * 6) * 0.15; break;
     case 'hammer': u.props.hammer.visible = true; aR.rotation.x = -1.6 + Math.abs(Math.sin(t * 6)) * 1.2; break;
     case 'chop': u.props.hammer.visible = true; aR.rotation.x = -2.4 + Math.abs(Math.sin(t * 4)) * 2.2; aL.rotation.x = -1.4 + Math.abs(Math.sin(t * 4)) * 1.2; break;
@@ -333,7 +441,15 @@ function animPerson(m, pose, t, speed = 1) {
     case 'eat': aR.rotation.x = -2.2 + Math.abs(Math.sin(t * 5)) * 0.4; aR.rotation.z = 0.4; break;
     case 'chat': aR.rotation.x = -0.5 + Math.sin(t * 3) * 0.3; aR.rotation.z = -0.3; u.head.rotation.x = Math.sin(t * 5) * 0.06; break;
     case 'swim': u.body.position.y = -1.1; u.body.rotation.x = 0.9; aL.rotation.x = Math.sin(t * 4) * 2; aR.rotation.x = -Math.sin(t * 4) * 2; lL.rotation.x = sw * 0.4; lR.rotation.x = -sw * 0.4; break;
-    case 'row': u.body.position.y = -0.42; lL.rotation.x = lR.rotation.x = -1.45; aL.rotation.x = aR.rotation.x = -1.1 + Math.sin(t * 3) * 0.5; break;
+    case 'row': {
+      // she sits facing the stern, as a rower does, and each arm follows its own oar
+      u.body.position.y = -0.42; lL.rotation.x = lR.rotation.x = -1.45;
+      const reach = (o) => (o.ph < 0 ? 0 : o.ph < PULL ? Math.sin(Math.PI / 2 * o.ph / PULL) : 1 - (o.ph - PULL) / (STROKE - PULL));
+      const k = (o) => -1.5 + reach(o) * 0.9;
+      aL.rotation.x = k(w.oars.R); aR.rotation.x = k(w.oars.L);
+      u.body.rotation.x = -0.12 + Math.max(reach(w.oars.L), reach(w.oars.R)) * 0.25;
+      break;
+    }
     default: break;
   }
 }
@@ -341,25 +457,39 @@ let strumT = 0;
 function animate(dt) {
   clock += dt;
   const P = w.P;
-  // Wes
+  // Isla
   const pose = poseOf();
-  wes.visible = !P.hidden;
-  const gy = P.inBoat ? 0.15 : w.heightAt(P.x, P.z);
-  wes.position.set(P.x, gy, P.z);
+  isla.visible = !P.hidden;
+  const gy = P.inBoat ? 0.1 : w.heightAt(P.x, P.z);
+  isla.position.set(P.x, gy, P.z);
   // turn smoothly toward where he faces
-  let d = P.face - wes.rotation.y; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
-  wes.rotation.y += d * Math.min(1, dt * 12);
-  animPerson(wes, pose, clock);
+  const faceTo = P.inBoat && pose === 'row' ? P.face + Math.PI : P.face;
+  let d = faceTo - isla.rotation.y; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
+  isla.rotation.y += d * Math.min(1, dt * 12);
+  animPerson(isla, pose, clock);
   if (pose === 'play' && !document.hidden) { strumT -= dt; if (strumT <= 0) { strum(); strumT = 0.9 + Math.random() * 0.4; } }
   // the boat
   const boatO = w.builds('boat').find((o) => o.done);
   boatMesh.visible = !!boatO;
   if (boatO) {
-    if (P.inBoat) { boatMesh.position.set(P.x, 0.0, P.z); boatMesh.rotation.y = wes.rotation.y; }
+    if (P.inBoat) { boatMesh.position.set(P.x, 0.0, P.z); boatMesh.rotation.y = P.face; }
     else { boatMesh.position.set(boatO.x, 0.0, boatO.z); boatMesh.rotation.y = boatO.rot || 0; }
     boatMesh.position.y = -0.18 + Math.sin(clock * 1.5) * 0.03;
+    // she rolls a little as she turns
+    boatMesh.rotation.z = P.inBoat && P.b ? Math.max(-0.08, Math.min(0.08, -P.b.w * 0.06)) : 0;
+    // each oar sweeps with its own stroke: forward to the catch, back through the pull, then
+    // feathered and carried forward again; shipped flat along the hull when she is ashore
     const oars = boatMesh.userData.oars;
-    if (oars) oars.children.forEach((o, i) => { o.rotation.y = P.inBoat && P.moving ? Math.sin(clock * 4) * 0.5 * (i ? 1 : -1) : 0; });
+    if (oars) oars.children.forEach((o, i) => {
+      const side = i ? 1 : -1;                         // child 0 is on -x (starboard), 1 on +x (port)
+      const st = side > 0 ? w.oars.L : w.oars.R;
+      if (!P.inBoat) { o.rotation.set(0, side * 1.2, 0); return; }
+      let sweep = 0.55, lift = 0;
+      if (st.ph >= 0 && st.ph < PULL) sweep = 0.55 - 1.1 * (st.ph / PULL);
+      else if (st.ph >= PULL) { sweep = -0.55 + 1.1 * ((st.ph - PULL) / (STROKE - PULL)); lift = 0.12; }
+      if (st.ph >= 0 && st.dir < 0) sweep = -sweep;
+      o.rotation.set(0, side * sweep, -side * lift);
+    });
   }
   // the line and bobber while fishing
   const c = P.cur;
@@ -369,10 +499,11 @@ function animate(dt) {
     const fx = P.x + Math.sin(P.face) * 3.4, fz = P.z + Math.cos(P.face) * 3.4;
     const dip = c.bite ? -0.18 + Math.sin(clock * 30) * 0.08 : Math.sin(clock * 2) * 0.03;
     bob.position.set(fx, dip, fz);
-    wes.updateMatrixWorld(true);
-    const tip = wes.userData.props.rod.getObjectByName('tip').getWorldPosition(new THREE.Vector3());
+    isla.updateMatrixWorld(true);
+    const tip = isla.userData.props.rod.getObjectByName('tip').getWorldPosition(new THREE.Vector3());
     line.geometry.setFromPoints([tip, bob.position.clone().add(new THREE.Vector3(0, 0.1, 0))]);
   }
+  syncLake();
   // hikers
   syncHikers();
   for (const h of w.hikers) {
@@ -411,7 +542,7 @@ function screenOf(x, y, z) {
   const r = canvas.getBoundingClientRect();
   return { x: (v.x + 1) / 2 * r.width, y: (1 - v.y) / 2 * r.height, z: v.z };
 }
-// what is under the point on the screen (canvas pixels): a hiker, Wes, a thing, or the ground or water
+// what is under the point on the screen (canvas pixels): a hiker, Isla, a thing, litter, or the ground or water
 function pickAt(px, py) {
   const r = canvas.getBoundingClientRect();
   ndc.set(px / r.width * 2 - 1, -(py / r.height) * 2 + 1);
@@ -427,7 +558,11 @@ function pickAt(px, py) {
     if (score < 1 && (!best || score + dist * 0.002 < best.score)) best = { obj, kind, score: score + dist * 0.002 };
   };
   for (const h of w.hikers) consider(h, h.x, w.heightAt(h.x, h.z) + 1, h.z, 0.8, 'hiker');
-  if (!w.P.hidden) consider(w.P, w.P.x, (w.P.inBoat ? 0 : w.heightAt(w.P.x, w.P.z)) + 1, w.P.z, 0.7, 'wes');
+  if (!w.P.hidden) consider(w.P, w.P.x, (w.P.inBoat ? 0 : w.heightAt(w.P.x, w.P.z)) + 1, w.P.z, 0.7, 'isla');
+  // the creatures on the water (tapping one says how to help it)
+  for (const y of w.S.young) if (y.state === 'lost' || y.state === 'startle') consider(y, y.x, 0.2, y.z, 0.7, 'creature');
+  for (const f of w.S.friends) if (f.state === 'adrift') consider(f, f.rx, 0.4, f.rz, 1, 'creature');
+  for (const t of w.S.tangled) if (t.state === 'tangled') consider(t, t.x, 0.4, t.z, 0.9, 'creature');
   const bestPerson = best;
   if (!bestPerson) {
     for (const o of w.things) {
@@ -447,9 +582,11 @@ function pickAt(px, py) {
         if (o.b === 'boat') { rad = 1.2; hy = 0.3; }
         if (o.b === 'dock' && o.done) { const e = o.deck[o.deck.length - 1]; consider(o, e.x + 0.5, 0.4, e.z + 0.5, 1.2, 'thing'); const m = o.deck[2]; consider(o, m.x + 0.5, 0.4, m.z + 0.5, 1.2, 'thing'); continue; }
       }
+      else if (o.k === 'ruin') { rad = 2; hy = 1.2; }
       const y = (o.k === 'wild' && o.sp === 'lily') || (o.k === 'build' && o.b === 'boat') ? 0 : w.heightAt(o.x, o.z);
       consider(o, o.x, y + hy, o.z, rad, 'thing');
     }
+    for (const l of w.S.litter) if (l.state === 'water' && Math.abs(l.x - cam.x) < 45 && Math.abs(l.z - cam.z) < 45) consider(l, l.x, 0.1, l.z, 0.6, 'thing');
   }
   // the ground or the water under the pointer
   const targets = [layers.ground && layers.ground.getObjectByName('ground'), layers.water && layers.water.userData.water].filter(Boolean);
@@ -469,11 +606,13 @@ const menu = $('dl-menu');
 function nameOf(o) {
   if (!o) return '';
   if (o.hiker) return `${o.name}, out for a walk`;
-  if (o === w.P) return 'Wes';
+  if (o === w.P) return 'Isla';
+  if (o.litter) return LITTER[o.kind].n[0].toUpperCase() + LITTER[o.kind].n.slice(1) + ' in the water';
+  if (o.k === 'ruin') return 'The old boathouse';
   if (o.k === 'tree') return o.stump ? 'A stump' : { pine: 'A pine', oak: 'An oak', birch: 'A silver birch', apple: 'An apple tree' }[o.sp];
   if (o.k === 'rock') return 'A boulder';
   if (o.k === 'wild') return WILD[o.sp].n + (o.ready ? '' : ' (picked)');
-  if (o.k === 'pickup') return { stick: 'Fallen sticks', pebble: 'Stones', drift: 'Driftwood', mushroom: 'Chanterelles' }[o.sp];
+  if (o.k === 'pickup') return { stick: 'Fallen sticks', pebble: 'Stones', drift: 'Driftwood', mushroom: 'Chanterelles', flotsam: 'Washed up on the beach' }[o.sp];
   if (o.k === 'tent') return 'Your tent';
   if (o.k === 'mailbox') return 'The mailbox';
   if (o.k === 'signal') return 'The big rock (one bar of signal)';
@@ -500,17 +639,28 @@ function tap(px, py) {
   closePanelIfTransient();
   if (placing) { placeTap(px, py); return; }
   const { best, point } = pickAt(px, py);
-  if (best && best.kind === 'wes') {
-    const opts = [
-      { verb: 'play', label: 'Play the ukulele', ok: true, run: () => w.act('play') },
-      { verb: 'eat', label: 'Open the pack', ok: true, run: () => openPanel('pack') },
-    ];
+  if (best && best.kind === 'isla') {
+    const opts = [];
+    if (w.P.inBoat) {
+      const land = w.landing();
+      opts.push({ verb: 'land', label: 'Step ashore', ok: !!land, why: 'Row right up to the bank first', run: () => ashore() });
+      opts.push({ verb: 'fish', label: 'Cast a line', ok: w.boatSpeed() <= 1.2, why: 'Let her drift to a stop first', run: () => w.act('fish') });
+    }
+    opts.push({ verb: 'play', label: 'Sketch the view', ok: true, run: () => w.act('play') });
+    opts.push({ verb: 'eat', label: 'Open the pack', ok: true, run: () => openPanel('pack') });
     if (w.P.queue.length || w.P.cur) opts.push({ verb: 'remove', label: 'Stop everything', ok: true, run: () => { w.clearQueue(); w.cancel(); } });
-    return showMenu(px, py, 'Wes', opts);
+    return showMenu(px, py, 'Isla', opts);
+  }
+  if (best && best.kind === 'creature') {
+    const o = best.obj;
+    if (o.kind in YOUNG) toast(`${o.kind === 'duckling' ? '🐥' : '🦢'} A lost ${YOUNG[o.kind].n}. Row up gently and wait beside it: it will follow the boat home to its mother.`);
+    else if (o.kind in FRIENDS) toast(`🪵 ${FRIENDS[o.kind].n[0].toUpperCase() + FRIENDS[o.kind].n.slice(1)}, adrift. Come alongside slowly and it will hop aboard.`);
+    else toast(`🪢 ${TANGLED[o.kind][0].toUpperCase() + TANGLED[o.kind].slice(1)} caught in fishing line. Stop beside it and hold Untangle.`);
+    return;
   }
   if (best) {
     const o = best.obj;
-    const raw = w.options(o.hiker ? o : o.id);
+    const raw = w.options(o.hiker || o.litter ? o : o.id);
     const opts = raw.map((q) => ({ ...q, run: () => w.act(q.verb, q.id, q.arg) }));
     // a pickup or a ripe plant with one thing to do just gets done
     if (opts.length === 1 && opts[0].ok && (o.k === 'pickup' || o.k === 'wild')) { opts[0].run(); sfx('click'); hud(true); return; }
@@ -520,12 +670,22 @@ function tap(px, py) {
   if (point && point.inside) {
     const { x, z, wet } = point;
     let opts;
-    if (w.P.inBoat) opts = wet ? [{ verb: 'go', label: 'Row here', ok: true, run: () => w.act('go', null, null, { x, z }) }, { verb: 'fish', label: 'Fish out here', ok: true, run: () => w.act('fish', null, null, { x, z }) }]
-      : [{ verb: 'land', label: 'Row ashore here', ok: true, run: () => w.act('land', null, null, { x, z }) }];
-    else if (wet) opts = [{ verb: 'fish', label: 'Fish from the shore', ok: true, run: () => w.act('fish', null, null, { x, z }) }, { verb: 'swim', label: 'Swim and wash', ok: true, run: () => w.act('swim', null, null, { x, z }) }];
+    if (w.P.inBoat) {
+      const land = w.landing();
+      opts = [{ verb: 'fish', label: 'Cast a line', ok: w.boatSpeed() <= 1.2, why: 'Let her drift to a stop first', run: () => w.act('fish') }];
+      if (land) opts.unshift({ verb: 'land', label: 'Step ashore', ok: true, run: () => ashore() });
+      return showMenu(px, py, wet ? 'Out on the lake' : 'The bank', opts);
+    }
+    if (wet) opts = [{ verb: 'fish', label: 'Fish from the shore', ok: true, run: () => w.act('fish', null, null, { x, z }) }, { verb: 'swim', label: 'Go for a wild swim', ok: true, run: () => w.act('swim', null, null, { x, z }) }];
     else { w.act('go', null, null, { x, z }); sfx('click'); hud(true); return; }
-    showMenu(px, py, wet ? 'The lake' : 'The shore', opts);
+    showMenu(px, py, 'The lake', opts);
   }
+}
+function ashore() {
+  const r = w.ashore();
+  if (!r.ok) { toast(r.why); sfx('none'); }
+  hud(true);
+  return r;
 }
 
 // ---------- pointer: tap, drag to turn, pinch to zoom ----------
@@ -534,12 +694,13 @@ let drag = null, pinch = null;
 canvas.addEventListener('pointerdown', (e) => {
   canvas.focus({ preventScroll: true });
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  canvas.setPointerCapture(e.pointerId);
+  try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* a synthetic pointer has nothing to capture */ }
   if (pointers.size === 2) {
     const [a, b] = [...pointers.values()];
     pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), dist: cam.dist, ang: Math.atan2(b.y - a.y, b.x - a.x), yaw: cam.yaw };
     drag = null;
-  } else drag = { x: e.clientX, y: e.clientY, yaw: cam.yaw, pitch: cam.pitch, moved: 0, button: e.button };
+  } else drag = { x: e.clientX, y: e.clientY, cx: e.clientX, cy: e.clientY, t0: performance.now(), yaw: cam.yaw, pitch: cam.pitch, moved: 0, button: e.button, rowing: false };
+  if (e.pointerType !== 'mouse') markTouch();
 });
 canvas.addEventListener('pointermove', (e) => {
   if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -552,6 +713,8 @@ canvas.addEventListener('pointermove', (e) => {
   }
   if (drag) {
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    drag.cx = e.clientX; drag.cy = e.clientY;
+    if (drag.rowing) return;                   // a finger held on the water steers the boat, not the view
     drag.moved = Math.max(drag.moved, Math.hypot(dx, dy));
     if (drag.moved > 6) {
       cam.yaw = drag.yaw - dx * 0.008;
@@ -564,7 +727,8 @@ function endPointer(e) {
   const was = drag;
   pointers.delete(e.pointerId);
   if (pointers.size < 2) pinch = null;
-  if (was && was.moved <= 6 && pointers.size === 0 && e.type === 'pointerup') {
+  if (was && was.rowing) { w.row({}); }
+  else if (was && was.moved <= 6 && pointers.size === 0 && e.type === 'pointerup') {
     const r = canvas.getBoundingClientRect();
     tap(e.clientX - r.left, e.clientY - r.top);
   }
@@ -581,8 +745,13 @@ const held = new Set();
 window.addEventListener('keydown', (e) => {
   if (e.target.closest && e.target.closest('input, textarea, dialog[open]')) return;
   if (MOVE_KEYS[e.code]) { held.add(e.code); e.preventDefault(); closeMenu(); return; }
-  if (e.code === 'Space') { e.preventDefault(); if (w.P.cur && w.P.cur.bite) reel(); else nearest(); return; }
-  if (e.code === 'KeyE') { if (w.P.cur && w.P.cur.bite) reel(); else nearest(); return; }
+  if (e.code === 'Space' || e.code === 'KeyE') {
+    e.preventDefault();
+    if (w.P.cur && w.P.cur.bite) reel();
+    else if (w.P.inBoat) { if (e.repeat) return; if (w.nearHelp()) helpKey = true; else if (w.landing()) ashore(); else w.act('fish'); }
+    else nearest();
+    return;
+  }
   if (e.code === 'Escape') { if (!menu.hidden) closeMenu(); else if (placing) stopPlacing(); else if (!$('dl-panel').hidden) closePanel(); else { w.clearQueue(); w.cancel(); } return; }
   if (e.code === 'KeyB') togglePanel('build');
   if (e.code === 'KeyI' || e.code === 'Tab') { e.preventDefault(); togglePanel('pack'); }
@@ -591,9 +760,9 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'BracketLeft' || e.code === 'KeyQ') cam.yaw -= 0.3;
   if (e.code === 'BracketRight') cam.yaw += 0.3;
 });
-window.addEventListener('keyup', (e) => held.delete(e.code));
-window.addEventListener('blur', () => held.clear());
-// E: the first thing Wes can do with whatever is nearest him
+window.addEventListener('keyup', (e) => { held.delete(e.code); if (e.code === 'Space' || e.code === 'KeyE') helpKey = false; });
+window.addEventListener('blur', () => { held.clear(); helpKey = false; });
+// E: the first thing Isla can do with whatever is nearest her
 function nearest() {
   let best = null, bd = 2.6;
   for (const o of w.things) {
@@ -603,8 +772,33 @@ function nearest() {
   if (best) { w.act(best.q.verb, best.q.id, best.q.arg); sfx('click'); }
   else toast('Nothing to do right here');
 }
+// ---------- rowing ----------
+// A/← pulls the right-hand oar and brings her round to the left, D/→ the other way; W pulls
+// both (with A or D held too the inside oar rests, so she turns while making way); S backs
+// water. The on-screen oars hold PadLeft / PadRight / PadBack in the same set. A finger (or
+// the mouse) held still on the water rows toward it, through the sim's pilot.
+let helpKey = false, helpBtn = false, lastAfloat = false;
+function rowTick() {
+  const P = w.P;
+  if (P.inBoat !== lastAfloat) {
+    lastAfloat = P.inBoat; document.body.classList.toggle('afloat', P.inBoat);
+    if (P.inBoat && !w.S.rowedOnce) { w.S.rowedOnce = 1; toast(hasTouchNow() ? '🚣 Hold an oar to turn that way, both to row ahead. Or hold a finger on the water.' : '🚣 A and D pull one oar and turn her, W pulls both, S backs water. Or hold the mouse on the water.'); }
+  }
+  if (!P.inBoat) { w.help(false); return; }
+  w.help(helpKey || helpBtn);
+  if (drag && !drag.rowing && pointers.size === 1 && drag.moved <= 6 && drag.button === 0 && (performance.now() - drag.t0) / 1000 > HOLD_ROW) { drag.rowing = true; closeMenu(); }
+  if (drag && drag.rowing) {
+    const r = canvas.getBoundingClientRect();
+    const { point } = pickAt(drag.cx - r.left, drag.cy - r.top);
+    if (point) { w.row(w.pilot(point.x, point.z)); return; }
+  }
+  const k = (c) => held.has(c);
+  const fwd = k('KeyW') || k('ArrowUp'), left = k('KeyA') || k('ArrowLeft') || k('PadLeft'), right = k('KeyD') || k('ArrowRight') || k('PadRight');
+  const back = k('KeyS') || k('ArrowDown') || k('PadBack');
+  w.row({ L: right || (fwd && !left), R: left || (fwd && !right), back });
+}
 function steerTick(dt) {
-  if (!held.size) return;
+  if (!held.size || w.P.inBoat) return;
   let x = 0, y = 0;
   for (const k of held) { x += MOVE_KEYS[k][0]; y += MOVE_KEYS[k][1]; }
   if (!x && !y) return;
@@ -618,6 +812,28 @@ function reel() {
   return r;
 }
 $('dl-reel').addEventListener('click', reel);
+
+// the on-screen oars and the boat's buttons
+function markTouch() { document.body.classList.add('has-touch'); }
+const hasTouchNow = () => document.body.classList.contains('has-touch');
+if (hasTouch) markTouch();
+for (const b of document.querySelectorAll('[data-pad]')) {
+  const pad = b.dataset.pad;
+  const down = (e) => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (err) { /* synthetic */ } held.add(pad); b.classList.add('held'); markTouch(); };
+  const up = () => { held.delete(pad); b.classList.remove('held'); };
+  b.addEventListener('pointerdown', down);
+  b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('lostpointercapture', up);
+  b.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+$('btn-ashore').addEventListener('click', () => ashore());
+$('btn-cast').addEventListener('click', () => { w.act('fish'); hud(true); });
+{
+  const ub = $('btn-untangle');
+  const down = (e) => { e.preventDefault(); try { ub.setPointerCapture(e.pointerId); } catch (err) { /* synthetic */ } helpBtn = true; ub.classList.add('held'); };
+  const up = () => { helpBtn = false; ub.classList.remove('held'); };
+  ub.addEventListener('pointerdown', down);
+  ub.addEventListener('pointerup', up); ub.addEventListener('pointercancel', up); ub.addEventListener('lostpointercapture', up);
+}
 
 // ---------- placing a build ----------
 let placing = null;
@@ -673,7 +889,7 @@ function commitPlace() {
   if (!r.ok) { toast(r.why); sfx('none'); return; }
   const o = r.thing;
   stopPlacing();
-  if (!o.done) { toast(`${BUILDS[o.b].i} Marked out. Wes will get to work on it.`); w.act('build', o.id); }
+  if (!o.done) { toast(`${BUILDS[o.b].i} Marked out. Isla will get to work on it.`); w.act('build', o.id); }
   hud(true);
 }
 $('btn-rotate').addEventListener('click', () => { if (placing) { placing.rot = (placing.rot + 1) % 2; refreshGhost(); } });
@@ -716,8 +932,8 @@ function renderPanel() {
   if (panelK === 'pack') {
     const ks = Object.keys(S.inv).sort((a, b) => (item(a)?.tags[0] || '').localeCompare(item(b)?.tags[0] || '') || a.localeCompare(b));
     h += head('The pack');
-    h += `<p>$${S.money} · ${Object.keys(S.tools).length ? 'Tools: ' + Object.keys(S.tools).map((t) => SHOP_BY[t].i + ' ' + SHOP_BY[t].n).join(', ') : 'A rod, a trowel, a hammer, a watering can and a ukulele'}</p>`;
-    h += `<div class="dl-row"><button class="dl-btn" data-act="play">🎶 Play the ukulele</button>${w.needsFor(CRAFTS.bouquet.in) ? '<button class="dl-btn" data-act="bouquet">💐 Tie a bouquet</button>' : ''}</div>`;
+    h += `<p>$${S.money} · ${Object.keys(S.tools).length ? 'Tools: ' + Object.keys(S.tools).map((t) => SHOP_BY[t].i + ' ' + SHOP_BY[t].n).join(', ') : 'A rod, a trowel, a hammer, a watering can, a swimming towel and a sketchbook'}</p>`;
+    h += `<div class="dl-row"><button class="dl-btn" data-act="play">✏️ Sketch the view</button>${w.needsFor(CRAFTS.bouquet.in) ? '<button class="dl-btn" data-act="bouquet">💐 Tie a bouquet</button>' : ''}</div>`;
     h += '<h4>In the pack</h4><div class="dl-grid">' + (ks.length ? ks.map((k) => {
       const it = item(k);
       const eat = it && it.food;
@@ -725,7 +941,7 @@ function renderPanel() {
     }).join('') : '<p>Empty. Pick something up!</p>') + '</div>';
   } else if (panelK === 'build') {
     h += head('Build');
-    h += '<p>Camp things go where you tap. The house goes on its plot, in order: frame, cabin, then rooms.</p><div class="dl-grid">';
+    h += '<p>Camp things go where you tap. The house goes on its plot, in order: frame, cabin, then rooms. The dock and the boat open up the lake.</p><div class="dl-grid">';
     for (const b of BUILD_KEYS) {
       const spec = BUILDS[b];
       const st = w.started(b) && spec.one;
@@ -738,6 +954,7 @@ function renderPanel() {
   } else if (panelK === 'journal') {
     h += head('Journal');
     h += '<h4>Things to do</h4>' + GOALS.map((g) => `<div class="dl-goal ${S.goals.includes(g.k) ? 'done' : ''}">${S.goals.includes(g.k) ? '✔️' : '◻️'} ${g.n}</div>`).join('');
+    h += `<h4>The lake</h4><p>${S.stats.tidied} bits of litter out of the water · ${S.stats.young} young home to their mothers · ${S.stats.friends} little animals ferried home · ${S.stats.freed} birds freed from fishing line${S.found.length ? ' · found: ' + S.found.map((k) => ({ far: 'the far shore', boathouse: 'the old boathouse', orchard: 'the wild orchard', cove: 'the cove' }[k])).join(', ') : ''}</p>`;
     h += `<h4>So far</h4><p>${S.stats.fish} fish caught · ${S.stats.cooked} things cooked · ${S.stats.crafted} made · ${S.stats.sold} sold at the stall for $${S.stats.earned} · ${S.stats.chats} chats on the path</p>`;
   } else if (panelK === 'cook') {
     const o = w.get(panelD.id);
@@ -749,7 +966,7 @@ function renderPanel() {
       h += `<button class="dl-card" data-act="cook" data-k="${r}" ${why ? 'aria-disabled="true"' : ''}><span class="ic">${ITEMS[r].i}</span><span><b>${ITEMS[r].n}</b><small>${inCost(spec.in)}${ITEMS[r].food ? ` · +${ITEMS[r].food.hunger} food` : ''} · ~$${ITEMS[r].v}</small></span></button>`;
     }
     h += '</div>';
-    if (w.inspired()) h += '<p>✨ Wes is Inspired: what he cooks now is fine, and sells for more.</p>';
+    if (w.inspired()) h += '<p>✨ Isla is Inspired: what she cooks now is fine, and sells for more.</p>';
   } else if (panelK === 'craft') {
     const o = w.get(panelD.id);
     h += head('The workbench') + '<div class="dl-grid">';
@@ -758,7 +975,7 @@ function renderPanel() {
       h += `<button class="dl-card" data-act="craft" data-k="${r}" ${why ? 'aria-disabled="true"' : ''}><span class="ic">${ITEMS[r].i}</span><span><b>${ITEMS[r].n}</b><small>${inCost(spec.in)} · ~$${ITEMS[r].v}</small></span></button>`;
     }
     h += '</div>';
-    if (w.inspired()) h += '<p>✨ Wes is Inspired: what he makes now is fine work.</p>';
+    if (w.inspired()) h += '<p>✨ Isla is Inspired: what she makes now is fine work.</p>';
   } else if (panelK === 'stall') {
     const st = w.stallOf();
     if (!st) { closePanel(); return; }
@@ -838,6 +1055,19 @@ function hud(force = false) {
     $('dl-queue').innerHTML = items.map((i, k) => `<li class="${i.cur ? 'now' : ''}" data-q="${i.cur ? -1 : k - (P.cur ? 1 : 0)}" title="Tap to drop this">${VERB_ICON[i.verb] || '•'} ${esc(i.label)}${i.t != null ? `<span class="bar"><i style="width:${Math.round(i.t * 100)}%"></i></span>` : ''}<span class="x">✕</span></li>`).join('');
   }
   $('dl-reel').hidden = !(P.cur && P.cur.bite);
+  // the boat's bar: what is in the hold and following, and what she can do from here
+  $('rw-boatbar').hidden = !P.inBoat;
+  if (P.inBoat) {
+    const aboard = S.friends.filter((f) => f.state === 'aboard').map((f) => ({ hedgehog: '🦔', mouse: '🐭', rabbit: '🐇' }[f.kind]));
+    const following = S.chain.length;
+    $('rw-hold').textContent = `🗑️ ${w.holdWeight()}/${HOLD_CAP}` + (following ? ` · ${following} following` : '') + (aboard.length ? ` · ${aboard.join('')} aboard` : '');
+    $('btn-ashore').disabled = !w.landing();
+    const fishing = P.cur && (P.cur.verb === 'fish');
+    $('btn-cast').disabled = fishing || w.boatSpeed() > 1.2;
+    const bird = w.nearHelp();
+    $('btn-untangle').hidden = !bird;
+    if (bird) $('btn-untangle').innerHTML = `🪢 Hold${hasTouchNow() ? '' : ' E'} to untangle the ${bird.kind}`;
+  }
   if (panelK && ['pack', 'stall', 'journal'].includes(panelK) && force) renderPanel();
 }
 function labelOf(j) {
@@ -874,7 +1104,7 @@ function soundUi() { $('btn-sound').setAttribute('aria-pressed', String(audio.on
 $('btn-sound').addEventListener('click', () => { audio.toggle(); soundUi(); });
 $('btn-help').addEventListener('click', () => $('dl-help').showModal());
 $('btn-new').addEventListener('click', () => {
-  if (!confirm('Leave this lake and start again somewhere new? Wes keeps nothing.')) return;
+  if (!confirm('Leave this lake and start again somewhere new? Isla keeps nothing.')) return;
   const s = newSeed(); writeSeed(s);
   start(s, true);
 });
@@ -903,6 +1133,7 @@ const loop = fixedLoop({
   hz: 30,
   step(dt) {
     steerTick(dt);
+    rowTick();
     w.step(dt);
   },
   render() {
@@ -930,13 +1161,14 @@ const saved = SAVE.load();
 start(urlSeed != null ? urlSeed : saved ? saved.S.seed : newSeed());
 loop.start();
 
-expose('__lake', {
-  w, scene, camera, layers, cam, loop,
+expose('__reed', {
+  w, scene, camera, layers, cam, loop, lakeMeshes,
+  get drag() { return drag; },
   get hikers() { return hikerMeshes; },
   get placing() { return placing; },
   frame: (dt) => frame(dt),
   // run the world on n game hours, in big steps, then draw
   fast(hours) { const steps = Math.ceil(hours * 24 / 0.25); for (let i = 0; i < steps; i++) { if (w.P.cur && w.P.cur.bite) w.reel(); w.step(0.25); } frame(); },
-  pickAt, tap, openPanel, closePanel, startPlacing, commitPlace, rebuild,
+  pickAt, tap, openPanel, closePanel, startPlacing, commitPlace, rebuild, ashore, screenOf,
   text: () => w.text(),
 });

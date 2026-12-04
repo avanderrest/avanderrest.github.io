@@ -1,14 +1,15 @@
-/* Driftwood Lake: the things in the world, as data. What every item is worth, what the
-   campfire and the workbench make, what the laptop can order, what each build costs, and
-   the words the hikers leave. No page access; sim.js, view.js and the tests all read it.
+/* Reedwater: the things in the world, as data. What every item is worth, what the campfire
+   and the workbench make, what the laptop can order, what each build costs, the litter and
+   the creatures out on the lake, and the words the hikers leave. No page access; sim.js,
+   view.js and the tests all read it.
 
-   Item keys are plain words. A cooked or crafted thing made while Wes is Inspired is
+   Item keys are plain words. A cooked or crafted thing made while Isla is Inspired is
    "fine" and carries a trailing '*' on its key ('jam*'); base() strips it. */
 
 // ---------- the world ----------
-export const W = 96, H = 96;                    // the map, in one-unit cells
+export const W = 160, H = 146;                  // the map, in one-unit cells; the lake runs across it
 export const SEC_PER_HOUR = 24;                 // real seconds to a game hour: a waking day is about seven minutes
-export const SLEEP_WARP = 14;                   // how much faster the night runs while Wes sleeps
+export const SLEEP_WARP = 14;                   // how much faster the night runs while Isla sleeps
 export const WAKE = 6, DARK = 20.5, LIGHT = 5.5;
 export const START = { money: 40, hour: 8 };
 
@@ -48,6 +49,11 @@ export const ITEMS = {
   jar: { n: 'Jam jar', i: '🫙', v: 1, tags: ['supply'] },
   flour: { n: 'Flour', i: '🥡', v: 1, tags: ['supply'] },
   tarp: { n: 'Tarp', i: '⛺', v: 8, tags: ['supply'] },
+  rope: { n: 'Rope', i: '🪢', v: 2, tags: ['supply', 'salvage'] },
+  // salvage: what the litter fished out of the lake turns into
+  bottle: { n: 'Old bottles', i: '🍾', v: 0, tags: ['salvage'] },
+  scrap: { n: 'Scrap metal', i: '🥫', v: 0, tags: ['salvage'] },
+  tyre: { n: 'Old tyre', i: '🛞', v: 0, tags: ['salvage'] },
   // cooked
   grilledFish: { n: 'Grilled fish', i: '🍢', v: 11, tags: ['cooked'], food: { hunger: 36, fun: 3 } },
   roastMushrooms: { n: 'Roast chanterelles', i: '🍳', v: 12, tags: ['cooked'], food: { hunger: 24, fun: 4 } },
@@ -66,6 +72,7 @@ export const ITEMS = {
   spoon: { n: 'Carved spoon', i: '🥄', v: 10, tags: ['crafted'] },
   chime: { n: 'Driftwood chime', i: '🎐', v: 18, tags: ['crafted'] },
   birdhouse: { n: 'Bird house', i: '🐦', v: 24, tags: ['crafted'] },
+  bottleLamp: { n: 'Bottle lantern', i: '🏮', v: 15, tags: ['crafted'] },
 };
 export const base = (k) => (k && k.endsWith('*') ? k.slice(0, -1) : k);
 export const isFine = (k) => !!k && k.endsWith('*');
@@ -124,10 +131,15 @@ export const CRAFTS = {
   spoon: { in: { wood: 1 } },
   chime: { in: { wood: 1, stone: 3 } },
   birdhouse: { in: { wood: 2, nails: 2 } },
+  bottleLamp: { in: { bottle: 1, scrap: 1 } },
+  // salvage made good: what the lake gives back saves a trip to the laptop
+  nails: { in: { scrap: 2 }, makes: 8 },
+  glass: { in: { bottle: 4 }, makes: 1 },
+  rope: { in: { reed: 6 }, makes: 2 },
 };
 
 // ---------- the laptop ----------
-// what can be ordered: price for a pack of n; tool: a thing Wes keeps (no stack); needs: a
+// what can be ordered: price for a pack of n; tool: a thing Isla keeps (no stack); needs: a
 // build that must stand first. A parcel comes to the mailbox by the path three hours later.
 export const SHOP = [
   { k: 'carrotSeed', n: 'Carrot seeds', i: '🥕', price: 2, tab: 'seeds' },
@@ -142,6 +154,7 @@ export const SHOP = [
   { k: 'flour', n: 'Flour ×3', i: '🥡', price: 4, n10: 3, tab: 'supplies' },
   { k: 'feed', n: 'Chicken feed ×6', i: '🌽', price: 4, n10: 6, tab: 'supplies' },
   { k: 'tarp', n: 'Tarp', i: '⛺', price: 12, tab: 'supplies' },
+  { k: 'rope', n: 'Rope ×2', i: '🪢', price: 4, n10: 2, tab: 'supplies' },
   { k: 'axe', n: 'Axe', i: '🪓', price: 22, tool: true, tab: 'tools' },
   { k: 'pick', n: 'Pickaxe', i: '⛏️', price: 26, tool: true, tab: 'tools' },
   { k: 'goodRod', n: 'Carbon rod', i: '🎣', price: 30, tool: true, tab: 'tools' },
@@ -168,7 +181,8 @@ export const BUILDS = {
   bed: { n: 'Garden bed', i: '🌱', cost: { stick: 4, stone: 2 }, hours: 0, at: 'free', size: [2, 2], tier: 0 },
   stall: { n: 'Honesty stall', i: '🪧', cost: { wood: 4, stick: 4 }, hours: 1, at: 'path', size: [2, 1], tier: 0, one: true },
   workbench: { n: 'Workbench', i: '🪚', cost: { wood: 4, stone: 2 }, hours: 0, at: 'free', size: [2, 1], tier: 0, one: true },
-  hammock: { n: 'Hammock', i: '🌴', cost: { wood: 3, tarp: 1 }, hours: 1, at: 'free', size: [3, 1], tier: 1, one: true },
+  hammock: { n: 'Hammock', i: '🌴', cost: { wood: 3, rope: 3 }, hours: 1, at: 'free', size: [3, 1], tier: 1, one: true },
+  swing: { n: 'Tyre swing', i: '🛞', cost: { tyre: 1, rope: 2, wood: 2 }, hours: 1, at: 'free', size: [2, 2], tier: 1, one: true },
   coop: { n: 'Chicken coop', i: '🐔', cost: { wood: 8, nails: 6 }, hours: 2, at: 'free', size: [3, 3], tier: 1, one: true },
   dock: { n: 'Dock', i: '🛶', cost: { wood: 10, nails: 8 }, hours: 3, at: 'shore', size: [2, 6], tier: 1, one: true },
   boat: { n: 'Rowing boat', i: '🚣', cost: { wood: 14, nails: 10, $: 30 }, hours: 5, at: 'dock', tier: 2, one: true, needs: 'dock' },
@@ -205,7 +219,11 @@ export const MOODLETS = {
   lovelyView: { n: 'Lovely view of the lake', v: 6, h: 4 },
   realBed: { n: 'Slept in a real bed', v: 7, h: 10 },
   stiff: { n: 'Stiff from the tent', v: -4, h: 4 },
-  swim: { n: 'Fresh from a swim', v: 5, h: 3 },
+  swim: { n: 'Fresh from a wild swim', v: 7, h: 4 },
+  helped: { n: 'Helped a little one home', v: 6, h: 5 },
+  sketched: { n: 'Filled a page of the sketchbook', v: 5, h: 4 },
+  tidy: { n: 'The lake looks cleaner', v: 3, h: 3 },
+  far: { n: 'Found somewhere new', v: 6, h: 5 },
   chat: { n: 'Had a good chat', v: 5, h: 4 },
   bigOne: { n: 'Caught a big one!', v: 7, h: 3 },
   note: { n: 'Someone left a kind note', v: 5, h: 5 },
@@ -231,7 +249,8 @@ export const NOTES = [
   'Honesty boxes give me hope. Keep going!',
   'Took two, paid for three. You earned it.',
   'Your cabin is looking great!',
-  'Saw you fishing at dawn, very peaceful.',
+  'Saw you swimming at dawn. Brave!',
+  'Thank you for clearing the bottles out of the lake.',
   'Sorry, only had coins. It was delicious.',
   'This is the highlight of my hike.',
   'We will come back next weekend!',
@@ -239,9 +258,10 @@ export const NOTES = [
   'Smells amazing round here.',
 ];
 export const CHATS = [
-  'Lovely spot you have here.', 'Is that a ukulele? Play us something!', 'How long have you been out here?',
+  'Lovely spot you have here.', 'Is that a sketchbook? Can I see?', 'How long have you been out here?', 'You swim in that? It must be freezing!',
   'The lake looks so still today.', 'Any bites this morning?', 'I would trade my desk for this in a heartbeat.',
   'Heard there are golden carp out by the island.', 'My grandad built a cabin like that once.',
+  'Someone says there is an old boathouse on the far shore.', 'Saw a duck with only half her ducklings this morning.',
   'Wi-fi out here? Only on the big rock, right?', 'Your hens look very content.',
 ];
 export const HIKER_COLS = ['#d0643f', '#3f7fd0', '#5aa15a', '#c9a13a', '#8f5bb8', '#e48aa0', '#2f8f8a', '#7a6d5c', '#e07a2f'];
@@ -261,6 +281,43 @@ export const GOALS = [
   { k: 'coop', n: 'Build a coop and order a hen', test: (w) => w.hens() > 0 },
   { k: 'cabin', n: 'Finish the cabin and sleep in a real bed', test: (w) => w.has('cabin') },
   { k: 'dock', n: 'Build a dock out into the lake', test: (w) => w.has('dock') },
+  { k: 'wade', n: 'Swim out for a bit of litter by the shore', test: (w) => w.S.stats.tidied > 0 },
   { k: 'boat', n: 'Build a boat and row to the island', test: (w) => w.S.stats.island > 0 },
+  { k: 'far', n: 'Row across and land on the far shore', test: (w) => w.S.found.includes('far') },
+  { k: 'boathouse', n: 'Find the old boathouse', test: (w) => w.S.found.includes('boathouse') },
+  { k: 'young', n: 'Lead a lost duckling or cygnet home to its mother', test: (w) => w.S.stats.young > 0 },
+  { k: 'friend', n: 'Ferry a little animal home from a drifting log', test: (w) => w.S.stats.friends > 0 },
+  { k: 'tangle', n: 'Free a bird caught in fishing line', test: (w) => w.S.stats.freed > 0 },
+  { k: 'salvage', n: 'Make nails or glass from salvage at the workbench', test: (w) => w.S.stats.salvaged > 0 },
   { k: 'rooms', n: 'Add a porch, kitchen, bathroom, bedroom and loft', test: (w) => ['porch', 'kitchen', 'bathroom', 'bedroom', 'loft'].every((k) => w.has(k)) },
 ];
+
+// ---------- out on the lake ----------
+// Litter drifts about until the boat sweeps it up (or Isla swims out for it near the shore);
+// each piece is salvage once it is ashore. w: how much room it takes in the boat's hold.
+export const LITTER = {
+  bottle: { n: 'a bottle', w: 1, gives: { bottle: 1 } },
+  can: { n: 'a drinks can', w: 1, gives: { scrap: 1 } },
+  crisps: { n: 'a crisp packet', w: 1, gives: {} },
+  net: { n: 'a tangle of old net', w: 1, gives: { rope: 1 } },
+  crate: { n: 'a broken crate', w: 2, gives: { wood: 2, nails: 2 } },
+  boot: { n: 'a lost welly', w: 1, gives: {} },
+  tyre: { n: 'an old tyre', w: 2, gives: { tyre: 1 } },
+};
+export const LITTER_MIX = ['bottle', 'bottle', 'bottle', 'can', 'can', 'can', 'crisps', 'crisps', 'net', 'net', 'crate', 'crate', 'boot', 'tyre'];
+export const HOLD_CAP = 8;
+// the young and their mothers; little animals adrift and where they live; birds in fishing line
+export const YOUNG = { duckling: { mother: 'duck', n: 'duckling' }, cygnet: { mother: 'swan', n: 'cygnet' } };
+export const FRIENDS = {
+  hedgehog: { n: 'the hedgehog', raft: 'log' },
+  mouse: { n: 'the field mouse', raft: 'crate' },
+  rabbit: { n: 'the rabbit', raft: 'branch' },
+};
+export const TANGLED = { coot: 'a coot', goose: 'a goose', heron: 'a heron' };
+// places worth rowing to: a toast and a moodlet the first time Isla lands there
+export const SPOTS = {
+  far: '🌲 The far shore. Nobody comes here but the herons.',
+  boathouse: '🏚️ An old boathouse, roof half in. There might be something useful inside.',
+  orchard: '🍎 An old orchard gone wild, apples nobody has picked in years.',
+  cove: '🏖️ A sandy cove. Everything the lake loses washes up here.',
+};

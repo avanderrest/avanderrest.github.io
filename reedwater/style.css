@@ -1,10 +1,10 @@
-/* Driftwood Lake — the lake fills the page under the topbar. Needs sit bottom left, the mood
+/* Reedwater (from Driftwood Lake's page) — the lake fills the page under the topbar. Needs sit bottom left, the mood
    top right, the queue top left, the menus bottom right; a panel (pack, build, cook, the
    laptop, the stall) slides up from the bottom, and a tap opens a little menu where you tapped. */
 
 :root {
-  --paper: #fbf5ea;
-  --paper-2: #f3e9d6;
+  --paper: #f7f6ec;
+  --paper-2: #ebeedd;
   --edge: #e0d2b8;
   --ink: #3b2f26;
   --ink-soft: #7d6a58;
@@ -213,4 +213,84 @@ body {
   .dl-mood.open ul { display: block; }
   .dl-queue { top: 64px; max-width: calc(100% - 20px); }
   .dl-panel { max-height: 78%; bottom: 6px; }
+}
+
+/* ---------- out in the boat ----------
+   The boat's bar sits bottom centre between the needs and the menus. On a touch screen the
+   oars take the bottom corners (body.has-touch, from any-pointer: coarse or the first touch
+   or pen), so afloat the needs and the menus rise above them. */
+.rw-boatbar {
+  position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 11;
+  display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: center;
+  background: var(--card); border: 1px solid var(--edge); border-radius: var(--radius); padding: 6px 8px;
+  max-width: min(560px, calc(100% - 20px));
+}
+.rw-boatbar[hidden] { display: none; }
+.rw-hold { font-weight: 700; color: var(--ink-soft); padding: 0 6px; font-variant-numeric: tabular-nums; }
+.rw-untangle { background: var(--accent); color: #fff; border-color: var(--accent-dark); box-shadow: 0 2px 0 var(--accent-dark); touch-action: none; user-select: none; -webkit-user-select: none; }
+.rw-untangle.held { background: var(--moss); }
+.rw-untangle[hidden] { display: none; }
+
+.rw-oars { display: none; }
+.has-touch.afloat .rw-oars { display: block; }
+.rw-oar {
+  position: absolute; z-index: 12; bottom: max(14px, calc(env(safe-area-inset-bottom) + 8px));
+  width: 84px; height: 84px; border-radius: 50%; border: 2px solid var(--edge);
+  background: rgba(251, 245, 234, 0.9); box-shadow: 0 3px 0 rgba(60, 45, 30, 0.3), 0 8px 18px rgba(20, 30, 20, 0.25);
+  display: grid; place-items: center; padding: 0;
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.rw-oar.left { left: max(14px, calc(env(safe-area-inset-left) + 8px)); }
+.rw-oar.right { right: max(14px, calc(env(safe-area-inset-right) + 8px)); }
+.rw-oar .blade {
+  grid-area: 1 / 1; width: 14px; height: 54px; border-radius: 7px 7px 4px 4px;
+  background: linear-gradient(#8a5a35 0 55%, #b07a48 55%); transform: translateY(10px) rotate(-28deg); opacity: 0.6;
+}
+.rw-oar.right .blade { transform: translateY(10px) rotate(28deg); }
+.rw-oar .arr {
+  grid-area: 1 / 1; width: 46px; height: 46px; margin: -14px 0 0; fill: none; stroke: var(--moss);
+  stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round;
+  filter: drop-shadow(0 0 2px var(--paper)) drop-shadow(0 0 2px var(--paper));
+}
+.rw-oar.back {
+  left: 50%; transform: translateX(-50%); width: auto; min-width: 76px; height: 52px;
+  bottom: max(28px, calc(env(safe-area-inset-bottom) + 20px)); border-radius: 999px; padding: 0 18px;
+  font: inherit; font-weight: 700; font-size: 1.05rem; color: var(--ink);
+}
+.rw-oar.held { background: #fffaf0; border-color: var(--moss); box-shadow: 0 1px 0 rgba(60, 45, 30, 0.3), 0 0 0 3px rgba(95, 138, 69, 0.35); }
+.rw-oar:not(.back).held { transform: translateY(2px); }
+.rw-oar.back.held { transform: translate(-50%, 2px); }
+/* afloat on a touch screen: everything else rises above the oars */
+.has-touch.afloat .rw-boatbar { bottom: max(96px, calc(env(safe-area-inset-bottom) + 90px)); }
+.has-touch.afloat .dl-needs { bottom: max(108px, calc(env(safe-area-inset-bottom) + 100px)); }
+.has-touch.afloat .dl-dock { bottom: max(108px, calc(env(safe-area-inset-bottom) + 100px)); }
+.has-touch.afloat .dl-reel { bottom: max(170px, 30%); }
+@media (max-width: 700px) {
+  .has-touch.afloat .dl-needs { display: none; }
+  .has-touch.afloat .dl-dock { bottom: max(150px, calc(env(safe-area-inset-bottom) + 142px)); }
+  .rw-boatbar { bottom: 64px; }
+}
+/* a phone on its side: little height, so the oars shrink and the needs fold away */
+@media (max-height: 460px) {
+  .rw-oar { width: 68px; height: 68px; }
+  .rw-oar.back { height: 44px; }
+  .has-touch.afloat .dl-needs { display: none; }
+  .has-touch.afloat .rw-boatbar { bottom: 10px; left: auto; right: 96px; transform: none; max-width: 40vw; }
+  .has-touch.afloat .dl-dock { bottom: auto; top: 10px; right: 260px; }
+}
+/* between the needs and the menus there is room for the boat's bar only on a wide screen;
+   narrower, it sits above them */
+@media (max-width: 1100px) {
+  .rw-boatbar { bottom: 122px; }
+  .rw-boatbar .dl-btn { padding: 6px 10px; }
+}
+@media (max-width: 1100px) and (min-width: 701px) {
+  .has-touch.afloat .rw-boatbar { bottom: max(212px, calc(env(safe-area-inset-bottom) + 204px)); }
+}
+/* a phone: the boat's bar on one line, the menus just above it */
+@media (max-width: 700px) {
+  .rw-boatbar { flex-wrap: nowrap; gap: 4px; padding: 4px 6px; font-size: 0.85rem; white-space: nowrap; }
+  .rw-boatbar .dl-btn { padding: 6px 8px; font-size: 0.85rem; }
+  .rw-hold { padding: 0 2px; }
+  .has-touch.afloat .dl-dock { bottom: max(158px, calc(env(safe-area-inset-bottom) + 150px)); }
 }

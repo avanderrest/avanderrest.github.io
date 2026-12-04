@@ -1,4 +1,4 @@
-/* Driftwood Lake: every mesh, built in code from three.js primitives (no image files), in a
+/* Reedwater (from Driftwood Lake's models): every mesh, built in code from three.js primitives (no image files), in a
    soft low-poly look: flat-shaded, warm, a little chunky, like a cosy diorama at golden hour.
 
    The view builds whole layers from the sim (the ground, the trees, the plants, the builds)
@@ -23,6 +23,8 @@ export const PAL = {
   stone: '#a29d93', ember: '#ff8a3a', flame: '#ffc35a', soil: '#5b4430', soilWet: '#3f3022',
   roof: '#4d5a5f', roof2: '#3e494d', glass: '#a7cfe0', glow: '#ffcc73', door: '#6b3f2a', red: '#b7412e', white: '#f2eee4',
   denim: '#3f5d86', flannel: '#a53d32', flannel2: '#5a2a26', beanie: '#d9a032', beard: '#5a3a22', boot: '#4a3020', tote: '#e3d6b6',
+  // Isla: an oatmeal fisherman's jumper, a rust bobble hat, dark leggings, green wellies, long auburn hair
+  jumper: '#e6dcc4', jumper2: '#cfc2a4', bobble: '#c4552f', bobble2: '#f1e6cf', leggings: '#33363f', welly: '#3f6a48', hair: '#8a4a2a',
 };
 const BOX = new THREE.BoxGeometry(1, 1, 1);
 const CYL = new THREE.CylinderGeometry(0.5, 0.5, 1, 8);
@@ -156,21 +158,30 @@ export function buildGround(w) {
   ground.receiveShadow = true;
   ground.name = 'ground';
   g.add(ground);
-  // the land beyond the map, so the edge never shows
-  const skirt = new THREE.Mesh(new THREE.RingGeometry(70, 400, 40, 1), new THREE.MeshStandardMaterial({ color: PAL.grass2, roughness: 1 }));
-  skirt.rotation.x = -Math.PI / 2; skirt.position.set(W / 2, 0.2, H / 2); skirt.receiveShadow = true;
-  g.add(skirt);
-  const fill = new THREE.Mesh(new THREE.PlaneGeometry(W + 60, H + 60), new THREE.MeshStandardMaterial({ color: PAL.grass2, roughness: 1 }));
-  fill.rotation.x = -Math.PI / 2; fill.position.set(W / 2, 0.15, H / 2); fill.receiveShadow = true;
-  // pushed below the map so it only shows past the edges
-  fill.position.y = -0.4;
+  // the land beyond the map, so the edge never shows, except where the lake runs on past
+  // both ends: there the water carries on into the haze
+  const ends = channelEnds(w);
+  const outer = new THREE.MeshStandardMaterial({ color: PAL.grass2, roughness: 1 });
+  const slab = (x0, z0, x1, z1) => {
+    if (x1 <= x0 || z1 <= z0) return;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0), outer);
+    m.rotation.x = -Math.PI / 2; m.position.set((x0 + x1) / 2, 0.2, (z0 + z1) / 2); m.receiveShadow = true;
+    g.add(m);
+  };
+  const FAR = 260;
+  slab(-FAR, -FAR, W + FAR, 0.3); slab(-FAR, H - 0.3, W + FAR, H + FAR);
+  slab(-FAR, 0, 0.3, ends.west[0]); slab(-FAR, ends.west[1], 0.3, H);
+  slab(W - 0.3, 0, W + FAR, ends.east[0]); slab(W - 0.3, ends.east[1], W + FAR, H);
+  const fill = new THREE.Mesh(new THREE.PlaneGeometry(W + 2 * FAR, H + 2 * FAR), new THREE.MeshStandardMaterial({ color: PAL.lakebed, roughness: 1 }));
+  fill.rotation.x = -Math.PI / 2; fill.position.set(W / 2, -1.2, H / 2);
   g.add(fill);
-  // a dark wood all round, outside the map
+  // a dark wood all round, outside the map, leaving the channel open
   const ring = new THREE.Group();
-  for (let i = 0; i < 260; i++) {
-    const a = hash(i, 1) * Math.PI * 2, r = 54 + hash(i, 2) * 30;
-    const x = W / 2 + Math.cos(a) * r, z = H / 2 + Math.sin(a) * r;
+  for (let i = 0; i < 420; i++) {
+    const a = hash(i, 1) * Math.PI * 2, r = 0.5 + hash(i, 2) * 0.35;
+    const x = W / 2 + Math.cos(a) * (W / 2 + 4 + r * 40), z = H / 2 + Math.sin(a) * (H / 2 + 4 + r * 40);
     if (x > -1 && x < W + 1 && z > -1 && z < H + 1) continue;
+    if ((x < 0 && z > ends.west[0] - 3 && z < ends.west[1] + 3) || (x > W && z > ends.east[0] - 3 && z < ends.east[1] + 3)) continue;
     const t = tree({ sp: hash(i, 3) < 0.6 ? 'pine' : 'oak', s: 1 + hash(i, 4) * 0.5, stump: 0, fruit: 0 }, i);
     t.position.set(x, 0.2, z);
     ring.add(t);
@@ -185,13 +196,20 @@ export function buildGround(w) {
   return g;
 }
 
+// where the lake's channel leaves the map at each end: the z range of water in the end columns
+export function channelEnds(w) {
+  const span = (x) => { let a = H, b = 0; for (let z = 0; z < H; z++) if (w.ground[w.idx(x, z)] === 1) { a = Math.min(a, z); b = Math.max(b, z + 1); } return a < b ? [a, b] : [H / 2, H / 2]; };
+  return { west: span(0), east: span(W - 1) };
+}
 // the lake's surface: a tinted plane and a scrolling shimmer over it
 export function buildWater(w) {
   const g = new THREE.Group();
-  // only over the lake, so it never shows past the map's edge
+  // over the lake and on past the ends of the channel; the land round it sits above it
   let x0 = W, z0 = H, x1 = 0, z1 = 0;
   for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) if (w.ground[w.idx(x, z)] === 1) { x0 = Math.min(x0, x); z0 = Math.min(z0, z); x1 = Math.max(x1, x + 1); z1 = Math.max(z1, z + 1); }
   x0 -= 3; z0 -= 3; x1 += 3; z1 += 3;
+  if (x0 <= 0) x0 = -260;
+  if (x1 >= W) x1 = W + 260;
   const LW = x1 - x0, LD = z1 - z0, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
   const water = new THREE.Mesh(new THREE.PlaneGeometry(LW, LD, 1, 1),
     new THREE.MeshStandardMaterial({ color: PAL.water, transparent: true, opacity: 0.8, roughness: 0.55, metalness: 0 }));
@@ -343,6 +361,12 @@ function pickup(o, seed) {
   if (o.sp === 'stick') { for (let i = 0; i < 3; i++) log(g, '#7a5333', (i - 1) * 0.1, 0.05, (i - 1) * 0.12, 0.7 + i * 0.1, 0.035, i * 0.7); }
   if (o.sp === 'pebble') { for (let i = 0; i < 3; i++) part(g, DODE, i % 2 ? PAL.stone : PAL.rock, (hash(seed, i) - 0.5) * 0.4, 0.07, (hash(seed, i + 4) - 0.5) * 0.4, 0.22, 0.14, 0.2); }
   if (o.sp === 'drift') { log(g, PAL.drift, 0, 0.12, 0, 1.4, 0.12, 0); const b = log(g, PAL.drift, 0.4, 0.12, 0.15, 0.5, 0.06, 0.9); b.position.y = 0.1; }
+  if (o.sp === 'flotsam') {
+    box(g, '#c98a4a', 0, 0.1, 0, 0.6, 0.2, 0.4);
+    const b = cyl(g, '#4aa36a', 0.4, 0.07, 0.3, 0.12, 0.4, 0.12); b.rotation.z = Math.PI / 2;
+    log(g, PAL.drift, -0.3, 0.06, -0.3, 0.9, 0.06, 0.6);
+    const r = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.03, 4, 10), mat(PAL.rope)); r.rotation.x = Math.PI / 2; r.position.set(-0.2, 0.05, 0.35); g.add(r);
+  }
   if (o.sp === 'mushroom') for (let i = 0; i < 3; i++) {
     const x = (hash(seed, i) - 0.5) * 0.4, z = (hash(seed, i + 3) - 0.5) * 0.4;
     cyl(g, '#f0c060', x, 0.08, z, 0.06, 0.16, 0.06);
@@ -474,6 +498,32 @@ function hammock() {
   cloth.rotation.z = Math.PI / 2; cloth.rotation.x = Math.PI; cloth.position.y = 1.0; cloth.castShadow = true;
   g.add(cloth);
   for (const s of [-1, 1]) { const r = cyl(g, PAL.rope, s * 1.27, 1.25, 0, 0.02, 0.6, 0.02); r.rotation.z = s * 0.9; }
+  return g;
+}
+// a tyre swing from a little frame of poles; the seat swings (live)
+function swing() {
+  const g = new THREE.Group();
+  for (const s of [-1, 1]) for (const d of [-1, 1]) { const p = cyl(g, PAL.log, s * 0.9, 1.3, d * 0.5, 0.14, 2.7, 0.14); p.rotation.x = -d * 0.18; }
+  log(g, PAL.log, 0, 2.55, 0, 2.1, 0.09, 0);
+  const seat = new THREE.Group(); seat.position.y = 2.55; seat.userData.live = true; seat.name = 'swing'; g.add(seat);
+  cyl(seat, PAL.rope, 0, -0.75, 0, 0.03, 1.5, 0.03);
+  const t = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.14, 6, 14), mat('#2e2e30')); t.position.y = -1.6; t.castShadow = true; seat.add(t);
+  return g;
+}
+// the old boathouse on the far shore: a sagging roof on posts, half the planks gone
+function ruin() {
+  const g = new THREE.Group();
+  const grey = '#8a8478', grey2 = '#6f695f';
+  box(g, grey2, 0, 0.08, 0, 3.2, 0.16, 3.2);
+  for (const [x, z] of [[-1.4, -1.4], [1.4, -1.4], [-1.4, 1.4], [1.4, 1.4]]) cyl(g, grey2, x, 1.1, z, 0.18, 2.2, 0.18);
+  for (let i = 0; i < 7; i++) { if (i === 2 || i === 5) continue; box(g, i % 2 ? grey : grey2, -1.45, 0.3 + i * 0.27, 0, 0.08, 0.22, 2.9); box(g, i % 2 ? grey2 : grey, 0, 0.3 + i * 0.27, -1.45, 2.9, 0.22, 0.08); }
+  const r1 = box(g, PAL.roof2, -0.7, 2.55, 0, 1.9, 0.08, 3.4); r1.rotation.z = 0.45;
+  const r2 = box(g, PAL.roof, 0.85, 2.3, 0.3, 1.9, 0.08, 2.4); r2.rotation.z = -0.62; r2.rotation.x = 0.12;
+  // an old upturned hull, some crates and a coil of rope inside
+  const hull = boat(); hull.remove(hull.userData.oars); hull.rotation.set(Math.PI, 0.3, 0); hull.position.set(0.2, 0.55, 0.1); hull.scale.setScalar(0.8); g.add(hull);
+  box(g, '#a86a35', 1.0, 0.35, 1.0, 0.5, 0.5, 0.5);
+  const rp = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.07, 4, 10), mat(PAL.rope)); rp.rotation.x = Math.PI / 2; rp.position.set(-0.8, 0.22, 0.9); g.add(rp);
+  for (let i = 0; i < 6; i++) ball(g, i % 2 ? '#6f8f45' : '#5d7d3a', (hash(i, 7) - 0.5) * 3.4, 0.25, (hash(i, 8) - 0.5) * 3.4, 0.7, 0.4, 0.7);
   return g;
 }
 function coop(o) {
@@ -696,7 +746,7 @@ export function buildHouse(w) {
 // every build that is not part of the house
 export function buildBuilds(w) {
   const g = new THREE.Group();
-  const live = { fires: [], coops: [] };
+  const live = { fires: [], coops: [], swings: [] };
   const place = (m, o, y) => { m.position.set(o.x, y != null ? y : w.heightAt(o.x, o.z), o.z); g.add(m); return m; };
   for (const o of w.things) {
     if (o.k === 'tent') { const t = tent(o); t.rotation.y = 0; place(t, o); continue; }
@@ -722,6 +772,7 @@ export function buildBuilds(w) {
       place(m, o);
       continue;
     }
+    if (o.k === 'ruin') { place(ruin(o), o); continue; }
     if (o.k !== 'build' || ['frame', 'cabin', 'porch', 'kitchen', 'bathroom', 'bedroom', 'loft'].includes(o.b)) continue;
     let m = null;
     const spec = { hours: { stall: 1, hammock: 1, coop: 2, dock: 3, boat: 5 }[o.b] || 1 };
@@ -741,6 +792,7 @@ export function buildBuilds(w) {
       case 'workbench': m = workbench(o); break;
       case 'stall': m = stall(o); break;
       case 'hammock': m = hammock(o); break;
+      case 'swing': m = swing(o); live.swings.push(m); break;
       case 'coop': m = coop(o); live.coops.push({ m, o }); break;
       case 'dock': m = dock(o); place(m, { x: o.land.x + 0.5, z: o.land.z + 0.5 }, w.heightAt(o.land.x + 0.5, o.land.z + 0.5) * 0.5); continue;
       case 'boat': continue;           // the view draws the boat itself (it moves)
@@ -757,63 +809,59 @@ export function buildBuilds(w) {
 }
 
 // ---------- people ----------
-// Wes: tall and lanky, round glasses, a mustard beanie, a scruffy beard, a red flannel shirt
-// over a tee, cuffed jeans and boots, a canvas tote. Hikers are built from the same parts.
+// Isla: a young wild swimmer who left the city: a big oatmeal jumper with the sleeves pushed
+// up, a rust bobble hat, long auburn hair down her back, dark leggings and green wellies, a
+// sketchbook. Hikers are built from the same parts.
 export function person(look = {}) {
   const g = new THREE.Group();
   const body = new THREE.Group(); g.add(body);
-  const L = look.wes ? 1.08 : 1;
-  const skin = look.skin || '#f0c6a0';
-  const shirt = look.shirt || PAL.flannel, legsC = look.legs || PAL.denim;
+  const isla = !!look.isla;
+  const L = isla ? 0.98 : 1;
+  const skin = look.skin || (isla ? '#f3cfb0' : '#f0c6a0');
+  const shirt = look.shirt || (isla ? PAL.jumper : PAL.flannel), legsC = look.legs || (isla ? PAL.leggings : PAL.denim);
   const add = (geo, c, x, y, z, sx, sy, sz, parent = body, e) => part(parent, geo, c, x, y, z, sx, sy, sz, e);
   const legs = [], arms = [];
   for (const s of [-1, 1]) {
     const hip = new THREE.Group(); hip.position.set(s * 0.13, 0.86 * L, 0); body.add(hip);
-    add(CYL, legsC, 0, -0.4 * L, 0, 0.2, 0.8 * L, 0.2, hip);
-    if (look.wes) add(CYL, shade(legsC, 0.12), 0, -0.72 * L, 0, 0.23, 0.08, 0.23, hip);       // the cuff
-    add(BOX, look.wes ? PAL.boot : '#3a3530', 0, -0.82 * L, 0.05, 0.2, 0.14, 0.32, hip);
+    add(CYL, legsC, 0, -0.4 * L, 0, isla ? 0.17 : 0.2, 0.8 * L, isla ? 0.17 : 0.2, hip);
+    if (isla) { add(CYL, PAL.welly, 0, -0.62 * L, 0, 0.24, 0.42 * L, 0.24, hip); add(CYL, shade(PAL.welly, 0.08), 0, -0.42 * L, 0, 0.26, 0.04, 0.26, hip); }
+    add(BOX, isla ? PAL.welly : '#3a3530', 0, -0.82 * L, 0.05, 0.22, 0.14, 0.34, hip);
     legs.push(hip);
     const sh = new THREE.Group(); sh.position.set(s * 0.3, 1.42 * L, 0); body.add(sh);
-    add(CYL, shirt, 0, -0.26 * L, 0, 0.15, 0.55 * L, 0.15, sh);
-    if (look.wes) add(CYL, PAL.flannel2, 0, -0.46 * L, 0, 0.16, 0.05, 0.16, sh);              // a rolled sleeve
+    add(CYL, shirt, 0, -0.26 * L, 0, isla ? 0.19 : 0.15, 0.55 * L, isla ? 0.19 : 0.15, sh);
+    if (isla) add(CYL, PAL.jumper2, 0, -0.46 * L, 0, 0.21, 0.08, 0.21, sh);                      // a pushed-up sleeve
     add(SPH, skin, 0, -0.58 * L, 0, 0.14, 0.15, 0.14, sh);
     arms.push(sh);
   }
-  const torso = add(new THREE.CylinderGeometry(0.24, 0.27, 0.62 * L, 6), shirt, 0, 1.15 * L, 0, 1.1, 1, 0.72);
-  if (look.wes) {
-    // the open flannel over a pale tee, with a check
-    add(BOX, '#e8e2d4', 0, 1.18 * L, 0.17, 0.2, 0.5 * L, 0.04);
-    for (let i = 0; i < 3; i++) add(BOX, PAL.flannel2, 0, 0.95 * L + i * 0.2 * L, 0.15, 0.56, 0.04, 0.03);
-    for (const s of [-1, 1]) add(BOX, PAL.flannel2, s * 0.16, 1.15 * L, 0.16, 0.04, 0.6 * L, 0.03);
-    // the tote bag on his shoulder
-    const tote = add(BOX, PAL.tote, -0.33, 0.95 * L, -0.05, 0.08, 0.42, 0.36);
-    tote.rotation.z = 0.08;
-    add(BOX, '#b8a77e', -0.2, 1.3 * L, -0.05, 0.3, 0.03, 0.04).rotation.z = 0.8;
+  const torso = add(new THREE.CylinderGeometry(isla ? 0.27 : 0.24, isla ? 0.31 : 0.27, (isla ? 0.7 : 0.62) * L, 6), shirt, 0, (isla ? 1.12 : 1.15) * L, 0, 1.1, 1, isla ? 0.8 : 0.72);
+  if (isla) {
+    // the big jumper: a rolled neck, cable stripes, a ribbed hem below the hips
+    add(CYL, PAL.jumper2, 0, 1.46 * L, 0, 0.36, 0.1, 0.32);
+    for (const x of [-0.12, 0, 0.12]) add(BOX, PAL.jumper2, x, 1.12 * L, 0.24, 0.05, 0.6 * L, 0.03);
+    add(CYL, PAL.jumper2, 0, 0.79 * L, 0, 0.66, 0.08, 0.56);
   }
   if (look.pack) add(BOX, look.pack, 0, 1.15 * L, -0.27, 0.42, 0.55, 0.26);
   const head = new THREE.Group(); head.position.set(0, 1.66 * L, 0); body.add(head);
   add(CYL, skin, 0, 0.04, 0, 0.34, 0.38, 0.34, head);
   add(BOX, skin, 0, 0.0, 0.18, 0.06, 0.08, 0.06, head);                                         // nose
   for (const s of [-1, 1]) add(BOX, '#2a2a2a', s * 0.075, 0.07, 0.17, 0.04, 0.05, 0.02, head);  // eyes
-  if (look.wes) {
-    // round glasses: two thin rings and a bridge
-    const ring = new THREE.TorusGeometry(0.06, 0.012, 4, 10);
-    for (const s of [-1, 1]) { const r = new THREE.Mesh(ring, mat('#2a2018')); r.position.set(s * 0.08, 0.07, 0.185); head.add(r); }
-    add(BOX, '#2a2018', 0, 0.075, 0.185, 0.05, 0.012, 0.01, head);
-    // a scruffy beard and moustache
-    add(SPH, PAL.beard, 0, -0.09, 0.08, 0.33, 0.26, 0.26, head);
-    add(BOX, PAL.beard, 0, -0.03, 0.18, 0.14, 0.03, 0.03, head);
-    // the beanie, rolled, with a little hair poking out at the back
-    add(CYL, PAL.beanie, 0, 0.2, 0, 0.37, 0.2, 0.37, head);
-    add(SPH, PAL.beanie, 0, 0.29, 0, 0.36, 0.2, 0.36, head);
-    add(CYL, shade(PAL.beanie, -0.06), 0, 0.14, 0, 0.38, 0.07, 0.38, head);
-    add(BOX, PAL.beard, 0, 0.05, -0.17, 0.3, 0.16, 0.04, head);
+  if (isla) {
+    // long auburn hair down her back, a fringe under the hat, a little colour in the cheeks
+    add(BOX, PAL.hair, 0, -0.12, -0.17, 0.36, 0.62, 0.1, head);
+    for (const s of [-1, 1]) add(BOX, PAL.hair, s * 0.17, -0.04, -0.02, 0.06, 0.42, 0.26, head);
+    add(BOX, PAL.hair, 0, 0.13, 0.16, 0.3, 0.06, 0.04, head);
+    for (const s of [-1, 1]) add(BOX, '#eaa38a', s * 0.12, -0.01, 0.165, 0.06, 0.03, 0.01, head);
+    // the bobble hat: a ribbed turn-up, the crown, and the bobble
+    add(CYL, PAL.bobble, 0, 0.2, 0, 0.38, 0.12, 0.38, head);
+    add(SPH, PAL.bobble, 0, 0.29, 0, 0.36, 0.24, 0.36, head);
+    for (let i = 0; i < 3; i++) add(CYL, PAL.bobble2, 0, 0.24 + i * 0.05, 0, 0.385 - i * 0.03, 0.015, 0.385 - i * 0.03, head);
+    add(SPH1, PAL.bobble2, 0, 0.45, 0, 0.17, 0.17, 0.17, head);
   } else {
     add(CYL, look.hair || '#5a3a25', 0, 0.2, -0.02, 0.36, 0.1, 0.36, head);
     add(BOX, look.hair || '#5a3a25', 0, 0.06, -0.16, 0.32, 0.22, 0.05, head);
     if (look.hat) { add(CYL, '#d8c48a', 0, 0.26, 0, 0.6, 0.03, 0.6, head); add(CYL, '#d8c48a', 0, 0.32, 0, 0.32, 0.12, 0.32, head); }
   }
-  // what he might hold: a rod, the ukulele, a hammer, the laptop, a pan
+  // what she might hold: a rod, the sketchbook, a hammer, the laptop, a pan
   const hand = arms[1];
   const props = {};
   const prop = (k) => { const p = new THREE.Group(); p.visible = false; props[k] = p; return p; };
@@ -821,10 +869,10 @@ export function person(look = {}) {
   const rs = cyl(rod, PAL.woodDark, 0, 0, 0.9, 0.03, 1.9, 0.03); rs.rotation.x = Math.PI / 2;
   const tip = new THREE.Object3D(); tip.position.set(0, 0, 1.85); tip.name = 'tip'; rod.add(tip);
   cyl(rod, '#888', 0, -0.05, 0.15, 0.08, 0.06, 0.08).rotation.x = Math.PI / 2;
-  const uke = prop('uke'); uke.position.set(-0.25, 1.1 * L, 0.3); body.add(uke);
-  ball(uke, '#c8955e', 0, 0, 0, 0.35, 0.42, 0.12); ball(uke, '#c8955e', 0.12, 0.17, 0, 0.27, 0.3, 0.12);
-  box(uke, PAL.woodDark, 0.3, 0.35, 0, 0.06, 0.5, 0.04).rotation.z = -0.6;
-  uke.rotation.z = -0.9;
+  const sketch = prop('sketch'); sketch.position.set(0, 1.02 * L, 0.36); body.add(sketch);
+  const pad = box(sketch, '#3f5a4a', 0, 0, 0, 0.46, 0.04, 0.34); pad.rotation.x = -0.6;
+  const page = box(sketch, '#f6f0e2', 0, 0.025, 0.01, 0.42, 0.01, 0.3); page.rotation.x = -0.6;
+  const pencil = cyl(sketch, '#e8b83a', 0.12, 0.06, 0.05, 0.02, 0.2, 0.02); pencil.rotation.set(0.6, 0, 1.0);
   const hammer = prop('hammer'); hammer.position.set(0, -0.6 * L, 0.05); hand.add(hammer);
   box(hammer, PAL.woodLight, 0, 0, 0.15, 0.05, 0.05, 0.4); box(hammer, '#555', 0, 0, 0.36, 0.1, 0.2, 0.08);
   const laptop = prop('laptop'); laptop.position.set(0, 1.0 * L, 0.38); body.add(laptop);
@@ -870,5 +918,103 @@ export function ghost() {
   m.name = 'ghostBox';
   g.add(m);
   g.visible = false;
+  return g;
+}
+
+// ---------- out on the lake ----------
+// Litter: the only bright, saturated things on the water (Willow Mere's rule), so it reads.
+export function litterMesh(kind, seed = 0) {
+  const g = new THREE.Group();
+  switch (kind) {
+    case 'bottle': { const b = cyl(g, '#4aa36a', 0, 0.08, 0, 0.18, 0.5, 0.18, { transparent: false }); b.rotation.z = Math.PI / 2; const n = cyl(g, '#4aa36a', 0.32, 0.08, 0, 0.08, 0.18, 0.08); n.rotation.z = Math.PI / 2; break; }
+    case 'can': { const c = cyl(g, '#e0412e', 0, 0.08, 0, 0.18, 0.32, 0.18); c.rotation.z = Math.PI / 2; cyl(g, '#d8d8d8', 0.17, 0.08, 0, 0.17, 0.02, 0.17).rotation.z = Math.PI / 2; break; }
+    case 'crisps': box(g, '#f2c230', 0, 0.04, 0, 0.42, 0.06, 0.3); box(g, '#3a6ad0', 0, 0.075, 0, 0.2, 0.01, 0.16); break;
+    case 'net': for (let i = 0; i < 4; i++) { const r = cyl(g, '#3f9a8a', (i - 1.5) * 0.14, 0.04, 0, 0.04, 0.7, 0.04); r.rotation.x = Math.PI / 2; r.rotation.y = i * 0.5; } ball(g, '#e86a2a', 0.3, 0.08, 0.2, 0.16, 0.16, 0.16); break;
+    case 'crate': box(g, '#c98a4a', 0, 0.12, 0, 0.7, 0.3, 0.5); box(g, '#a86a35', 0, 0.28, 0, 0.72, 0.04, 0.08); break;
+    case 'boot': box(g, '#e8c22e', 0, 0.12, 0, 0.22, 0.25, 0.5); box(g, '#e8c22e', 0, 0.35, -0.14, 0.22, 0.45, 0.22); break;
+    case 'tyre': { const t = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.16, 6, 14), mat('#2e2e30')); t.rotation.x = Math.PI / 2; t.position.y = 0.06; t.castShadow = true; g.add(t); break; }
+    default: ball(g, '#e0412e', 0, 0.08, 0, 0.3, 0.2, 0.3);
+  }
+  g.rotation.y = hash(seed, 3) * 6.28;
+  return g;
+}
+// waterbirds, facing +z: a duck and her ducklings, a swan and her cygnets, the coot, the goose, the heron
+export function waterbird(kind) {
+  const g = new THREE.Group();
+  const C = {
+    duck: ['#8a6a4a', '#2f6a4a', '#e8a02e', 0.75], duckling: ['#e8cf5a', '#e8cf5a', '#e8902e', 0.5],
+    swan: ['#f4f2ea', '#f4f2ea', '#e2742e', 1.15], cygnet: ['#a8a29a', '#a8a29a', '#5a5550', 0.66],
+    coot: ['#2a2a2e', '#2a2a2e', '#f2f2ee', 0.6], goose: ['#9a8a78', '#2a2a2a', '#2a2a2a', 0.9], heron: ['#9aa4ac', '#e8ecef', '#d8b23a', 0.95],
+  }[kind] || ['#888', '#888', '#e8a02e', 0.6];
+  const [body, head, beak, s] = C;
+  ball(g, body, 0, 0.16 * s, 0, 0.55 * s, 0.4 * s, 0.85 * s);
+  ball(g, body, 0, 0.26 * s, -0.42 * s, 0.3 * s, 0.25 * s, 0.3 * s);                        // the tail
+  const longNeck = kind === 'swan' || kind === 'goose' || kind === 'heron';
+  if (longNeck) { const n = cyl(g, kind === 'goose' ? '#2a2a2a' : head, 0, 0.55 * s, 0.33 * s, 0.13 * s, 0.7 * s, 0.13 * s); n.rotation.x = kind === 'swan' ? -0.25 : 0.15; }
+  const hy = longNeck ? 0.92 * s : 0.45 * s, hz = longNeck ? 0.45 * s : 0.38 * s;
+  ball(g, head, 0, hy, hz, 0.3 * s, 0.28 * s, 0.32 * s);
+  part(g, CONE, beak, 0, hy - 0.02 * s, hz + 0.24 * s, 0.1 * s, kind === 'heron' ? 0.5 * s : 0.2 * s, 0.1 * s).rotation.x = Math.PI / 2;
+  if (kind === 'duck') box(g, '#3a5aa0', 0.22 * s, 0.2 * s, -0.05 * s, 0.04, 0.12 * s, 0.25 * s);
+  for (const x of [-0.08, 0.08]) box(g, '#111', x * s * 1.6, hy + 0.05 * s, hz + 0.12 * s, 0.04 * s, 0.05 * s, 0.03);
+  return g;
+}
+// a raft (a log, a crate, a branch) with a small animal on it, both facing +z
+export function raft(kind) {
+  const g = new THREE.Group();
+  if (kind === 'log') { log(g, PAL.log, 0, 0.12, 0, 2, 0.22, Math.PI / 2); cyl(g, PAL.logEnd, 0, 0.12, 1.0, 0.4, 0.02, 0.4).rotation.x = Math.PI / 2; }
+  else if (kind === 'crate') { box(g, '#c98a4a', 0, 0.15, 0, 1, 0.34, 0.8); box(g, '#a86a35', 0, 0.33, 0, 1.02, 0.05, 0.1); }
+  else { log(g, '#8a6a46', 0, 0.1, 0, 2.2, 0.1, Math.PI / 2); for (let i = 0; i < 3; i++) { const b = log(g, '#8a6a46', 0.25 * (i - 1), 0.12, 0.3 * i - 0.4, 0.8, 0.05, Math.PI / 2 + (i - 1) * 0.9); b.position.y = 0.12; } ball(g, '#5f8f3e', 0.4, 0.2, 0.8, 0.4, 0.2, 0.4); }
+  return g;
+}
+export function critter(kind) {
+  const g = new THREE.Group();
+  if (kind === 'hedgehog') {
+    ball(g, '#6a5040', 0, 0.2, 0, 0.55, 0.42, 0.7);
+    for (let i = 0; i < 14; i++) { const a = hash(i, 4) * 6.28, b = hash(i, 5) * 1.2; part(g, CONE, '#4a3428', Math.cos(a) * 0.2 * Math.sin(b), 0.3 + Math.cos(b) * 0.12, Math.sin(a) * 0.25 - 0.05, 0.08, 0.2, 0.08).rotation.set(Math.sin(a) * 0.8, 0, -Math.cos(a) * 0.8); }
+    ball(g, '#c8a080', 0, 0.16, 0.3, 0.22, 0.2, 0.3); ball(g, '#222', 0, 0.16, 0.46, 0.07, 0.07, 0.07);
+  } else if (kind === 'mouse') {
+    ball(g, '#b08a66', 0, 0.16, 0, 0.35, 0.3, 0.48); ball(g, '#b08a66', 0, 0.22, 0.24, 0.24, 0.22, 0.26);
+    for (const s of [-1, 1]) ball(g, '#e8b0a8', s * 0.1, 0.36, 0.2, 0.14, 0.14, 0.05);
+    const t = cyl(g, '#d8a090', 0, 0.1, -0.4, 0.03, 0.5, 0.03); t.rotation.x = 1.2;
+  } else {
+    ball(g, '#a08a70', 0, 0.25, 0, 0.5, 0.45, 0.65); ball(g, '#a08a70', 0, 0.45, 0.3, 0.32, 0.32, 0.32);
+    for (const s of [-1, 1]) { const e = ball(g, '#a08a70', s * 0.08, 0.75, 0.26, 0.1, 0.4, 0.07); e.rotation.z = s * 0.15; }
+    ball(g, '#f4f0e8', 0, 0.28, -0.34, 0.2, 0.2, 0.2);
+  }
+  return g;
+}
+// a nest of reeds at the water's edge, and the little marker over a home on the bank
+export function nest() {
+  const g = new THREE.Group();
+  const t = new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.25, 5, 12), mat('#9a8450')); t.rotation.x = Math.PI / 2; t.position.y = 0.05; g.add(t);
+  for (let i = 0; i < 9; i++) { const a = i * 0.7; const r = cyl(g, '#7f9a4a', Math.cos(a) * 1.1, 0.5, Math.sin(a) * 1.1, 0.04, 1.2, 0.04); r.rotation.z = Math.cos(a) * 0.2; }
+  return g;
+}
+export function homeMarker() {
+  const g = new THREE.Group();
+  const s = part(g, new THREE.OctahedronGeometry(0.3, 0), '#ffe08a', 0, 1.6, 0, 1, 1.4, 1, { emissive: '#ffcc55', emissiveIntensity: 0.9 });
+  s.castShadow = false; s.name = 'star';
+  cyl(g, PAL.woodDark, 0, 0.5, 0, 0.06, 1, 0.06);
+  return g;
+}
+// a ring of progress (trust, untangling) that fills as it goes: rebuilt only when it changes
+const ringMat = new THREE.MeshBasicMaterial({ color: '#fff6d8', transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide });
+export function progressRing() {
+  const m = new THREE.Mesh(new THREE.RingGeometry(0.34, 0.46, 24, 1, 0, 0.01), ringMat);
+  m.userData.f = 0;
+  m.renderOrder = 5;
+  return m;
+}
+export function setRing(m, f) {
+  const q = Math.round(f * 24) / 24;
+  if (q === m.userData.f) return;
+  m.userData.f = q;
+  m.geometry.dispose();
+  m.geometry = new THREE.RingGeometry(0.34, 0.46, 24, 1, Math.PI / 2, Math.max(0.01, q * Math.PI * 2));
+}
+// a tangle of fishing line round a bird
+export function tangle() {
+  const g = new THREE.Group();
+  for (let i = 0; i < 3; i++) { const t = new THREE.Mesh(new THREE.TorusGeometry(0.35 + i * 0.05, 0.012, 3, 16), mat('#dfe8ea')); t.rotation.set(i * 0.9, i * 0.5, 0.3); t.position.y = 0.35; g.add(t); }
   return g;
 }

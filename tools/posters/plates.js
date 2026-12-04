@@ -210,30 +210,37 @@ module.exports = {
       return out;`,
     drive: `document.getElementById('art').style.objectFit = 'cover';`,
   },
-  'driftwood-lake': {
+  'reedwater': {
     canvas: '#screen',
-    // golden hour at the camp: the cabin and porch up behind, the tent under its tarp, beds of
-    // tomatoes and pumpkins, Wes strumming by the fire, the lake beyond
-    before: `const L = window.__lake, w = L.w;
+    // a pink dawn out on the long lake: Isla rowing home with a line of ducklings behind her,
+    // the duck waiting by the reeds, a hedgehog adrift on its log, the far shore's pines
+    before: `const L = window.__reed, w = L.w;
       document.getElementById('dl-help').close();
-      w.newGame(4242); L.rebuild(true);
-      const c = w.S.camp;
-      for (const [k, n] of Object.entries({ wood: 120, stone: 60, stick: 30, nails: 80, glass: 10, tarp: 2 })) w.give(k, n);
-      w.S.money = 900;
-      const up = () => { for (const o of w.builds()) { o.done = true; o.left = 0; } };
-      w.place('frame', 0, 0); up(); w.place('cabin', 0, 0); up(); w.place('porch', 0, 0); w.place('kitchen', 0, 0); up();
-      w.place('campfire', c.x + 4, c.z + 1); w.place('seat', c.x + 4, c.z + 4);
-      Object.assign(w.place('bed', c.x - 4, c.z + 4).thing, { crop: 'tomato', grown: 5, ready: true });
-      Object.assign(w.place('bed', c.x - 7, c.z + 4).thing, { crop: 'pumpkin', grown: 7, ready: true });
-      w.things.find((o) => o.k === 'tent').tarp = true;
-      w.S.t = 18.6;
-      w.P.x = c.x + 4; w.P.z = c.z + 2.6; w.P.face = 0.2;
-      w.act('play');
-      for (let i = 0; i < 20; i++) w.step(0.05);
+      w.newGame(4242);
+      for (const [k, n] of Object.entries({ wood: 80, nails: 60 })) w.give(k, n);
+      w.S.money = 500;
+      const c = w.S.camp, cands = [];
+      for (let z = 3; z < w.H - 3; z++) for (let x = 3; x < w.W - 3; x++) if (w.ground[w.idx(x, z)] === 0 && w.landDist[w.idx(x, z)] <= 1 && w.region[w.idx(x, z)] === 1) cands.push({ x: x + 0.5, z: z + 0.5, d: Math.hypot(x - c.x, z - c.z) });
+      cands.sort((a, b) => a.d - b.d);
+      const spot = cands.find((q) => w.fits('dock', q.x, q.z).ok);
+      const up = () => { for (const o of w.builds()) { if (!o.done) { o.left = 0.01; for (let i = 0; i < 300 && !o.done; i++) { if (!w.P.cur && !w.P.queue.length) w.act('build', o.id); w.step(0.1); } } } };
+      w.place('dock', spot.x, spot.z); up(); const boat = w.place('boat', 0, 0).thing; up();
+      w.act('row', boat.id); for (let i = 0; i < 300 && !w.P.inBoat; i++) w.step(0.1);
+      // out by the duck's nest, rowing toward it with three ducklings in her wake
+      const n = w.S.nests.duck;
+      let p = null;
+      for (let r = 9; r < 20 && !p; r++) for (let a = 0; a < 6.28 && !p; a += 0.3) { const x = n.x + Math.cos(a) * r, z = n.z + Math.sin(a) * r; if (w.sdAt(x, z) > 3.5) p = { x, z }; }
+      Object.assign(w.P, { x: p.x, z: p.z }); Object.assign(w.P.b, { a: Math.atan2(n.z - p.z, n.x - p.x), vx: 0, vz: 0, w: 0 });
+      const ys = w.S.young.filter((y) => y.kind === 'duckling');
+      ys.forEach((y, i) => { y.state = 'follow'; y.x = p.x - Math.cos(w.P.b.a) * (2 + i); y.z = p.z - Math.sin(w.P.b.a) * (2 + i); w.S.chain.push(y.id); });
+      const f = w.S.friends[0]; f.rx = p.x + 4; f.rz = p.z + 3;
+      w.S.t = Math.floor(w.S.t / 24) * 24 + 24 + 6.6;
+      w.row({ L: true, R: true });
+      for (let i = 0; i < 60; i++) w.step(1 / 30);
       L.loop.stop();
       L.rebuild(true);`,
-    drive: `const L = window.__lake;
-      L.cam.yaw = 0.45; L.cam.dist = 40; L.cam.pitch = 0.95;
+    drive: `const L = window.__reed;
+      L.cam.yaw = L.w.P.face + Math.PI + 0.5; L.cam.dist = 22; L.cam.pitch = 0.55;
       for (let i = 0; i < 80; i++) L.frame(0.05); ${tick(500)}
       return L.text();`,
     wait: 400,

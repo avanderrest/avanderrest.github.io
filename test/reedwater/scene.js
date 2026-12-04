@@ -1,10 +1,10 @@
-/* The page draws the lake and Wes, and building shows up on it.
+/* The page draws the lake and Isla, and building shows up on it.
 
    Through the debug handle: a new game on a fixed seed, then the camp and house are built the
    way the build panel does it (place, then work), with materials handed over so it is quick.
-   Checks the layers exist and change, that tapping Wes's tent offers sleep, that a tap on the
+   Checks the layers exist and change, that tapping Isla's tent offers sleep, that a tap on the
    water offers fishing, that hikers are drawn, and that the cabin's windows glow at night. */
-const L = window.__lake, w = L.w;
+const L = window.__reed, w = L.w;
 const problems = [];
 w.newGame(4242);
 L.rebuild(true);
@@ -14,7 +14,7 @@ const treesV = count(L.layers.trees), plantsV = count(L.layers.plants);
 if (treesV < 20000) problems.push(`only ${treesV} tree vertices`);
 if (plantsV < 2000) problems.push(`only ${plantsV} plant vertices`);
 
-// hand Wes what the camp and the house need, and build them
+// hand Isla what the camp and the house need, and build them
 for (const [k, n] of Object.entries({ wood: 80, stone: 40, stick: 20, nails: 60, glass: 8, tarp: 2 })) w.give(k, n);
 w.S.money = 1000;
 const placed = [];
@@ -22,7 +22,7 @@ const at = (b, dx, dz) => { const r = w.place(b, w.S.camp.x + dx, w.S.camp.z + d
 at('campfire', 4, 2);
 at('seat', 4, 5);
 at('workbench', -4, 4);
-const stallSpot = (() => { for (let s = -20; s < 30; s++) { const p = w.pathAt(w.pathS(w.S.camp.x, 80) + s); for (const off of [-2.6, 2.6]) { const x = p.x + Math.cos(p.dir) * off, z = p.z - Math.sin(p.dir) * off; if (w.fits('stall', x, z).ok) return { x, z }; } } return null; })();
+const stallSpot = (() => { for (let s = -20; s < 30; s++) { const p = w.pathAt(w.pathS(w.S.camp.x, w.S.camp.z + 28) + s); for (const off of [-2.6, 2.6]) { const x = p.x + Math.cos(p.dir) * off, z = p.z - Math.sin(p.dir) * off; if (w.fits('stall', x, z).ok) return { x, z }; } } return null; })();
 const stall = stallSpot && w.place('stall', stallSpot.x, stallSpot.z, 0).thing;
 if (!stall) problems.push('no spot for the stall');
 const finishAll = () => { for (const o of w.builds()) if (!o.done) { o.left = 0.01; } for (let i = 0; i < 40; i++) { for (const o of w.builds()) if (!o.done && !w.P.cur && !w.P.queue.length) w.act('build', o.id); w.step(0.25); } };

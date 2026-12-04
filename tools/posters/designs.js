@@ -365,33 +365,35 @@ export default {
     },
   },
 
-  // ---------- Driftwood Lake: a cosy golden-hour sky, soft serif over a ukulele-script Lake ----------
-  'driftwood-lake': {
-    fonts: ['900 100px "Fraunces Variable"', '100px "Mr Dafoe"', '600 30px Fredoka'],
+  // ---------- Reedwater: a pink dawn mist, the title in lake blue between two clumps of reeds ----------
+  'reedwater': {
+    fonts: ['600 100px "Fraunces Variable"', '30px "Patrick Hand"'],
     async draw(host, { plate }) {
-      img(host, plate(), 'left:0;top:0;width:100%;height:100%;object-fit:cover;filter:saturate(1.08) sepia(.08)');
-      box(host, 'inset:0;background:linear-gradient(180deg,#f6c98f 0%,rgba(246,201,143,.92) 20%,rgba(246,201,143,.55) 31%,rgba(246,201,143,0) 40%,rgba(0,0,0,0) 86%,rgba(70,40,20,.35) 100%)');
+      img(host, plate(), 'left:0;top:0;width:100%;height:100%;object-fit:cover;filter:saturate(1.05)');
+      box(host, 'inset:0;background:linear-gradient(180deg,#f7e3dc 0%,rgba(247,227,220,.9) 19%,rgba(247,227,220,.5) 30%,rgba(247,227,220,0) 40%,rgba(0,0,0,0) 86%,rgba(30,50,50,.3) 100%)');
       const svg = sheet(host);
-      // a low sun behind the title, and a few birds
-      svg.insertAdjacentHTML('beforeend', `<defs><radialGradient id="dlsun" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#fff4d0"/><stop offset=".6" stop-color="#ffd27a" stop-opacity=".8"/><stop offset="1" stop-color="#ffb35a" stop-opacity="0"/></radialGradient></defs>
-        <circle cx="520" cy="120" r="120" fill="url(#dlsun)"/>
-        <g fill="none" stroke="#6b3f24" stroke-width="3" stroke-linecap="round">
-          <path d="M 120 70 q 10 -10 20 0 q 10 -10 20 0"/><path d="M 170 100 q 7 -7 14 0 q 7 -7 14 0"/><path d="M 600 270 q 8 -8 16 0 q 8 -8 16 0"/></g>`);
-      const soft = "'SOFT' 100, 'WONK' 1, 'opsz' 144";
+      // reeds and bulrushes at both sides of the title, and a heron's flight line
+      const reeds = (x0, flip) => {
+        let s = '';
+        for (let i = 0; i < 7; i++) {
+          const x = x0 + flip * i * 11, h = 120 + ((i * 37) % 60), lean = flip * (6 + (i % 3) * 5);
+          s += `<path d="M ${x} 330 q ${lean * 0.4} ${-h * 0.5} ${lean} ${-h}" stroke="#4f6e3a" stroke-width="5" fill="none" stroke-linecap="round"/>`;
+          if (i % 2 === 0) s += `<rect x="${x + lean - 6}" y="${330 - h - 4}" width="12" height="34" rx="6" fill="#6b4a2e" transform="rotate(${lean * 0.5} ${x + lean} ${330 - h})"/>`;
+        }
+        return s;
+      };
+      svg.insertAdjacentHTML('beforeend', `<g opacity=".92">${reeds(28, 1)}${reeds(692, -1)}</g>
+        <g fill="none" stroke="#4a5a62" stroke-width="3" stroke-linecap="round"><path d="M 470 64 q 12 -12 24 0 q 12 -12 24 0"/><path d="M 520 92 q 8 -8 16 0 q 8 -8 16 0"/></g>`);
+      const soft = "'SOFT' 100, 'WONK' 0, 'opsz' 144";
       lettering(svg, {
-        text: 'Driftwood', font: 'Fraunces Variable', weight: 900, variation: soft, x: 360, y: 160, width: 600,
-        fill: ['#fff7e6', '#ffe0a8', '#e8a35a'],
-        outline: [[22, '#fff1d8'], [12, '#5a3216']],
-        extrude: { depth: 9, dx: 0, dy: 1, from: '#5a3216', to: '#2e170a' },
-        shadow: { dy: 6, blur: 10, color: 'rgba(60,30,10,.4)' },
-        sheen: 0.4,
+        text: 'Reedwater', font: 'Fraunces Variable', weight: 600, variation: soft, x: 360, y: 190, width: 560,
+        fill: ['#e9f4f2', '#9cc8cf', '#3f7f95'],
+        outline: [[20, '#fbf4ee'], [10, '#24485a']],
+        extrude: { depth: 8, dx: 0, dy: 1, from: '#24485a', to: '#12242e' },
+        shadow: { dy: 6, blur: 10, color: 'rgba(20,40,50,.35)' },
+        sheen: 0.45,
       });
-      lettering(svg, {
-        text: 'Lake', font: 'Mr Dafoe', x: 380, y: 262, size: 150,
-        fill: '#2f6f86', outline: [[14, '#fff1d8']],
-        shadow: { dy: 4, blur: 8, color: 'rgba(30,40,50,.35)' },
-      });
-      line(host, 'from a tent to a home by the water', 'top:292px;font:600 28px Fredoka;color:#5a3216;letter-spacing:.02em');
+      line(host, 'row out, tidy up, bring the little ones home', 'top:236px;font:30px "Patrick Hand";color:#24485a;letter-spacing:.02em');
     },
   },
 };

@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="description"
+    content="Reedwater — a young wild swimmer pitches a tent by a long lake and builds a home, then rows out to tidy the water, lead lost ducklings home and find what is on the far shore." />
+  <meta name="theme-color" content="#e6efe6" />
+  <title>Reedwater</title>
+  <link rel="icon"
+    href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🚣</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;800&family=Caveat:wght@600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../lib/touch.css" />
+  <link rel="stylesheet" href="style.css" />
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three/three.module.min.js" } }
+  </script>
+</head>
+
+<body>
+  <header class="topbar">
+    <a class="home" href="../index.html" title="Back to the front page" aria-label="Back to the front page">&larr;</a>
+    <h1>Reedwater</h1>
+    <span class="dl-clock" id="dl-clock">Day 1 &middot; 08:00</span>
+    <span class="dl-money" id="dl-money" title="Money">$40</span>
+    <div class="spacer"></div>
+    <button class="tiny" id="btn-speed" title="How fast the day goes">1&times;</button>
+    <button class="tiny" id="btn-new" title="Start again somewhere new">New lake</button>
+    <button class="tiny" id="btn-sound" aria-pressed="true"><span class="long">Sound: </span><span class="short" aria-hidden="true">&#9834; </span><span id="sound-state">on</span></button>
+    <button class="tiny" id="btn-help" aria-label="How to play"><span class="long">How to play</span><span class="short" aria-hidden="true">?</span></button>
+  </header>
+
+  <main class="stage" id="stage">
+    <canvas id="screen" tabindex="0" aria-label="A long lake in the woods, a tent on its south shore, and a dirt path"></canvas>
+    <p class="dl-oops" id="dl-oops" hidden>This needs WebGL, and the browser would not start it. Try another browser, or
+      switch hardware acceleration on.</p>
+
+    <ol class="dl-queue" id="dl-queue" aria-label="What Isla is doing next"></ol>
+    <div class="dl-mood" id="dl-mood" aria-live="polite"></div>
+    <div class="dl-needs" id="dl-needs" aria-label="Needs"></div>
+    <div class="dl-toasts" id="dl-toasts" aria-live="polite"></div>
+
+    <nav class="dl-dock" id="dl-dock" aria-label="Menus">
+      <button class="dl-btn" id="btn-pack" title="The pack (I)">🎒 <span class="long">Pack</span></button>
+      <button class="dl-btn" id="btn-build" title="Build (B)">🔨 <span class="long">Build</span></button>
+      <button class="dl-btn" id="btn-journal" title="Journal (J)">📓 <span class="long">Journal</span></button>
+    </nav>
+
+    <div class="dl-menu" id="dl-menu" role="menu" hidden></div>
+    <section class="dl-panel" id="dl-panel" hidden aria-live="polite"></section>
+    <button class="dl-reel" id="dl-reel" hidden>Reel in! <small>(Space)</small></button>
+
+    <!-- out in the boat: the hold, stepping ashore, a line over the side, untangling a bird -->
+    <div class="rw-boatbar" id="rw-boatbar" hidden>
+      <span class="rw-hold" id="rw-hold"></span>
+      <button class="dl-btn" id="btn-ashore" title="Step ashore (E)">🏞️ Step ashore</button>
+      <button class="dl-btn" id="btn-cast" title="Cast a line over the side">🎣 Cast</button>
+      <button class="dl-btn rw-untangle" id="btn-untangle" hidden>🪢 Hold to untangle</button>
+    </div>
+    <!-- the oars, for a touch screen: hold one to turn that way, both to row ahead (as in Willow Mere) -->
+    <div class="rw-oars" id="rw-oars" aria-label="Oars">
+      <button class="rw-oar left" type="button" data-pad="PadLeft" aria-label="Row round to the left"><span class="blade"></span><svg class="arr" viewBox="0 0 40 40" aria-hidden="true"><path d="M31 30 C31 17 24 11 13 11" /><path d="M19 4 L11 11 L19 18" /></svg></button>
+      <button class="rw-oar back" type="button" data-pad="PadBack" aria-label="Back water">Back</button>
+      <button class="rw-oar right" type="button" data-pad="PadRight" aria-label="Row round to the right"><span class="blade"></span><svg class="arr" viewBox="0 0 40 40" aria-hidden="true"><path d="M9 30 C9 17 16 11 27 11" /><path d="M21 4 L29 11 L21 18" /></svg></button>
+    </div>
+    <div class="dl-buildbar" id="dl-buildbar" hidden>
+      <span id="dl-build-what"></span>
+      <button class="dl-btn" id="btn-rotate">↻ Turn <small>(R)</small></button>
+      <button class="dl-btn" id="btn-place">✓ Place here</button>
+      <button class="dl-btn" id="btn-unbuild">✕ Cancel</button>
+    </div>
+  </main>
+
+  <dialog class="dl-dialog" id="dl-help">
+    <h2>Reedwater</h2>
+    <p>Isla swapped the city for a tent, a sketchbook, a fishing rod, a laptop with one bar of signal and forty
+      dollars. The lake is long and wild and cuts the valley in two: the camp and the path on this side, woods and an
+      old boathouse on the far shore, and islands in between. Build a home here, then a boat.</p>
+    <ul>
+      <li><b>Tap or click anything</b> to see what Isla can do with it. She walks there and does it; choose more things
+        and she queues them up (top left; tap one to drop it). Tap the ground to walk, the water to fish or go for a
+        wild swim. WASD walks her too.</li>
+      <li><b>Mind her needs</b> (bottom left): food, energy, hygiene, fun, company and comfort. Low needs make her slow
+        and glum; a happy Isla is <b>Inspired</b>, and what she cooks or makes then sells for more.</li>
+      <li><b>Forage, fish, grow and cook</b>, and stock the <b>honesty stall</b> by the path: hikers take what they
+        like and leave what they think fair. The <b>laptop</b> works up on the big rock: seeds, nails, tools, hens.</li>
+      <li><b>Litter</b> drifts on the lake. Near the bank she can swim out for it; once there is a boat she sweeps it
+        up as she rows. Ashore it is <b>salvage</b>: bottles become window glass and tins become nails at the
+        workbench, nets become rope, crates become planks.</li>
+      <li><b>Build a dock and a boat</b>, then row: <b>A/D</b> pull one oar and turn her, <b>W</b> pulls both,
+        <b>S</b> backs water (on a touch screen, the oars in the corners). Holding a finger or the mouse on the water
+        rows toward it. Strokes in time pull a little harder. Row up to a bank and <b>Step ashore</b>
+        (<b>E</b>).</li>
+      <li><b>Out on the water</b>: lost ducklings and cygnets follow a boat that waits gently beside them; lead them
+        home to their mothers, slowly enough that they keep up. Little animals adrift on logs hop aboard: take them
+        home to the ✦ on the bank. Birds caught in fishing line: stop beside them and hold <b>E</b>.</li>
+      <li>Drag to turn the view, wheel or pinch to zoom. <b>Esc</b> stops what she is doing.</li>
+    </ul>
+    <form method="dialog"><button class="dl-btn">Off you go</button></form>
+  </dialog>
+
+  <script type="module" src="view.js"></script>
+</body>
+
+</html>
