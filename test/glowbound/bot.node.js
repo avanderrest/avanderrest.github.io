@@ -6,8 +6,8 @@
    passes if the search finds a way, the best way gives three stars (arriving need + 2 or
    bigger), and the sim really gets there. The detail prints each cave's best size, the
    sizes other routes end at, and how long the bot took in game time. */
-import { solve, play } from '../../wax-and-wane/solve.js';
-import { LEVELS } from '../../wax-and-wane/sim.js';
+import { solve, play } from '../../glowbound/solve.js';
+import { LEVELS } from '../../glowbound/sim.js';
 
 export default function () {
   const problems = [], lines = [];

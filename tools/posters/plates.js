@@ -175,9 +175,10 @@ module.exports = {
       return G.text();`,
     wait: 1200,
   },
-  'wax-and-wane': {
+  'glowbound': {
     canvas: '#screen',
     // Thorns: a grown blob drifting in the big right-hand cave, cold rock, a drip, lava and the glow
+    // (Glowbound was Wax & Wane until 2026-12-04)
     before: `const X = window.__wax; X.load(4); X.born();
       document.querySelectorAll('.modal').forEach((m) => { m.hidden = true; });`,
     drive: `const X = window.__wax, S = X.S, c = (n) => n * 24 + 12;

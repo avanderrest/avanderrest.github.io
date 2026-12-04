@@ -1,11 +1,11 @@
-/* Wax & Wane — a deep cave: inky blue-violet water, dark volcanic rock, amber wax and
+/* Glowbound — a warm earthen cave: dusky violet water, brown rock with a lilac rim, amber wax and
    the orange of lava. Everything that moves is on the canvas; the page carries the topbar,
    the minimap, the hint line, the end-of-cave card and two dialogs. */
 
 :root {
-  --water: #0a1220;
-  --bar: #0b0f1c;
-  --bar-2: #161a2e;
+  --water: #120b1c;
+  --bar: #120b1a;
+  --bar-2: #1f1430;
   --edge: #3a2f52;
   --ink: #fbe9dc;
   --ink-soft: #c3a2b8;
@@ -110,8 +110,8 @@ body {
   right: 10px;
   width: 180px;
   border-radius: 8px;
-  border: 1px solid rgba(255, 195, 92, 0.25);
-  background: rgba(5, 8, 16, 0.55);
+  border: 1px solid rgba(120, 220, 255, 0.45);
+  background: rgba(20, 24, 44, 0.6);
   pointer-events: none;
   opacity: 0.9;
 }

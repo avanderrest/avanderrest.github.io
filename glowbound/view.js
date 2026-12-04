@@ -1,33 +1,34 @@
-/* Wax & Wane: the screen. A camera that follows the blob through the cave; the rock painted
+/* Glowbound: the screen. A camera that follows the blob through the cave; the rock painted
    from the sim's distance field (basalt, lava with glowing cracks, ice, pale spikes, warm
    vents), deep water with drifting specks, currents and warm plumes, slits, doors, valves,
    boulders, drips and the glow; the goo the blob is born from; the blob with its wobble and
    its eyes; a minimap; the HUD pips; input (keys, or a drag anywhere as a stick); sound;
    the cards. The rules are in sim.js. */
-import { createWax, LEVELS, T, F, radius, MAX_SIZE, cellAt, gateCells, sdfAt, valueNoise, MAT, SQUEEZE_TIME, BIRTH_TIME, ROCK_R } from './sim.js';
+import { createWax, LEVELS, T, F, radius, MAX_SIZE, cellAt, gateCells, sdfAt, gradAt, valueNoise, MAT, SQUEEZE_TIME, BIRTH_TIME, ROCK_R } from './sim.js';
 import { store } from '../lib/save.js';
 import { createAudio } from '../lib/audio.js';
 import { fixedLoop } from '../lib/loop.js';
 import { expose } from '../lib/debug.js';
 
 // ---------- constants ----------
-const SAVE_KEY = 'wax-and-wane-save-v2';   // v1 was the eight lamps; the caves start afresh
+const SAVE_KEY = 'glowbound-save-v2';   // Wax & Wane until 2026-12-04; v1 was the eight lamps
+const OLD_KEYS = ['wax-and-wane-save-v2'];
 const STICK_RANGE = 56;          // css px of drag for a full push
 const HINT_FADE = 10;            // s before the hint line dims
 const CARD_DELAY = 0.9;          // s after the glow before the card
 const VIEW_CELLS = { w: 36, h: 20 };   // about how much cave fits on screen
 const TEX_MAX = 9e6;             // most pixels the painted rock may take
-const VALVE_COLOURS = { A: '#5fe0c8', B: '#9db7ff', C: '#ff8fd0' };
+const VALVE_COLOURS = { A: '#ff9a3c', B: '#ffd35a', C: '#ff6f9a' };
 const PAL = {
-  waterTop: '#0f1b33', waterBottom: '#160a24',
-  waxCore: '#fff0a0', waxMid: '#ffb347', waxEdge: '#f2502e', cold: '#bfe9ff',
+  waterTop: '#2a1d3e', waterBottom: '#120b1c',
+  waxCore: '#fff4b8', waxMid: '#ffaa2e', waxEdge: '#f0601c', cold: '#bfe9ff',
 };
 
 const $ = (id) => document.getElementById(id);
 const stage = $('stage'), canvas = $('screen'), ctx = canvas.getContext('2d');
 const mini = $('mini'), mctx = mini.getContext('2d');
-const save = store(SAVE_KEY);
-const audio = createAudio('wax-and-wane-sound', false);
+const save = store(SAVE_KEY, { was: OLD_KEYS });
+const audio = createAudio('glowbound-sound', false);
 
 // ---------- sound ----------
 const sfx = {
@@ -106,7 +107,7 @@ function onLoad() {
   $('hint').classList.remove('faded');
   rockFor = ''; miniTex = null;
   fx.snow = [];
-  for (let i = 0; i < 90; i++) fx.snow.push({ x: Math.random() * S.map.W, y: Math.random() * S.map.H, r: 0.6 + Math.random() * 1.4, s: 4 + Math.random() * 10, ph: Math.random() * 6 });
+  for (let i = 0; i < 140; i++) fx.snow.push({ x: Math.random() * S.map.W, y: Math.random() * S.map.H, r: 0.6 + Math.random() * 1.4, s: 4 + Math.random() * 10, ph: Math.random() * 6 });
   layout();
   cam.x = S.map.start.x; cam.y = S.map.start.y;
   hud();
@@ -188,7 +189,7 @@ function paintRock(map, ks) {
         // water: dark close to the rock, warm near lava, blue near ice
         const h = (heatS[k] * (1 - u) + heatS[k + 1] * u) * (1 - v) + (heatS[k + FW] * (1 - u) + heatS[k + FW + 1] * u) * v;
         const cl = (chillS[k] * (1 - u) + chillS[k + 1] * u) * (1 - v) + (chillS[k + FW] * (1 - u) + chillS[k + FW + 1] * u) * v;
-        const shade = 0.55 * Math.exp(-d / 16);
+        const shade = 0.4 * Math.exp(-d / 14);
         const warm = Math.min(1, h * 2.2), cold = Math.min(1, cl * 2);
         const a = Math.max(shade, warm * 0.45, cold * 0.35);
         if (a < 0.01) continue;
@@ -220,12 +221,22 @@ function paintRock(map, ks) {
       } else if (m === MAT.spike) {
         r = 60 + 40 * edge; gg = 46 + 30 * edge; b = 58 + 36 * edge;
       } else {
-        // basalt: near-black plum-brown, pitted, faint strata, a cool sheen on the skin
-        const strata = 0.5 + 0.5 * Math.sin((wy + n * 40) / 7);
-        const pit = n2 > 0.72 ? 18 : n2 < 0.25 ? -8 : 0;
-        r = 18 + 38 * edge + 34 * n + 8 * strata + pit; gg = 12 + 26 * edge + 22 * n + 5 * strata + pit * 0.8; b = 22 + 44 * edge + 26 * n + 7 * strata + pit;
+        // earth: a warm brown band along the skin, grained in lines that follow the surface
+        // like wood, with gold flecks, sinking into dark plum further in; a lavender rim
+        const band = Math.exp(-depth / 30);
+        const grain = 0.5 + 0.5 * Math.sin(depth * 0.55 + n * 16 + n2 * 7);
+        const gline = band * Math.max(0, grain - 0.85) * 5;
+        const fleck = depth > 3 && depth < 34 && n2 > 0.78 && ((Math.floor(wx * 0.9) * 7 + Math.floor(wy * 0.9) * 13) % 19 === 0) ? 1 : 0;
+        const pit = n2 < 0.22 ? -6 : 0;
+        r = 22 + 14 * n + pit + band * (78 + 34 * n) + gline * 36;
+        gg = 13 + 9 * n + pit + band * (44 + 20 * n) + gline * 22;
+        b = 22 + 12 * n + pit + band * (28 + 8 * n) + gline * 10;
+        if (fleck) { r = 240; gg = 182; b = 86; }
+        // the rim: mixed toward lilac, not added, so it stays lavender over the brown
+        const rim = Math.exp(-depth / 2.4) * 0.85;
+        r += (196 - r) * rim; gg += (168 - gg) * rim; b += (236 - b) * rim;
       }
-      r += lit * 90; gg += lit * 80; b += lit * 95;
+      r += lit * 70; gg += lit * 56; b += lit * 80;
       px[o] = Math.min(255, r); px[o + 1] = Math.min(255, gg); px[o + 2] = Math.min(255, b);
       px[o + 3] = Math.max(0, Math.min(1, 0.5 + depth * ks)) * 255;
     }
@@ -260,6 +271,129 @@ function paintRock(map, ks) {
     const dir = SP[map.grid[cy][cx]];
     if (dir) drawSpikes(g, cx, cy, dir);
   }
+  decorate(g, map);
+  return c;
+}
+
+// ---------- roots, mushrooms, tufts and pebbles on the plain rock of the wide rooms ----------
+// Only where the cave is roomy and nothing that matters is near, so they never hide a gap.
+function decorate(g, map) {
+  let seed = (map.W * 31 + map.H * 17 + S.level * 101) >>> 0;
+  const rnd = () => { seed = (seed + 0x6d2b79f5) >>> 0; let t = seed; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const plain = (cx, cy) => {
+    for (let y = cy - 2; y <= cy + 2; y++) for (let x = cx - 2; x <= cx + 2; x++) {
+      const ch = cellAt(map, x, y);
+      if (ch !== '#' && ch !== '.' && ch !== 'o' && ch !== 'O' && ch !== 'P') return false;
+    }
+    return true;
+  };
+  const { FW, mat } = map.field;
+  const matAt = (x, y) => mat[Math.round(y / F) * FW + Math.round(x / F)];
+  // march from a water cell's centre to the rock above (ceiling) or below (floor)
+  const surface = (x, y, dy) => {
+    for (let k = 0; k < 40; k++) { y += dy * 2; if (sdfAt(map, x, y) <= 0) return y; }
+    return null;
+  };
+  const items = [];
+  for (let cy = 1; cy < map.h - 1; cy++) for (let cx = 1; cx < map.w - 1; cx++) {
+    if (map.grid[cy][cx] !== '.' || !plain(cx, cy)) continue;
+    const x = cx * T + 4 + rnd() * (T - 8), y = cy * T + T / 2;
+    if (sdfAt(map, x, y) < 10) continue;
+    for (const dy of [-1, 1]) {
+      if (map.grid[cy + dy][cx] !== '#') continue;
+      const sy = surface(x, y, dy);
+      if (sy === null || matAt(x, sy + dy * 3) !== MAT.rock) continue;
+      const [nx, ny] = gradAt(map, x, sy - dy * 1.5);
+      if (ny * -dy < 0.55) continue;                             // a ceiling faces down, a floor up
+      if (sdfAt(map, x + nx * 44, sy - dy * 1.5 + ny * 44) < 24) continue;   // roomy enough
+      items.push({ x, y: sy - dy * 0.5, nx, ny, ceil: dy < 0, r: rnd() });
+    }
+  }
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  for (const it of items) {
+    if (it.ceil) { if (it.r < 0.42) drawRoots(g, it, rnd); }
+    else if (it.r < 0.16) drawMushrooms(g, it, rnd);
+    else if (it.r < 0.34) drawTuft(g, it, rnd);
+    else if (it.r < 0.46) drawPebbles(g, it, rnd);
+  }
+}
+
+function drawRoots(g, it, rnd) {
+  const n = 1 + Math.floor(rnd() * 3);
+  for (let s = 0; s < n; s++) {
+    let x = it.x + (rnd() - 0.5) * 10, y = it.y - 2;
+    const len = 26 + rnd() * 60, segs = 10;
+    let ang = Math.PI / 2 + (rnd() - 0.5) * 0.5, w = 2 + rnd() * 1.2;
+    for (let i = 0; i < segs; i++) {
+      ang += (rnd() - 0.5) * 0.35 + (Math.PI / 2 - ang) * 0.12;
+      const nx = x + Math.cos(ang) * len / segs, ny = y + Math.sin(ang) * len / segs;
+      g.strokeStyle = '#3a241c'; g.lineWidth = w + 0.8; line(g, x, y, nx, ny);
+      g.strokeStyle = '#6e4a38'; g.lineWidth = w * 0.45; line(g, x - 0.5, y, nx - 0.5, ny);
+      // a hair root off the side now and then
+      if (rnd() < 0.18) {
+        const side = rnd() < 0.5 ? -1 : 1, a2 = ang + side * (0.8 + rnd() * 0.6), l2 = 5 + rnd() * 9;
+        g.strokeStyle = '#4a3024'; g.lineWidth = Math.max(0.6, w * 0.3);
+        g.beginPath(); g.moveTo(nx, ny);
+        g.quadraticCurveTo(nx + Math.cos(a2) * l2 * 0.6, ny + Math.sin(a2) * l2 * 0.6, nx + Math.cos(a2 + side * 0.6) * l2, ny + Math.sin(a2 + side * 0.6) * l2 + 3);
+        g.stroke();
+      }
+      x = nx; y = ny; w *= 0.86;
+    }
+  }
+}
+
+function drawMushrooms(g, it, rnd) {
+  const n = 1 + Math.floor(rnd() * 3);
+  for (let s = 0; s < n; s++) {
+    const x = it.x + (s - (n - 1) / 2) * 6 + (rnd() - 0.5) * 3, h = 6 + rnd() * 9, lean = (rnd() - 0.5) * 3;
+    const cr = 2.6 + h * 0.22;
+    g.strokeStyle = '#c9b2a4'; g.lineWidth = 1.6;
+    g.beginPath(); g.moveTo(x, it.y + 1); g.quadraticCurveTo(x, it.y - h * 0.5, x + lean, it.y - h); g.stroke();
+    g.shadowColor = 'rgba(255,214,160,0.9)'; g.shadowBlur = 6;
+    g.fillStyle = '#e8cdb6';
+    g.beginPath(); g.ellipse(x + lean, it.y - h, cr, cr * 0.6, lean * 0.08, Math.PI, 0); g.closePath(); g.fill();
+    g.shadowBlur = 0;
+    g.fillStyle = 'rgba(255,246,230,0.8)';
+    g.beginPath(); g.arc(x + lean - cr * 0.3, it.y - h - cr * 0.3, cr * 0.22, 0, Math.PI * 2); g.fill();
+  }
+}
+
+function drawTuft(g, it, rnd) {
+  const n = 3 + Math.floor(rnd() * 4);
+  for (let i = 0; i < n; i++) {
+    const x = it.x + (i - n / 2) * 1.8, h = 4 + rnd() * 7, bend = (i - n / 2) * 0.9 + (rnd() - 0.5) * 2;
+    g.strokeStyle = rnd() < 0.5 ? '#8a7a3c' : '#b89a52'; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(x, it.y + 1); g.quadraticCurveTo(x + bend * 0.3, it.y - h * 0.6, x + bend, it.y - h); g.stroke();
+  }
+}
+
+function drawPebbles(g, it, rnd) {
+  const n = 2 + Math.floor(rnd() * 4);
+  for (let i = 0; i < n; i++) {
+    const x = it.x + (rnd() - 0.5) * 18, r = 1.6 + rnd() * 3;
+    g.fillStyle = rnd() < 0.5 ? '#7d7184' : '#9a8f9c';
+    g.beginPath(); g.ellipse(x, it.y - r * 0.4, r * 1.3, r * 0.8, (rnd() - 0.5) * 0.6, 0, Math.PI * 2); g.fill();
+    g.fillStyle = 'rgba(230,220,240,0.35)';
+    g.beginPath(); g.ellipse(x - r * 0.3, it.y - r * 0.8, r * 0.5, r * 0.25, 0, 0, Math.PI * 2); g.fill();
+  }
+}
+
+// ---------- the far cave behind: a tiling silhouette of dim rock that drifts slower ----------
+let farTex = null;
+function farCave() {
+  if (farTex) return farTex;
+  const N = 512, c = document.createElement('canvas'); c.width = N; c.height = N;
+  const g = c.getContext('2d'), img = g.createImageData(N, N), px = img.data;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const f = 0.6 * wrapNoise(x / 64, y / 64, 8, 21) + 0.3 * wrapNoise(x / 32, y / 32, 16, 22) + 0.1 * wrapNoise(x / 8, y / 8, 64, 23);
+    const k = Math.max(0, Math.min(1, (f - 0.5) / 0.08));
+    if (k <= 0) continue;
+    const rim = Math.max(0, 1 - Math.abs(f - 0.53) / 0.03);
+    const o = (y * N + x) * 4;
+    px[o] = 52 + 50 * rim; px[o + 1] = 38 + 36 * rim; px[o + 2] = 74 + 60 * rim; px[o + 3] = 220 * k;
+  }
+  g.putImageData(img, 0, 0);
+  farTex = c;
   return c;
 }
 
@@ -294,7 +428,7 @@ function paintMini(map) {
   const g = c.getContext('2d'), img = g.createImageData(W, H), px = img.data;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const d = sdfAt(map, (x + 0.5) / s, (y + 0.5) / s), o = (y * W + x) * 4;
-    if (d > 0) { px[o] = 40; px[o + 1] = 60; px[o + 2] = 100; px[o + 3] = 200; }
+    if (d > 0) { px[o] = 92; px[o + 1] = 110; px[o + 2] = 150; px[o + 3] = 210; }
     else { px[o] = 12; px[o + 1] = 10; px[o + 2] = 18; px[o + 3] = 120; }
   }
   g.putImageData(img, 0, 0);
@@ -313,23 +447,34 @@ function draw(dt) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const bg = ctx.createLinearGradient(0, 0, 0, view.h);
   const depth = Math.min(1, cam.y / map.H);
-  bg.addColorStop(0, mixHex(PAL.waterTop, '#0b1026', depth)); bg.addColorStop(1, PAL.waterBottom);
+  bg.addColorStop(0, mixHex(PAL.waterTop, '#1a1128', depth)); bg.addColorStop(1, PAL.waterBottom);
   ctx.fillStyle = bg; ctx.fillRect(0, 0, view.w, view.h);
-  // faint light from far above, swaying
-  ctx.globalAlpha = 0.05;
-  ctx.fillStyle = '#9fc6ff';
-  for (let i = 0; i < 4; i++) {
-    const x = ((i * 0.31 + 0.1) * view.w - left * 0.15 * z) % (view.w * 1.2);
-    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + 60 + Math.sin(t * 0.3 + i) * 20, 0); ctx.lineTo(x - 80, view.h); ctx.lineTo(x - 180, view.h); ctx.closePath(); ctx.fill();
+  // the far cave, drifting at a third of the speed
+  const far = ctx.createPattern(farCave(), 'repeat');
+  const fk = 1.6 * Math.max(0.6, z);
+  far.setTransform(new DOMMatrix().translate(-cam.x * 0.33 * z, -cam.y * 0.33 * z).scale(fk));
+  ctx.fillStyle = far; ctx.fillRect(0, 0, view.w, view.h);
+  // a haze over it, so it sits back
+  ctx.fillStyle = 'rgba(22,14,34,0.15)'; ctx.fillRect(0, 0, view.w, view.h);
+  // shafts of pale light from far above, slanting and swaying
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 3; i++) {
+    const x = (((i * 0.37 + 0.22) * view.w * 1.4 - left * 0.2 * z) % (view.w * 1.4) + view.w * 1.4) % (view.w * 1.4) - view.w * 0.1;
+    const wdt = 70 + 40 * i + Math.sin(t * 0.25 + i * 2) * 18;
+    const gr = ctx.createLinearGradient(0, 0, 0, view.h);
+    gr.addColorStop(0, `rgba(190,170,230,${0.12 + 0.03 * Math.sin(t * 0.4 + i)})`); gr.addColorStop(1, 'rgba(190,170,230,0)');
+    ctx.fillStyle = gr;
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + wdt, 0); ctx.lineTo(x - view.h * 0.35 + wdt * 1.8, view.h); ctx.lineTo(x - view.h * 0.35, view.h); ctx.closePath(); ctx.fill();
   }
-  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
 
   ctx.setTransform(z * dpr, 0, 0, z * dpr, -left * z * dpr, -top * z * dpr);
-  // drifting specks in the water, behind the rock
-  ctx.fillStyle = 'rgba(200,220,255,0.18)';
+  // drifting motes in the water, behind the rock; a few glow
   for (const p of fx.snow) {
     const y = ((p.y + t * p.s) % map.H), x = p.x + Math.sin(t * 0.5 + p.ph) * 10;
     if (x < left - 5 || x > left + vw + 5 || y < top - 5 || y > top + vh + 5) continue;
+    const tw = 0.5 + 0.5 * Math.sin(t * 1.3 + p.ph * 3);
+    ctx.fillStyle = p.r > 1.7 ? `rgba(255,214,150,${0.35 + 0.4 * tw})` : `rgba(230,215,255,${0.15 + 0.15 * tw})`;
     ctx.beginPath(); ctx.arc(x, y, p.r, 0, Math.PI * 2); ctx.fill();
   }
   const cx0 = Math.max(0, Math.floor(left / T)), cx1 = Math.min(map.w - 1, Math.ceil((left + vw) / T));
@@ -360,6 +505,7 @@ function draw(dt) {
   drawMini();
 }
 
+function hexA(h, a) { return `rgba(${[1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)).join(',')},${a})`; }
 function mixHex(a, b, k) {
   const pa = [1, 3, 5].map((i) => parseInt(a.slice(i, i + 2), 16)), pb = [1, 3, 5].map((i) => parseInt(b.slice(i, i + 2), 16));
   return `rgb(${pa.map((v, i) => Math.round(v + (pb[i] - v) * k)).join(',')})`;
@@ -405,15 +551,26 @@ function drawDoor(x, y, ch, cx, cy) {
   let u = 1;
   if (open) { fx.doors[ch] = Math.min(1, (fx.doors[ch] ?? 1) + 1 / 40); u = 1 - fx.doors[ch]; if (u <= 0) return; }
   const col = VALVE_COLOURS[ch.toUpperCase()];
+  // a glowing bar: a dark core inside a bright outline, rounded at the ends of the run
   ctx.globalAlpha = u;
-  ctx.fillStyle = 'rgba(10,8,20,0.85)';
-  ctx.fillRect(x + 2, y, T - 4, T);
-  ctx.strokeStyle = col; ctx.lineWidth = 3;
   const vertical = cellAt(S.map, cx, cy - 1) === ch || cellAt(S.map, cx, cy + 1) === ch;
-  for (let i = 1; i <= 3; i++) {
-    if (vertical) line(ctx, x + (i * T) / 4, y, x + (i * T) / 4, y + T * u);
-    else line(ctx, x, y + (i * T) / 4, x + T * u, y + (i * T) / 4);
-  }
+  const prev = vertical ? cellAt(S.map, cx, cy - 1) === ch : cellAt(S.map, cx - 1, cy) === ch;
+  const next = vertical ? cellAt(S.map, cx, cy + 1) === ch : cellAt(S.map, cx + 1, cy) === ch;
+  const hw = 6, a0 = prev ? 0 : 3, a1 = next ? T : T - 3;
+  ctx.save();
+  if (vertical) { ctx.translate(x + T / 2, y); } else { ctx.translate(x, y + T / 2); ctx.rotate(-Math.PI / 2); }
+  ctx.beginPath();
+  ctx.moveTo(-hw, a0 + (prev ? 0 : hw)); ctx.lineTo(-hw, a1 - (next ? 0 : hw));
+  if (!next) ctx.arc(0, a1 - hw, hw, Math.PI, 0, true); else ctx.lineTo(hw, a1);
+  ctx.lineTo(hw, a0 + (prev ? 0 : hw));
+  if (!prev) ctx.arc(0, a0 + hw, hw, 0, Math.PI, true); else ctx.lineTo(-hw, a0);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(40,14,8,0.9)'; ctx.fill();
+  ctx.shadowColor = col; ctx.shadowBlur = 12;
+  ctx.strokeStyle = col; ctx.lineWidth = 2.5; ctx.stroke();
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = 'rgba(255,240,210,0.8)'; ctx.lineWidth = 1; ctx.stroke();
+  ctx.restore();
   ctx.globalAlpha = 1;
 }
 
@@ -424,13 +581,21 @@ function drawValve(v, t) {
   const spin = open ? (fx.valves[v.ch] ?? 1) * Math.PI * 1.5 : Math.sin(t * 1.5) * 0.05;
   ctx.save();
   ctx.translate(v.x, v.y);
-  ctx.fillStyle = '#1c1426'; ctx.beginPath(); ctx.arc(0, 0, T * 0.55, 0, Math.PI * 2); ctx.fill();
+  // a warm halo, a dark plate, a glowing ring with a crank arm and knob
+  const pulse = 0.5 + 0.5 * Math.sin(t * 2);
+  const halo = ctx.createRadialGradient(0, 0, T * 0.3, 0, 0, T * 1.3);
+  halo.addColorStop(0, hexA(col, open ? 0.15 : 0.3 + 0.15 * pulse)); halo.addColorStop(1, hexA(col, 0));
+  ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(0, 0, T * 1.3, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#2a1412'; ctx.beginPath(); ctx.arc(0, 0, T * 0.58, 0, Math.PI * 2); ctx.fill();
   ctx.rotate(spin);
-  ctx.strokeStyle = col; ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.arc(0, 0, T * 0.42, 0, Math.PI * 2); ctx.stroke();
-  for (let i = 0; i < 4; i++) { const a = (i * Math.PI) / 2; line(ctx, Math.cos(a) * 4, Math.sin(a) * 4, Math.cos(a) * T * 0.42, Math.sin(a) * T * 0.42); }
+  ctx.shadowColor = col; ctx.shadowBlur = 10;
+  ctx.strokeStyle = col; ctx.lineWidth = 3.5;
+  ctx.beginPath(); ctx.arc(0, 0, T * 0.44, 0.5, Math.PI * 2 - 0.2); ctx.stroke();
+  ctx.lineWidth = 3; line(ctx, 0, 0, T * 0.36, -T * 0.3);
+  ctx.fillStyle = col; ctx.beginPath(); ctx.arc(T * 0.36, -T * 0.3, 3.2, 0, Math.PI * 2); ctx.fill();
+  ctx.shadowBlur = 0;
   ctx.rotate(-spin);
-  ctx.beginPath(); ctx.arc(0, 0, T * 0.25, 0, Math.PI * 2); ctx.fillStyle = '#1c1426'; ctx.fill();
+  ctx.beginPath(); ctx.arc(0, 0, T * 0.25, 0, Math.PI * 2); ctx.fillStyle = '#2a1412'; ctx.fill();
   ctx.fillStyle = open ? col : '#fbe9dc';
   ctx.font = `700 ${T * 0.5}px Fredoka, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillText(open ? '✓' : String(v.need), 0, 1);
@@ -592,8 +757,14 @@ function drawBlob(dt, t) {
   ctx.shadowBlur = 0;
   ctx.fillStyle = 'rgba(255,240,170,0.35)';
   ctx.beginPath(); ctx.arc(Math.sin(t * 0.9) * R * 0.3, Math.cos(t * 0.7) * R * 0.25, R * 0.28, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = 'rgba(255,255,255,0.55)';
-  ctx.beginPath(); ctx.ellipse(-R * 0.38, -R * 0.42, R * 0.16, R * 0.1, -0.6, 0, Math.PI * 2); ctx.fill();
+  // a glossy skin: a broad sheen and a sharp highlight up top, a darker rim below
+  const sheen = ctx.createLinearGradient(0, -R, 0, R);
+  sheen.addColorStop(0, 'rgba(255,255,230,0.35)'); sheen.addColorStop(0.45, 'rgba(255,255,230,0)');
+  sheen.addColorStop(0.8, 'rgba(160,40,0,0)'); sheen.addColorStop(1, 'rgba(160,40,0,0.3)');
+  ctx.fillStyle = sheen; ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.75)';
+  ctx.beginPath(); ctx.ellipse(-R * 0.42, -R * 0.5, R * 0.17, R * 0.1, -0.7, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(-R * 0.62, -R * 0.26, R * 0.05, 0, Math.PI * 2); ctx.fill();
   ctx.restore();
 
   // eyes, looking where you push (or drift); shut tight while being born
@@ -602,17 +773,28 @@ function drawBlob(dt, t) {
   fx.nextBlink -= dt;
   if (fx.nextBlink <= 0) { fx.blink = 0.14; fx.nextBlink = 2.5 + Math.random() * 3; }
   if (fx.blink > 0) fx.blink -= dt;
-  const er = Math.max(2.2, R * 0.17), gap = R * 0.32;
-  const ex = b.x + fx.look.x * R * 0.28, ey = b.y + fx.look.y * R * 0.22 - R * 0.08;
+  // big round googly eyes, close together, with a catchlight; a small smile under them
+  const er = Math.max(2.8, R * 0.25), gap = er * 1.12;
+  const ex = b.x + fx.look.x * R * 0.26, ey = b.y + fx.look.y * R * 0.2 - R * 0.14;
   const squint = S.phase === 'birth' && S.birth < BIRTH_TIME * 0.8 ? 0.1 : S.squeeze || S.hurtT > 0.6 ? 0.25 : fx.blink > 0 ? 0.12 : 1;
   for (const side of [-1, 1]) {
     const x = ex + side * gap;
-    ctx.fillStyle = '#fff8ec';
-    ctx.beginPath(); ctx.ellipse(x, ey, er, er * 1.2 * squint, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(120,30,0,0.35)';
+    ctx.beginPath(); ctx.ellipse(x, ey + er * 0.12, er * 1.08, er * 1.14 * squint + 0.6, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fffaf2';
+    ctx.beginPath(); ctx.ellipse(x, ey, er, er * 1.08 * squint, 0, 0, Math.PI * 2); ctx.fill();
     if (squint > 0.5) {
-      ctx.fillStyle = '#2a0b10';
-      ctx.beginPath(); ctx.arc(x + fx.look.x * er * 0.4, ey + fx.look.y * er * 0.45, er * 0.55, 0, Math.PI * 2); ctx.fill();
+      const px = x + fx.look.x * er * 0.38, py = ey + fx.look.y * er * 0.4;
+      ctx.fillStyle = '#1a0a0c';
+      ctx.beginPath(); ctx.arc(px, py, er * 0.52, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath(); ctx.arc(px - er * 0.18, py - er * 0.2, er * 0.17, 0, Math.PI * 2); ctx.fill();
     }
+  }
+  if (R > 9 && !S.squeeze) {
+    const mx = b.x + fx.look.x * R * 0.18, my = ey + er * 1.55;
+    ctx.strokeStyle = 'rgba(90,20,6,0.8)'; ctx.lineWidth = Math.max(1, R * 0.05); ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.arc(mx, my - R * 0.08, R * 0.12, 0.35, Math.PI - 0.35); ctx.stroke();
   }
 }
 
@@ -664,7 +846,7 @@ function drawMini() {
   mctx.drawImage(miniTex, 0, 0, W, H);
   // where the screen is
   const vw = view.w / cam.z, vh = view.h / cam.z;
-  mctx.strokeStyle = 'rgba(255,241,184,0.5)'; mctx.lineWidth = 1;
+  mctx.strokeStyle = 'rgba(120,230,255,0.85)'; mctx.lineWidth = 1.5 * view.dpr;
   mctx.strokeRect((cam.x - vw / 2) * s, (cam.y - vh / 2) * s, vw * s, vh * s);
   const dot = (x, y, r, col) => { mctx.fillStyle = col; mctx.beginPath(); mctx.arc(x * s, y * s, r, 0, Math.PI * 2); mctx.fill(); };
   for (const d of S.map.drips) if (!S.collected.includes(d.id)) dot(d.x, d.y, 1.6 * view.dpr, '#ffb347');

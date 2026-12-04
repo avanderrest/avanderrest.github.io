@@ -91,7 +91,8 @@ not in `notes/`, once it is general enough to use twice.
   `donut-works/` (a 3D diorama since 2026-12-03; the floor grows past the kitchen into negative rows and columns) adds
   `models.js` (every mesh, and the animal customers, built in code) and `paint.js` (Amber's donut and
   topping pictures on 2D canvases), and vendors its own three.js in `vendor/three/`.
-  `wax-and-wane/` (the lava-lamp blob in deep caves, 2026-12-03) adds `levels.js` (the six caves as
+  `glowbound/` (the lava-lamp blob in deep caves, 2026-12-03; Wax & Wane until 2026-12-04, when it took a
+  warm storybook look and its save key `wax-and-wane-save-v2` was carried to `glowbound-save-v2`) adds `levels.js` (the six caves as
   strings; the sim melts their blocky rock into organic shapes) and `solve.js` (the solver and
   plan-follower that prove every cave, three stars included; Node only, the page never loads it).
   `reedwater/` (a one-person cosy life sim, tent to cabin, on a Willow Mere-sized lake rowed one oar
@@ -203,7 +204,7 @@ the planner.
 
 Every folder is named after its game's display name, so the slug and the tile's `title`
 agree: `backing-band`, `blackout`, `creator-rooms`, `donut-works`, `hearthvale`, `hollowmarch`, `image-studio`, `lantern-deep`, `letters-to-ashfield`, `machine-imaginaire`, `marble-run`, `my-little-kitchen`, `neon-roll`, `physics-playground`, `pocket-express`, `pocket-pal`, `route-builder`,
-`the-garden-shed`, `the-wizards-muddle`, `tithe`, `toy-racers`, `wax-and-wane`, `willow-mere`, `wizz-delivery`, `reedwater`. Name a new folder the same way.
+`the-garden-shed`, `the-wizards-muddle`, `tithe`, `toy-racers`, `glowbound`, `willow-mere`, `wizz-delivery`, `reedwater`. Name a new folder the same way.
 
 If a game is renamed, rename its folder, thumbnail and `test/` folder with it, and carry its
 `localStorage` keys across once on load (`store(newKey, { was: [oldKey] })`). The eight

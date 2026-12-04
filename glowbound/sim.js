@@ -1,4 +1,4 @@
-/* Wax & Wane: the rules.
+/* Glowbound: the rules.
 
    A blob of lava-lamp wax floats through a deep cave of warm water. There is no gravity and
    no floor to stand on: the blob drifts where it is pushed and slows in the water. Its size

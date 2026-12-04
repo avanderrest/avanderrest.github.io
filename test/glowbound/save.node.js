@@ -1,12 +1,12 @@
-/* What Wax & Wane keeps, it keeps right; and the same pushes make the same run.
+/* What Glowbound keeps, it keeps right; and the same pushes make the same run.
 
    The save is progress only (caves unlocked, best stars, the cave you were on); a cave
    always starts fresh. Win cave 1 with a plan, check the save, restore it into a new sim:
    same progress, same lamp. A worse result does not lower the stars. A broken or foreign
    save is clamped, not trusted. Then two sims given the same pushes end in the same place
    to the bit, which is what lets the bot's plans mean anything. */
-import { createWax, STEP, LEVELS } from '../../wax-and-wane/sim.js';
-import { solve, play } from '../../wax-and-wane/solve.js';
+import { createWax, STEP, LEVELS } from '../../glowbound/sim.js';
+import { solve, play } from '../../glowbound/solve.js';
 
 function trace(seed) {
   const sim = createWax({});

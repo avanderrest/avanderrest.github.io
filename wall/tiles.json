@@ -1,7 +1,7 @@
 {
   "_": "The front page. Edit this, then run: node tools/build-wall.js  (it writes the page into index.html between the wall:begin / wall:end markers). Four parts, each drawn as a row you swipe or step through: games (postcards of images/thumbs/<game>.jpg; {game, title}), toys (the toys-and-tools row under the Games heading: a toy is drawn live on the page {toy, title, line}, an app links to its folder {app, title, line, moving?, live?, img?}), side (the clip under the forecast) and photos (rows under the Photos heading, each {row, tiles: [{photo, img, alt, title}]}). Titles and lines are accessible names and tooltips; nothing is written on the cards.",
   "games": [
-    {"game": "wax-and-wane", "title": "Wax & Wane"},
+    {"game": "glowbound", "title": "Glowbound"},
     {"game": "letters-to-ashfield", "title": "Letters to Ashfield"},
     {"game": "the-garden-shed", "title": "The Garden Shed"},
     {"game": "backing-band", "title": "Backing Band"},

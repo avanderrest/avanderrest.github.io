@@ -284,42 +284,33 @@ export default {
     },
   },
 
-  // ---------- Wax & Wane: molten wax lettering in a deep cave, Wane gone cold ----------
-  'wax-and-wane': {
-    fonts: ['900 100px "Fraunces Variable"', '100px "Mr Dafoe"', '600 30px Fredoka'],
+  // ---------- Glowbound (Wax & Wane until 2026-12-04): one word of glowing wax over a warm cave ----------
+  'glowbound': {
+    fonts: ['900 100px "Fraunces Variable"', '600 30px Fredoka'],
     async draw(host, { plate }) {
       img(host, plate(), 'left:0;top:0;width:100%;height:100%;object-fit:cover');
-      box(host, 'inset:0;background:linear-gradient(180deg,rgba(10,6,24,.95) 0%,rgba(12,8,30,.85) 24%,rgba(12,8,30,.35) 34%,rgba(12,8,30,0) 42%,rgba(12,8,30,0) 84%,rgba(10,6,24,.7) 100%)');
+      box(host, 'inset:0;background:linear-gradient(180deg,rgba(24,14,34,.92) 0%,rgba(28,16,40,.8) 22%,rgba(28,16,40,.3) 33%,rgba(28,16,40,0) 42%,rgba(28,16,40,0) 84%,rgba(20,12,28,.7) 100%)');
       const svg = sheet(host);
-      // lava-lamp bubbles rising behind the title
+      // warm motes and little wax bubbles drifting behind the title
       const r = rand(9);
       let bubbles = '';
       for (let i = 0; i < 9; i++) {
-        const x = [40, 660, 120, 600, 30, 690, 250, 470, 360][i], y = 30 + r() * 300, s = 10 + r() * 26;
-        bubbles += `<ellipse cx="${x}" cy="${y.toFixed(0)}" rx="${s.toFixed(1)}" ry="${(s * (1.05 + r() * 0.3)).toFixed(1)}" fill="url(#wwbub)" opacity="${(0.45 + r() * 0.4).toFixed(2)}"/>`;
+        const x = [40, 660, 120, 600, 30, 690, 250, 470, 360][i], y = 30 + r() * 300, s = 6 + r() * 18;
+        bubbles += `<ellipse cx="${x}" cy="${y.toFixed(0)}" rx="${s.toFixed(1)}" ry="${(s * (1.05 + r() * 0.2)).toFixed(1)}" fill="url(#gbbub)" opacity="${(0.4 + r() * 0.4).toFixed(2)}"/>`;
       }
+      for (let i = 0; i < 40; i++) bubbles += `<circle cx="${(r() * 720).toFixed(0)}" cy="${(r() * 360).toFixed(0)}" r="${(0.8 + r() * 1.8).toFixed(1)}" fill="#ffd9a0" opacity="${(0.3 + r() * 0.6).toFixed(2)}"/>`;
       svg.insertAdjacentHTML('beforeend', `<defs>
-        <radialGradient id="wwbub" cx=".4" cy=".35" r=".7"><stop offset="0" stop-color="#ffe9b0"/><stop offset=".45" stop-color="#ffa53a"/><stop offset="1" stop-color="#d8431c"/></radialGradient>
-        <filter id="wwsoft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1.2"/></filter>
-      </defs><g filter="url(#wwsoft)">${bubbles}</g>`);
+        <radialGradient id="gbbub" cx=".4" cy=".35" r=".7"><stop offset="0" stop-color="#fff2b8"/><stop offset=".45" stop-color="#ffaa2e"/><stop offset="1" stop-color="#e0561c"/></radialGradient>
+        <filter id="gbsoft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1"/></filter>
+      </defs><g filter="url(#gbsoft)">${bubbles}</g>`);
       const soft = "'SOFT' 100, 'WONK' 1, 'opsz' 144";
       lettering(svg, {
-        text: 'Wax', font: 'Fraunces Variable', weight: 900, variation: soft, x: 300, y: 152, width: 380,
-        fill: ['#fff4c8', '#ffc24a', '#ff8a1f', '#e0461c'],
-        glow: { color: '#ff6a1a', blur: 18, width: 6, passes: 2, opacity: 0.75 },
+        text: 'Glowbound', font: 'Fraunces Variable', weight: 900, variation: soft, x: 360, y: 205, width: 640,
+        fill: ['#fff6cc', '#ffc64a', '#ff8f24', '#e0541c'],
+        glow: { color: '#ff7a1e', blur: 20, width: 6, passes: 2, opacity: 0.8 },
         sheen: 0.4,
       });
-      lettering(svg, {
-        text: '&', font: 'Mr Dafoe', x: 585, y: 175, size: 150,
-        fill: '#fff1e0', glow: { color: '#ff9a3a', blur: 12, width: 8, passes: 2 },
-      });
-      lettering(svg, {
-        text: 'Wane', font: 'Fraunces Variable', weight: 900, variation: soft, x: 390, y: 300, width: 470,
-        fill: ['#f4fbff', '#bfe6ff', '#6fb4ee', '#3d6fc4'],
-        glow: { color: '#5aa8ff', blur: 16, width: 5, passes: 2, opacity: 0.6 },
-        sheen: 0.35,
-      });
-      line(host, 'grow &middot; squeeze &middot; drift deeper', 'top:322px;font:600 28px Fredoka;letter-spacing:.04em;color:#ffe2c4;text-shadow:0 2px 10px rgba(0,0,0,.9),0 0 16px rgba(255,120,40,.5)');
+      line(host, 'grow &middot; squeeze &middot; drift deeper', 'top:262px;font:600 28px Fredoka;letter-spacing:.04em;color:#f1dcff;text-shadow:0 2px 10px rgba(0,0,0,.9),0 0 16px rgba(190,150,255,.55)');
     },
   },
 

@@ -1,4 +1,6 @@
-# Wax & Wane: plan
+# Glowbound: plan
+
+(Wax & Wane until 2026-12-04: renamed with its storybook reskin, Amber's call.)
 
 A floating puzzle platformer (Amber's idea, 2026-12-03): you are a blob of lava-lamp wax
 that pulls itself out of the goo on a cave wall and drifts through deep, hot and cold caves.
@@ -45,7 +47,7 @@ at the end.
     in a nook or on the wall of a wide room, never on the only way through (the knocked-off
     wax would land in the passage and be picked straight back up). Cold rock and lava keep
     their exact shape (the smoothing leaves them alone) so their face is always reachable.
-  - `test/wax-and-wane/stuck.node.js` explores every reachable state of every cave and fails
+  - `test/glowbound/stuck.node.js` explores every reachable state of every cave and fails
     on any state that can't still reach the glow.
 - **Wind/currents push by 1250 / size** against 400 of thrust, so 4 is the smallest blob that
   swims against them (net 88 px/s², about 55 px/s). A hot vent (`h`) makes the water above
@@ -57,11 +59,11 @@ at the end.
 - **Stars are spare size**: 1 at the glow's number, 2 at one more, 3 at two more.
 - **The birth**: 1.7 s pulling free of the goo on the nearest wall to `P`, out along the wall's
   normal to where the starting size fits. The goo stays on the wall.
-- Caves are fixed, so there is no seed. The save is progress only (`wax-and-wane-save-v2`;
+- Caves are fixed, so there is no seed. The save is progress only (`glowbound-save-v2`, carried over from `wax-and-wane-save-v2`, the name until 2026-12-04;
   v1 was the old lamps and is not carried over).
 - **Controls**: arrows/WASD, or a drag anywhere on the cave (finger, pen or mouse) as a
   floating stick: 56 px of drag is a full push, and past that rim the stick's centre trails
-  the finger, so easing back answers at once (`test/wax-and-wane/drag.js`). R, Enter/Space
+  the finger, so easing back answers at once (`test/glowbound/drag.js`). R, Enter/Space
   and Esc all have buttons (Restart, the card's buttons, Close). A phone on its side keeps
   the topbar to one line (How to play becomes "?", the pips give way first), and the
   topbar, minimap and hint keep clear of a notch.
@@ -84,15 +86,29 @@ at the end.
 
 ## Art bible
 
-- Deep water: inky blue-violet, darker with depth, faint shafts of light, drifting specks.
-- Rock is painted per pixel from the distance field: near-black plum basalt with pits and
-  faint strata, a cool sheen where light from above catches the skin; lava as dark crust with
-  glowing orange cracks; ice pale blue with facets; vents glowing hotter. Water darkens near
-  rock and tints warm near lava, blue near ice.
+Since 2026-12-04 the look follows Amber's painted reference (a Gemini picture: a glossy orange
+blob with big eyes in a warm earthen cave): storybook-cosy rather than deep-sea dark.
+
+- Water: dusky violet, darker with depth. Behind it a far cave, a tiling silhouette of dim
+  purple rock that drifts at a third of the camera's speed; slanting shafts of pale lilac
+  light from above; motes, some of them warm and twinkling.
+- Rock is painted per pixel from the distance field: a warm brown band along the skin (about
+  30 px deep) grained in lines that follow the surface like wood, with gold flecks, sinking
+  into dark plum further in; a lavender rim right on the surface, mixed in (not added) so it
+  stays lilac. Lava as dark crust with glowing orange cracks; ice pale blue with facets; vents
+  glowing hotter. Water darkens near rock and tints warm near lava, blue near ice.
+- Dressing, painted once into the rock texture: roots hanging from ceilings, pale glowing
+  mushrooms, grass tufts and pebbles on floors. Only on plain rock in roomy places (nothing
+  but rock, water or drips within two cells, 44 px of open water off the surface), so they
+  never sit in a gap or on a puzzle piece.
+- Machinery glows warm: valves are a dark plate with a glowing ring, crank arm and knob in a
+  halo (A orange, B gold, C pink); doors are glowing capsule bars of the same colour.
 - Spikes are drawn as sharp bone-pale triangles on top. Slits are a dark seam with lit lips.
-- The wax is amber to orange-red with a pale core and a glow; a wobble of three sines, a
-  stretch along the velocity, a pinch in a squeeze, eyes that look where you push. The goo
-  it is born from is a mound of the same wax on the wall.
+- The wax is golden to orange-red, glossy (a sheen up top, a sharp highlight, a darker rim
+  below), with a wobble of three sines, a stretch along the velocity, a pinch in a squeeze;
+  big round eyes close together with catchlights that look where you push, and a small smile
+  once it's big enough to carry one. The goo it is born from is a mound of the same wax.
+- The minimap is slate blue with a cyan frame and view box.
 - Everything is painted in code; there are no image files.
 
 ## Open questions
@@ -112,7 +128,7 @@ at the end.
   hurts, drips, valves, boulders, the birth, the glow, progress. No page access.
 - `solve.js` (Node only): searches each cave for the biggest blob that reaches the glow
   (squeezes and shoves are tried by running the sim), then `play()` steers a real sim along
-  the plan. Used by `test/wax-and-wane/bot.node.js`; re-run it after any change to a cave or
+  the plan. Used by `test/glowbound/bot.node.js`; re-run it after any change to a cave or
   to the physics constants.
 - `view.js`: camera, painted rock, minimap, HUD pips, keys and drag-stick input, sound, cards,
   `window.__wax`.

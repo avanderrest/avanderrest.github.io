@@ -1,4 +1,4 @@
-/* Wax & Wane: the caves, as data.
+/* Glowbound: the caves, as data.
 
    One string per row, 24 px a cell. The rock is drawn blocky here and made organic by
    sim.js: blurred, roughened with noise wherever nothing depends on its exact shape. Gaps of
@@ -20,7 +20,7 @@
    size 4 at most, a three-cell gap size 7. A boulder fills a three-cell gap.
 
    These were carved with a script (tunnels and chambers dug out of solid rock), then
-   checked with solve.js; edit the strings freely and re-run test/wax-and-wane/bot.node.js. */
+   checked with solve.js; edit the strings freely and re-run test/glowbound/bot.node.js. */
 
 export const LEVELS = [
   {

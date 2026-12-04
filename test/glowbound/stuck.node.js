@@ -12,8 +12,8 @@
    a nook beside the path where a blob can arrive too big, or a drip where it can arrive too
    small. Spikes right on the only way through are no good: the wax they knock off lands in
    the passage and you pick it straight back up. */
-import { solve } from '../../wax-and-wane/solve.js';
-import { LEVELS } from '../../wax-and-wane/sim.js';
+import { solve } from '../../glowbound/solve.js';
+import { LEVELS } from '../../glowbound/sim.js';
 
 export default function () {
   const problems = [], lines = [];

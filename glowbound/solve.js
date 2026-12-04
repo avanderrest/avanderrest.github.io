@@ -1,4 +1,4 @@
-/* Wax & Wane: the solver, and a player that follows its plan. Node only; the page never
+/* Glowbound: the solver, and a player that follows its plan. Node only; the page never
    loads this. The bot test uses it to prove every cave can be finished, and finished with
    three stars, through the real physics.
 
