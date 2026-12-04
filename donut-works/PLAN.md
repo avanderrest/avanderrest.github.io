@@ -70,7 +70,13 @@ a quip. Nothing should ever be stuck without the game saying so.
 - **Projection:** a three.js perspective camera (30° lens, for the miniature look) about 55°
   up, from the south to start, turning in quarter steps (Q/E). **Top** (T) looks straight
   down for reading a busy line; a right-drag tilts anywhere from 25° to straight down (Amber,
-  2026-12-03), and a right-click that does not move is still a take-back. The sun stays fixed
+  2026-12-03), and a right-click that does not move is still a take-back. On touch
+  (2026-12-04): two fingers sliding up or down together tilt (as in a maps app), anything
+  else two fingers do pinches and pans; a tap on a recipe shows it; turning and taking back
+  are the bench's buttons, and the hints say tap instead of keys whenever the device has a
+  touch screen at all. A phone on its side (under 520px tall) keeps the whole screen for the
+  room: one HUD row, the build panel under it, no zoom buttons when there is pinch. A phone
+  upright puts the regular's card in a one-line strip under the floor, not over the shop. The sun stays fixed
   over the building: following the camera made shadow edges crawl as you panned. Zoom is a share of the distance that fits the floor and
   the shop into what the floating panels leave of the canvas (`fitFor`).
 - **Keep it low:** what killed the isometric version (2026-10-02..08) was tall sprites hiding
@@ -96,7 +102,6 @@ a quip. Nothing should ever be stuck without the game saying so.
 - Each machine keeps a 30s moving share of working / waiting / backed up (`usage()`), shown on
   its bench, and `slowest()` tags the machine holding the line up. Playtest whether that tag
   gets noticed, and whether it makes the hints about the fryer redundant.
-- On a phone the regular's card covers the shop. It may want to sit under the floor there.
 - The default view looks at the bridge's length when it runs towards the camera; turned, it
   reads. Watch whether players find the turn buttons.
 - Shelves: 12 portions, one back every 1.5s, so one shelf keeps about one topper or glazer

@@ -638,3 +638,81 @@ body.dw-top .tilt { display: none; }
   .dw-who b { font-size: 12px; }
   .dw-tag { font-size: 11px; padding: 1px 4px 0; }
 }
+
+/* ---------- a phone on its side (and any short window) ----------
+   Under ~520px tall the stacked phone layout would leave a letterbox of floor, so the room
+   keeps the whole screen: the HUD runs as one tight row across the top, the build panel
+   starts under it and drops its plaque, and the camera column loses the zoom buttons a
+   finger does not need (pinch). Edges stay clear of a notch with the safe-area insets. */
+@media (max-height: 520px) and (min-width: 721px) {
+  :root { --side-w: 236px; }
+  .topbar {
+    top: 6px; left: max(8px, env(safe-area-inset-left)); right: max(8px, env(safe-area-inset-right));
+    gap: 4px; flex-wrap: nowrap; align-items: center;
+  }
+  .topbar h1 { display: none; }
+  .stats { flex-wrap: nowrap; gap: 4px; min-width: 0; }
+  .stat, .stat:first-child { min-width: 0; padding: 1px 8px 2px; }
+  .stat .label { font-size: 11.5px; white-space: nowrap; }
+  .stat .value, .stat:first-child .value { font-size: 14px; }
+  .stat-order { min-width: 120px; }
+  .stat-order .value { font-size: 12px; max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
+  .lvl-bar { height: 6px; margin-top: 2px; }
+  .topbar > button { padding: 3px 8px; }
+  .side { top: 58px; right: max(8px, env(safe-area-inset-right)); bottom: 8px; padding: 6px 8px 6px; border-width: 5px; }
+  .plaque { display: none; }
+  .tabs { padding: 2px 2px 6px; }
+  .tabs button { padding: 4px 6px; font-size: 13px; }
+  .side-body > .hint { display: none; }
+  .tool { padding: 5px 7px; }
+  .tool .ico img { width: 32px; height: 32px; }
+  .tool .desc { display: none; }
+  .side-foot { padding: 4px 2px 0; }
+  .cam { left: max(8px, env(safe-area-inset-left)); top: 60px; transform: none; gap: 3px; padding: 4px; }
+  .bench { left: max(8px, env(safe-area-inset-left)); bottom: 8px; padding: 6px 10px; gap: 6px 10px; font-size: 12.5px; }
+  .bench .title { font-size: 17px; }
+  .bench .title .ico img { width: 26px; height: 26px; }
+  .special-banner { top: 58px; right: calc(var(--side-w) + 20px); width: 108px; padding: 6px 6px 10px; animation: none; }
+  .special-banner::before { display: none; }
+  .special-banner .label { font-size: 14px; }
+  .special-banner .value { font-size: 13px; }
+  .special-banner canvas { width: 36px; height: 36px; }
+  .paused { top: 60px; }
+  .tilt { display: none; }
+  .card { padding: 14px 18px; }
+  .card h2 { font-size: 23px; }
+}
+@media (max-height: 520px) and (min-width: 721px) and (any-pointer: coarse) {
+  .cam button[data-cam="in"], .cam button[data-cam="out"] { display: none; }
+}
+
+/* ---------- a phone held upright: the regular under the floor (2026-12-04) ----------
+   Hung over the room, the regular's card covered the shop and the hatch, just where the
+   eye goes. On a phone it is a one-line strip in the page between the floor and the bench
+   instead, and its tip still opens under it. */
+@media (max-width: 720px) {
+  .special-banner {
+    position: relative; top: auto; right: auto; z-index: 4;
+    width: auto; margin: 8px 8px 0; padding: 5px 10px;
+    flex-direction: row; flex-wrap: wrap; justify-content: center; align-items: center;
+    column-gap: 8px; row-gap: 0;
+    border-radius: 4px; transform: none; animation: none;
+  }
+  .special-banner canvas { width: 32px; height: 32px; }
+  .special-banner .label, .special-banner .value { font-size: 15px; }
+  .special-banner .tip { left: 0; right: 0; }
+}
+
+/* a short window: a long card (the welcome, How to play) scrolls inside, so its buttons
+   stay pinned to the card's foot instead of waiting below the fold (2026-12-04) */
+@media (max-height: 520px) {
+  .overlay { padding: 8px; }
+  .card { max-width: 720px; padding: 12px 18px 14px; }
+  .card .body p { margin: 5px 0; }
+  .card .actions {
+    position: sticky; bottom: -14px; z-index: 1;
+    margin: 8px -18px -14px; padding: 8px 18px 10px;
+    background: var(--card);
+    border-top: 1px dashed rgba(94, 64, 48, 0.25);
+  }
+}

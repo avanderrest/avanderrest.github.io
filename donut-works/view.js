@@ -26,6 +26,8 @@ const TILT_PER_PX = 0.006;   // radians of tilt for each pixel of a right-drag
 const FOV = 30;
 const ZOOM_MIN = 0.3, ZOOM_MAX = 1.5;
 const DIR_NAME = ['east', 'south', 'west', 'north'];
+// a touch screen at all (a Surface with its keyboard on still counts): the words say tap, not keys
+const TOUCH = matchMedia('(any-pointer: coarse)').matches;
 
 // ---------- view state ----------
 let speed = 1, tool = null, toolDir = 0, selected = null, hover = null, hoverAny = null, hoverHatch = false, painting = false, lastPaint = null, drag = null;
@@ -844,7 +846,9 @@ function whereUnlocked(type) {
 }
 function buildTab() {
   const rows = [];
-  rows.push(`<p class="hint">Pick a tool, click the floor to place. <kbd>R</kbd> turns it, <kbd>right-click</kbd> takes things back for a partial refund, <kbd>Esc</kbd> puts the tool down. Drag with the belt tool to paint a run. Drag the empty floor to look about, <kbd>right-drag</kbd> to tilt; <kbd>Q</kbd> <kbd>E</kbd> turn the room, <kbd>T</kbd> looks straight down.</p>`);
+  rows.push(TOUCH
+    ? `<p class="hint">Pick a tool, tap the floor to place; <b>Turn</b> and <b>Put down</b> are on the card under the floor. Drag with the belt tool to paint a run. Tap a machine to turn it or take it back for a partial refund. Drag the empty floor to look about, pinch to zoom, slide two fingers up or down to tilt; the arrows turn the room, <b>Top</b> looks straight down.</p>`
+    : `<p class="hint">Pick a tool, click the floor to place. <kbd>R</kbd> turns it, <kbd>right-click</kbd> takes things back for a partial refund, <kbd>Esc</kbd> puts the tool down. Drag with the belt tool to paint a run. Drag the empty floor to look about, <kbd>right-drag</kbd> to tilt; <kbd>Q</kbd> <kbd>E</kbd> turn the room, <kbd>T</kbd> looks straight down.</p>`);
   rows.push(toolBtn('belt', icoImg('belt'), 'Belt', 'Carries things along. Runs into the side of another belt to merge, off its side to fork.', BELT_COST));
   rows.push(toolBtn('ramp', icoImg('ramp'), 'Bridge ramp', `Two of these facing the same way lift a belt over whatever is between them: put the up ramp down, then the down ramp up to ${BRIDGE_GAP} tiles further on.`, RAMP_COST));
   const machines = Object.keys(MACHINES).filter((t) => !isModule(t) && !isShelf(t));
@@ -1126,7 +1130,7 @@ function renderBench() {
     if (tool) {
       const name = tool === 'belt' ? 'Belt' : tool === 'ramp' ? 'Bridge ramp' : tool === 'floor' ? 'Build floor' : tool === 'remove' ? 'Take back' : MACHINES[tool].name;
       const extra = tool === 'ramp' && hover ? ` This one would go <b>${f.rampLiftAt(hover.c, hover.r, toolDir)}</b>.` : '';
-      b.innerHTML = `<div class="title"><span class="ico">${icoImg(tool)}</span>${name}</div><span class="muted">${tool === 'floor' ? '' : `Facing ${DIR_NAME[toolDir]}.`}${extra} ${tool === 'floor' ? `Drag out a rectangle touching the floor; ${money(FLOOR_COST)} a tile.` : 'Press <b>R</b> to turn, click the floor to place,'} <b>Esc</b> to put it down.</span><span class="spacer"></span>${tool === 'floor' || tool === 'remove' ? '' : '<button type="button" class="tiny" data-act="rotate-tool">Turn</button>'}<button type="button" class="tiny" data-act="drop-tool">Put down</button>`;
+      b.innerHTML = `<div class="title"><span class="ico">${icoImg(tool)}</span>${name}</div><span class="muted">${tool === 'floor' ? '' : `Facing ${DIR_NAME[toolDir]}.`}${extra} ${tool === 'floor' ? `Drag out a rectangle touching the floor; ${money(FLOOR_COST)} a tile.` : (TOUCH ? 'Tap the floor to place.' : 'Press <b>R</b> to turn, click the floor to place,')}${TOUCH ? '' : ' <b>Esc</b> to put it down.'}</span><span class="spacer"></span>${tool === 'floor' || tool === 'remove' ? '' : '<button type="button" class="tiny" data-act="rotate-tool">Turn</button>'}<button type="button" class="tiny" data-act="drop-tool">Put down</button>`;
     } else {
       b.innerHTML = `<span class="muted">Click a machine or the hatch to open it here. Pick something from the Build tab to place it. Drag the empty floor to look about.</span>`;
     }
@@ -1210,7 +1214,10 @@ canvas.addEventListener('pointerdown', (e) => {
     // two fingers: pinch to zoom, move together to pan; whatever one finger began stops
     painting = false; lastPaint = null; drag = null;
     const [a, b] = [...pointers.values()];
-    pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), zoom: cam.zoom, mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, pan0: cam.pan.clone() };
+    // mode stays open until the fingers have moved: both sliding up or down together, the
+    // same distance apart, is a tilt (as in a maps app); anything else pinches and pans
+    pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), zoom: cam.zoom, mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+      pan0: cam.pan.clone(), pitch0: cam.pitchWant, start: new Map([...pointers].map(([id, p]) => [id, { ...p }])), mode: null };
     return;
   }
   if (e.button === 1) { startPan(e); return; }
@@ -1241,6 +1248,24 @@ canvas.addEventListener('pointermove', (e) => {
   if (pinch && pointers.size === 2) {
     const [a, b] = [...pointers.values()];
     const d = Math.hypot(a.x - b.x, a.y - b.y);
+    if (!pinch.mode) {
+      const moves = [...pointers].map(([id, p]) => { const s0 = pinch.start.get(id) || p; return { dx: p.x - s0.x, dy: p.y - s0.y }; });
+      const far = Math.max(...moves.map((m) => Math.hypot(m.dx, m.dy)));
+      if (far > 12) {
+        const [m1, m2] = moves;
+        const together = Math.sign(m1.dy) === Math.sign(m2.dy) && Math.abs(m1.dy) > 2 * Math.abs(m1.dx) && Math.abs(m2.dy) > 2 * Math.abs(m2.dx);
+        pinch.mode = together && Math.abs(d - pinch.d) < Math.max(24, pinch.d * 0.15) ? 'tilt' : 'pinch';
+      }
+    }
+    if (pinch.mode === 'tilt') {
+      const s0 = [...pinch.start.values()];
+      const dy = (a.y + b.y - s0[0].y - s0[1].y) / 2;
+      cam.zoom = pinch.zoom; cam.pan.copy(pinch.pan0);
+      cam.pitchWant = cam.pitch = Math.max(PITCH_LOW, Math.min(PITCH_TOP, pinch.pitch0 + dy * TILT_PER_PX));
+      const top = cam.pitchWant > PITCH_TOP - 0.08;
+      if (top !== cam.top) { cam.top = top; syncCamButtons(); }
+      return;
+    }
     cam.zoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, pinch.zoom * pinch.d / Math.max(20, d)));
     const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
     const k = worldPerPx();
@@ -1405,19 +1430,36 @@ const levelBox = $('hud-level-wrap');
 levelBox.addEventListener('click', () => setTab('goals'));
 levelBox.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setTab('goals'); } });
 
-// Hovering a recipe in the book spells out what goes into it.
+// Hovering a recipe in the book spells out what goes into it. A finger cannot hover, so on
+// touch a tap shows it, a second tap or a tap anywhere else puts it away.
 const sideBody = $('side-body');
+let lastPointer = 'mouse', tipAtDown = null;
+document.addEventListener('pointerdown', (e) => {
+  lastPointer = e.pointerType || 'mouse';
+  tipAtDown = tipKey;
+  if (lastPointer === 'touch' && tipKey && !e.target.closest('[data-tip], #tip')) hideTip();
+}, true);
+sideBody.addEventListener('click', (e) => {
+  if (lastPointer !== 'touch') return;
+  const row = e.target.closest('[data-tip]');
+  if (!row) return;
+  if (tipAtDown === row.dataset.tip) { hideTip(); return; }
+  const html = TIPS.get(row.dataset.tip);
+  if (html) showTip(row, html, row.dataset.tip);
+});
 sideBody.addEventListener('mouseover', (e) => {
+  if (lastPointer === 'touch') return;
   const row = e.target.closest('[data-tip]');
   if (!row) return;
   const html = TIPS.get(row.dataset.tip);
   if (html) showTip(row, html, row.dataset.tip);
 });
 sideBody.addEventListener('mouseout', (e) => {
+  if (lastPointer === 'touch') return;
   if (!e.relatedTarget || !e.relatedTarget.closest || !e.relatedTarget.closest('[data-tip]')) hideTip();
 });
 sideBody.addEventListener('scroll', reanchorTip);
-sideBody.addEventListener('mouseleave', hideTip);
+sideBody.addEventListener('mouseleave', () => { if (lastPointer !== 'touch') hideTip(); });
 document.querySelectorAll('.speed button').forEach((b) => b.addEventListener('click', () => { speed = Number(b.dataset.speed); syncSpeedButtons(); }));
 function syncSpeedButtons() {
   document.querySelectorAll('.speed button').forEach((b) => b.classList.toggle('active', Number(b.dataset.speed) === speed));
@@ -1459,7 +1501,7 @@ function welcome() {
     <p>You have a bare kitchen, <b>${money(START_CASH)}</b>, and Mrs Badger at the counter wanting ten donuts.</p>
     <p>A <b>Mixer</b> plops out dough. A <b>Ring Press</b> punches the hole. A <b>Fryer</b> cooks it. Run the last belt into the <b>hatch to the shop</b> on the right and it sells. Join them with <b>belts</b>, watch the arrows, and the money looks after itself.</p>
     <p>Belts merge when one runs into the side of another, and fork when one leads away off the side; when two lines have to cross, a <b>bridge</b> lifts one over. Filled orders earn <b>stars</b>, and stars unlock shelves of new things to put on a donut. When the kitchen gets crowded, the <b>Build floor</b> tool makes it bigger, at a price. Then find out what happens when you put a whole pickle on one.</p>
-    <p>Drag the empty floor to look about, <b>Q</b> and <b>E</b> turn the room, and <b>T</b> looks straight down.</p>`,
+    ${TOUCH ? '<p>Drag the empty floor to look about, pinch to zoom, slide two fingers up or down to tilt, and the arrows by the floor turn the room.</p>' : '<p>Drag the empty floor to look about, <b>Q</b> and <b>E</b> turn the room, and <b>T</b> looks straight down.</p>'}`,
   [{ label: 'How to play', fn: () => { $('help').hidden = false; } }, { label: 'Open the factory', primary: true }]);
 }
 
