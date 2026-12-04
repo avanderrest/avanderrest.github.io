@@ -76,7 +76,8 @@ return (async () => {
   N.freeze(false);
   key('Space', true); key('Space', false);
   if (S().phase !== 'over') problems.push('a press straight after the run ended restarted it');
-  await sleep(900);
+  // the card settles on frame time (overT > 0.7), which runs slow on a busy machine: wait for it
+  for (let w = 0; w < 50 && !(S().overT > 0.7); w++) await sleep(100);
   key('Space', true);
   if (S().phase !== 'run') problems.push(`a press after the card settled did not restart (phase ${S().phase})`);
   else if (S().dist > 5) problems.push(`the restart kept the old run (${Math.floor(S().dist)} m)`);

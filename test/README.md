@@ -64,6 +64,8 @@ After the cases, the runner opens the page fresh (storage cleared, a first visit
 case: no sideways scroll at 390px. Then it does the same with touch on at 820x1180 (an iPad
 upright) and 1368x912 (a Surface Pro on its side), saving `tablet.png` and
 `tablet-wide.png`, and runs built-in `tablet` and `tablet-wide` cases: every visible
+control at least 40px. Last, a phone on its side (844x390, touch on) saves `landscape.png`
+and runs a built-in `landscape` case: both checks at once, no sideways scroll and every
 control at least 40px. A page that grows a target invisibly (a `::before` past its edges)
 sets `--touch-hit: <px>` on it so the check counts that. Look at the shots after changing
 anything visible.

@@ -253,7 +253,9 @@ game has a `bot.node.js` (a bot plays a whole run through the real verbs) and a
 `save.node.js` (save, restore, same seed same world). `detail` is always printed, so
 it should carry the numbers. After the cases the runner saves `test/_shots/<slug>/`
 `desktop.png` and `phone.png` (a first visit, storage cleared) and checks the page
-has no sideways scroll at 390px. See `test/README.md`.
+has no sideways scroll at 390px; then, with touch on, `tablet.png` (820x1180),
+`tablet-wide.png` (1368x912, a Surface) and `landscape.png` (844x390, a phone on its side),
+where every control must be at least 40px. See `test/README.md`.
 
 Each game exposes a debug handle on `window` (`window.__hearthvale`, `window.__mere`,
 `window.__shop`, …), also as `window.__game`, holding the live state and its verbs.

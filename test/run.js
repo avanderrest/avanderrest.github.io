@@ -25,10 +25,11 @@
                       returns { pass, detail }. Thousands of simulated turns take milliseconds.
 
    After a project's page cases the runner takes screenshots into test/_shots/<slug>/
-   (desktop.png at 1400x900, phone.png at 390x844, tablet.png at 820x1180 and
-   tablet-wide.png at 1368x912 (a Surface Pro), the last three with touch on) and runs three built-in cases:
+   (desktop.png at 1400x900, phone.png at 390x844, tablet.png at 820x1180,
+   tablet-wide.png at 1368x912 (a Surface Pro) and landscape.png at 844x390 (a phone on its
+   side), the last four with touch on) and runs four built-in cases:
    `phone`, at phone width the page must not scroll sideways; `tablet` and `tablet-wide`,
-   every visible control must be at least 40px for a finger (stretched or blurry pictures
+   every visible control must be at least 40px for a finger; `landscape`, both at once (stretched or blurry pictures
    are listed in the detail, not failed). Look at the shots after a visual change.
    --no-shots skips both; --shots does only them (node test/run.js hearthvale --shots).
    test/wall/ runs against the wall itself (/). */
@@ -252,7 +253,9 @@ function openWs(url) {
     const c = new Orig(...args);
     try {
       const g = c.createGain();
-      g.gain.value = 0;
+      // -120 dB, which nobody hears; an exact 0 lets Chrome treat the output as silent and
+      // its audio clock then runs at ~65% of real time, which fails backing-band/realtime
+      g.gain.value = 1e-6;
       g.connect(c.destination);
       Object.defineProperty(c, 'destination', { configurable: true, get: () => g });
     } catch (e) { /* leave audio alone if the browser objects differently */ }
@@ -368,7 +371,7 @@ function openWs(url) {
     await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true }, true);
     await send('Emulation.setTouchEmulationEnabled', { enabled: true }, true);
     await fresh();
-    const r = await send('Runtime.evaluate', { expression: '(' + phoneCheck.toString() + ')()', returnByValue: true }, true);
+    const r = await send('Runtime.evaluate', { expression: '(' + phoneCheck.toString() + ')(390)', returnByValue: true }, true);
     let out;
     try { out = JSON.parse(r.result.result.value); } catch (e) { out = { pass: false, detail: 'phone check did not run' }; }
     out.name = slug + '/phone';
@@ -386,6 +389,21 @@ function openWs(url) {
       res.name = slug + '/' + name;
       record(res, name);
       await shot(name + '.png');
+    }
+    // the landscape pass: a phone on its side, where a page has least height and most often
+    // lets its bars and pads crowd the play. It must not scroll sideways and every control
+    // must still be big enough for a finger.
+    {
+      await send('Emulation.setDeviceMetricsOverride', { width: 844, height: 390, deviceScaleFactor: 2, mobile: true }, true);
+      await fresh(';(' + drawWatch.toString() + ')();');
+      const p = await send('Runtime.evaluate', { expression: '(' + phoneCheck.toString() + ')(844)', returnByValue: true }, true);
+      const t = await send('Runtime.evaluate', { expression: '(' + touchCheck.toString() + ')()', returnByValue: true, awaitPromise: true }, true);
+      let a, b;
+      try { a = JSON.parse(p.result.result.value); } catch (e) { a = { pass: false, detail: 'phone check did not run' }; }
+      try { b = JSON.parse(t.result.result.value); } catch (e) { b = { pass: false, detail: 'touch check did not run' }; }
+      const res = { name: slug + '/landscape', pass: a.pass && b.pass, detail: a.detail + ' | ' + b.detail };
+      record(res, 'landscape');
+      await shot('landscape.png');
     }
     await send('Emulation.setTouchEmulationEnabled', { enabled: false }, true);
     await send('Emulation.clearDeviceMetricsOverride', {}, true);
@@ -518,8 +536,10 @@ function openWs(url) {
 
   // Runs in the page. At phone width nothing may push the page sideways; a failure names
   // the elements sticking out past the right edge, so it says what to fix.
-  function phoneCheck() {
-    const w = window.innerWidth;
+  // `device` is the width the runner set: a page wider than the phone makes a mobile browser
+  // zoom out, and then innerWidth grows to fit it, so measuring against innerWidth would pass.
+  function phoneCheck(device) {
+    const w = device || window.innerWidth;
     const over = Math.max(document.documentElement.scrollWidth, document.body ? document.body.scrollWidth : 0) - w;
     if (over <= 1) return JSON.stringify({ pass: true, detail: 'no sideways scroll at ' + w + 'px' });
     const name = (e) => e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') +
