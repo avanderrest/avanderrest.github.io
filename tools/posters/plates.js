@@ -125,4 +125,50 @@ module.exports = {
       cards.find((c) => c.textContent.trim().startsWith('Original'))?.click(); ${tick(1500)}
       return out;`,
   },
+  'photo-splats': {
+    canvas: '#ps-view',
+    settle: 2500,
+    // the peacock, turned a little off the photo's own view so the hedge falls away behind it
+    before: `const G = window.__splats; await G.openGallery('peacocks');
+      G.sim.S.settings.sway = false;`,
+    drive: `const G = window.__splats, c = G.sim.S.cam;
+      c.yaw = 0.34; c.pitch = -0.12; c.dist *= 0.8; c.panX = -0.04 * c.base; c.panY = -0.1 * c.base; ${tick(2500)}
+      return G.text();`,
+    wait: 1200,
+  },
+  'wax-and-wane': {
+    canvas: '#screen',
+    // Thorns: a grown blob drifting in the big right-hand cave, cold rock, a drip, lava and the glow
+    before: `const X = window.__wax; X.load(4); X.born();
+      document.querySelectorAll('.modal').forEach((m) => { m.hidden = true; });`,
+    drive: `const X = window.__wax, S = X.S, c = (n) => n * 24 + 12;
+      S.size = 8;
+      // the camera follows the blob; hold both where the picture wants them, after the game's
+      // own frame, and paint again
+      const hold = () => {
+        Object.assign(S.blob, { x: c(56.5), y: c(16.8), vx: 70, vy: -30 });
+        X.cam.x = c(56.5); X.cam.y = c(19); X.cam.z = 1.2; X.draw();
+        requestAnimationFrame(hold);
+      };
+      requestAnimationFrame(hold); ${tick(1500)}
+      return X.text();`,
+    wait: 300,
+  },
+  'machine-imaginaire': {
+    canvas: '#art',
+    // the wall tile's own colours (cream paper, teal, rust, navy), then a few styles at the
+    // canvas's own 2400x1500, drawn still; the circle limit is the hero
+    before: `const M = window.__machine; await M.ready3d();
+      M.S.photo = { pal: M.sim.canon([
+        { hex: '#efebe3', w: 0.42 }, { hex: '#2a7f86', w: 0.18 }, { hex: '#d9442a', w: 0.16 },
+        { hex: '#1f3b57', w: 0.12 }, { hex: '#7fb5b3', w: 0.12 } ]), lum: null, tone: null, name: null };`,
+    pieces: `const M = window.__machine, out = {};
+      for (const [style, seed] of [['dunham', 'poster-3'], ['zebra', 'poster-2'], ['riley', 'poster'], ['kelly', 'poster'], ['vasarely', 'poster'], ['escher', 'poster'], ['coxeter', 'poster'], ['hobbs', 'poster']]) {
+        M.render({ seed, style }); ${tick(300)}
+        out[style] = document.getElementById('art').toDataURL('image/png');
+      }
+      M.render({ seed: 'poster-3', style: 'dunham' }); ${tick(300)}
+      return out;`,
+    drive: `document.getElementById('art').style.objectFit = 'cover';`,
+  },
 };

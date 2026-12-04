@@ -1,6 +1,6 @@
-# avanderrest.github.io — the project wall
+# avanderrest.github.io — the front page and the projects
 
-A hand-written static site: a tile wall at the root plus a folder per small
+A hand-written static site: a scrapbook front page at the root plus a folder per small
 browser project. Pushing to `main` publishes it to https://avanderrest.github.io/.
 
 **The one hard rule is that it is hosted on GitHub Pages**: static files only,
@@ -17,7 +17,7 @@ a free third-party service (e.g. a TURN relay for multiplayer) is fine too;
 anything that needs a server of our own is not.
 
 Development is different: `test/` drives the real pages in a headless browser,
-and `tools/` holds the reusable workbench scripts (the wall builder, `shoot.js`
+and `tools/` holds the reusable workbench scripts (the front page builder, `shoot.js`
 for screenshots of a driven page, the art-sheet cutters, and `tools/proto/` for
 playable flow prototypes a local model builds from an interview; see
 `tools/README.md`, which is public and explains the process). **Use npm
@@ -34,20 +34,25 @@ not in `notes/`, once it is general enough to use twice.
 
 - `package.json` — dev-only scripts (`npm test`, `npm run wall`, `npm run shoot`, …) and
   any devDependencies; nothing the site serves loads them.
-- `index.html` / `style.css` / `main.js` — the wall itself. `main.js` is a stack
-  of independent IIFEs, one per interactive tile (bokeh canvas, pond, etc.).
-- `wall/tiles.json` — the wall's tiles, in order, one per line; `wall/partials/`
-  holds the HTML of the interactive tiles. `node tools/build-wall.js` writes them
-  into `index.html` between the `wall:begin` / `wall:end` markers (see below).
+- `index.html` / `style.css` / `main.js` — the front page (see "The front page" below).
+  `main.js` is an ES module that mounts the forecast, planner and toys and drives the
+  rows' arrows; the markup itself is generated.
+- `wall/tiles.json` — what is on the front page, one entry per line. `node tools/build-wall.js`
+  writes it into `index.html` between the `wall:begin` / `wall:end` markers.
+- `wall/forecast.js`, `wall/planner.js`, `wall/toys.js` (each with its `.css`) — the
+  paper-doll forecast, the notebook planner ("Make plans") and the two toys (Paper Garden
+  in cut paper, Pond Light in watercolour), mounted by `main.js`.
 - `lib/` — small ES modules every game shares: dice and seeds, the URL seed,
   saving, audio, loops, the debug handle. See `lib/README.md`. Import, never copy.
 - `<slug>/` — one project per folder (the two shapes are below).
-- `images/thumbs/<slug>.jpg` — the tile thumbnail for that folder.
-- `images/posters/<slug>.jpg` — an optional 3:4 portrait poster for a game; when present it
-  replaces the thumbnail on that game's tile and brings its own title.
-- `images/journal/<post-slug>.jpg` — photo-album tiles, which are hand-written
-  links out to `ambervanderrest.wordpress.com` rather than a runtime feed, so
-  they can be interleaved with the projects and still work with JS off.
+- `images/thumbs/<slug>.jpg` — each folder's screenshot (760x475): the toys row's pictures,
+  and a game's postcard when it has no poster.
+- `images/posters/<slug>.jpg` — 3:4 portrait posters made by `tools/posters/`. A game's postcard
+  on the front page is the top of its poster cropped to 3:2, so keep a poster's title (and some
+  of the game) in its top 720x480.
+- `images/journal/<post-slug>.jpg` — the photographs on the front page, hand-written
+  links out to `ambervanderrest.wordpress.com` rather than a runtime feed, so they
+  still work with JS off.
 - Exceptions: `letters-to-ashfield/` adds `content.js` (the words) and `art.js` (the SVG) beside its `sim.js` + `view.js`
   at its root (the Oakhaven murder mystery, which replaced the first Ashfield game on
   2026-10-01; that game's painted art is kept, unused, in `images/letters-to-ashfield/`);
@@ -141,25 +146,44 @@ Either way:
   the seed alone and not on how the player got there. Hearthvale, Route Builder
   and Neon Roll do this; Hollowmarch's board is fixed, so its seed picks the waves.
 
-## Adding a tile to the wall
+## The front page
 
-Add a line to `wall/tiles.json` and run `node tools/build-wall.js`:
+Since 2026-12-04 the front page is a scrapbook in pastels (it replaced the framed tile
+wall): the ransom-note name and the links, then two headings, **Games** and **Photos**,
+over rows that scroll sideways with an arrow either side; on the right, the paper-doll
+forecast with "Make plans" (the notebook planner) and Sad Flower's clip under them. The
+cards carry no words beyond a poster's own title: a game is a postcard of the top of its
+poster (its screenshot if it has none), a toy or tool a taped
+polaroid, a photograph a taped or clipped print; the name is each card's accessible label
+and tooltip. The whole page must fit in **two screen heights**, desktop and phone.
+
+To add something, add a line to `wall/tiles.json` and run `node tools/build-wall.js`
+(`--check` checks without writing):
 
 ```json
 { "game": "<slug>", "title": "Display Name" },
 ```
 
-Photo tiles are `{ "photo": "<post-url>", "img": "images/journal/<post-slug>.jpg",
-"alt": "...", "title": "..." }`; an interactive tile is `{ "html": "<partial name>" }`
-with its markup in `wall/partials/`. Any tile can take a size hint: `"size": "wide"`,
-`"wide3"`, `"tall"`, `"lg"`, `"wx"` or `"3"`. `node tools/build-wall.js --check` checks
-without writing. `build-wall.js` gives every picture a frame and hanging height from a
-hash of its slug, so there is nothing to choose per tile. Photographs carry no caption.
-A photo with `"landscape": true` hangs in a 3:2 landscape frame, with the picture contained rather than cropped. A game's `title` is its accessible name, not text over the picture. Games hang as
-flat portrait posters — a 3:4 crop with a narrow paper margin, no mat or moulding — while
-photographs hang in frames with mats. Add `"framed": true` to a game tile to hang that one
-landscape in a photograph frame instead of as a poster. A portrait poster dropped at
-`images/posters/<slug>.jpg` is used whole as a 3:4 poster in place of the thumbnail.
+- `games` — `{ game, title }`: a postcard of the top of `images/posters/<slug>.jpg`, or of
+  `images/thumbs/<slug>.jpg` when there is no poster yet.
+- `toys` — the second row under Games: a toy drawn live on the page
+  `{ toy: "garden" | "pond", title, line }`, or a tool that links to its folder
+  `{ app, title, line, moving?, live? }` (`moving` uses `images/thumbs/<slug>.webp` too;
+  `live` is Machine Imaginaire's canvas, drawn by `machine-imaginaire/tile.js`).
+- `side` — the clip under the forecast (Sad Flower); on phones it joins the toys row.
+- `photos` — rows under Photos, each `{ row, tiles: [{ photo, img, alt, title }] }`; the
+  rows are grouped by what the pictures show (Furry & feathered, Little creatures, Flowers
+  & blossom, Moments & places). Prints are all one height; width follows the picture.
+
+Angles, tape and clips come from a hash of each title, so there is nothing to choose per
+card. A row that only just overflows shrinks a little to fit instead of growing arrows.
+
+`tools/build-wall.js` validates every file and writes the markup, so every game and
+photograph is a plain link with JavaScript off. `test/wall/layout.node.js` checks the data
+and that `index.html` is current; `test/wall/rows.js` loads the page at 390 to 3840 wide
+and checks it fits two screen heights, never scrolls sideways, names every card, and that
+the forecast, planner and toys mount and the arrows move; `test/wall/activities.js` drives
+the planner.
 
 Every folder is named after its game's display name, so the slug and the tile's `title`
 agree: `backing-band`, `blackout`, `donut-works`, `hearthvale`, `hollowmarch`, `image-studio`, `lantern-deep`, `letters-to-ashfield`, `machine-imaginaire`, `marble-run`, `my-little-kitchen`, `neon-roll`, `physics-playground`, `pocket-pal`, `route-builder`,
@@ -172,43 +196,15 @@ the side-on Blackout was scrapped for the isometric one on 2026-10-01, which sta
 `blackout-save-v3`), `cafe-rush`, `crossroads-inn`, `image-filters`, `ashfield`,
 `cottage-diary` and `paddock`. Old URLs are not redirected.
 
-Thumbnails are **760x475 JPEG** and are shown whole inside their frame; the wall does not
-crop the picture to fill a tile.
-
-### Hanging and the wall's layout
-
-The wall is a freeform hanging, not a flush tile grid. It fills the window width with
-2 columns on phones, 6 at ≥720px and 12 at ≥1080px. On phones every picture is one
-column wide; only the name card and the forecast take both, and the forecast splits
-inside (the painting in one column, the place line, date and forecast card in the
-other). Size hints are **widths**: `wide` is 2 of 12 columns (2 of 6; on phones it is
-one column like any other picture), `wide3` 4 (3), `lg` 4, `tall` 2, `wx` 2 (the forecast, a normal tile), and a
-tile with no class is 2 of 12 (1 of 6, 1 of 2 on phones). The name card is 4 of 12. Heights come from the
-photograph's own proportions, plus the frame and mat, so portrait photographs are taller
-than the screenshots.
-
-`main.js` measures every frame after layout and writes its height into `--row-span`; the
-grid then packs the frames into the columns by height (`grid-auto-rows: 2px`, dense
-flow), so the tall forecast can run alongside two rows of pictures instead of pushing
-them down. Frames keep their own size — nothing is stretched to square off the bottom —
-and the gaps between them are even; the bottom edge is allowed to be ragged. There is no
-band rule and no hole check. The order in `wall/tiles.json` is the order the packer tries;
-bands remain as authoring groups and their notes are history. Without JavaScript the same
-markup falls back to a plain row grid.
-
-`tools/build-wall.js` validates the files and image dimensions and writes the markup.
-`test/wall/layout.node.js` checks the data and that `index.html` is current;
-`test/wall/masonry.js` measures the real browser at 390, 900, 1400, 1920 and 3840 wide
-(every frame measured, no overlaps, nothing outside the wall, no sideways scroll).
+Thumbnails are **760x475 JPEG**; the postcards crop them to 3:2.
 
 ## Shared files — append, never rewrite
 
-`wall/tiles.json`, `style.css` and `main.js` collect one entry per tile, and more than
-one editor is often adding a tile at the same time. `index.html` is written by
+`wall/tiles.json`, `style.css` and `main.js` are shared by every editor, and more than one
+is often adding a game or photograph at the same time. `index.html` is written by
 `build-wall.js` between its markers; leave the rest of it alone.
 
 - Append or edit those in place. Never rewrite one of them wholesale.
-- Namespace CSS classes and element ids per tile with a short prefix.
 - Re-read them at the end of a change to confirm nothing was lost.
 - A PreToolUse hook (`.claude/settings.json` → `.claude/hooks/guard-shared-files.js`) refuses a
   whole-file Write to the root `index.html`, `style.css` and `main.js`; Edit is unaffected.
@@ -221,7 +217,7 @@ There's nothing to build — serve the repo root and open the page:
 python -m http.server 8010
 ```
 
-Then http://localhost:8010/ for the wall, or http://localhost:8010/<slug>/ for
+Then http://localhost:8010/ for the front page, or http://localhost:8010/<slug>/ for
 one project. The port is arbitrary; anything free will do. (ES modules need the
 server: opening `index.html` from disk will not load `view.js`.)
 
@@ -235,7 +231,7 @@ project, named after its folder in the repo, and you normally want one at a time
 node test/run.js hearthvale          # every case for hearthvale, then screenshots
 node test/run.js hearthvale scene    # one case
 node test/run.js hearthvale --no-shots
-node test/run.js wall             # the wall itself
+node test/run.js wall             # the front page itself
 ```
 
 Two kinds of case: `name.js` runs inside the real page and returns

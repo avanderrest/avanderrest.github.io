@@ -1,7 +1,7 @@
 /* PreToolUse hook: refuse a whole-file Write to the wall's shared files.
 
-   index.html, style.css and main.js at the repo root collect one entry per tile, and more
-   than one session is often adding a tile at the same time. CLAUDE.md says to append or edit
+   index.html, style.css and main.js at the repo root are the front page, and more than one
+   session is often adding a game or photograph at the same time. CLAUDE.md says to append or edit
    them in place and never rewrite one wholesale; this makes that a rule rather than a
    memory. Edit is untouched, and so is tools/build-wall.js (it writes index.html from Node,
    not through the Write tool). A file that does not exist yet is not refused.

@@ -1,0 +1,18 @@
+/* Scrapbook's watercolour toys (toys.js): the canvas sits on bare paper, not the dark box. */
+.sb-toybox.wc-box {
+  position: relative;
+  background: #fffaf2;
+  box-shadow: inset 0 0 0 1px rgba(58, 46, 79, 0.08);
+}
+
+.wc-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  /* a vertical swipe still scrolls the page on a phone; a tap or a sideways drag paints */
+  touch-action: pan-y;
+  cursor: crosshair;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}

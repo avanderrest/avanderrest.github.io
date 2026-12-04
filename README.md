@@ -1,7 +1,7 @@
-# avanderrest.github.io — the project wall
+# avanderrest.github.io — the front page and the projects
 
-A hand-written static site: a tile wall at the root, and one folder per small browser
-project. Pushing to `main` publishes it to https://avanderrest.github.io/.
+A hand-written static site: a scrapbook front page at the root, and one folder per small
+browser project. Pushing to `main` publishes it to https://avanderrest.github.io/.
 
 The site is served exactly as written — no build step and no runtime dependencies.
 Libraries are vendored (three.js, opencv.js). The one hard rule is GitHub Pages: static
@@ -14,21 +14,23 @@ screenshots) may use npm packages from `package.json`; none of it is deployed.
 python -m http.server 8010
 ```
 
-Then http://localhost:8010/ for the wall, or http://localhost:8010/<slug>/ for one project.
+Then http://localhost:8010/ for the front page, or http://localhost:8010/<slug>/ for one project.
 ES modules need the server: opening `index.html` from disk will not load `view.js`.
 
 ## Layout
 
 ```
-index.html          the wall, with its tiles written in between the wall:begin / wall:end markers
-style.css           the wall's styles
-main.js             the wall's own interactive tiles, one IIFE each
-wall/tiles.json     the tiles, in order, one per line
-wall/partials/      the markup of the wall's own interactive tiles
+index.html          the front page, written in between the wall:begin / wall:end markers
+style.css           the front page's styles
+main.js             the front page's behaviour: the row arrows, and mounting the parts below
+wall/tiles.json     what is on the front page, one entry per line
+wall/forecast.*     the paper-doll forecast
+wall/planner.*      the notebook planner ("Make plans")
+wall/toys.*         Paper Garden and Pond Light
 <slug>/             one project per folder
-images/thumbs/      the tile thumbnail for each project (760x475 JPEG)
-images/posters/     optional 3:4 portrait posters for game tiles (used whole in place of the thumbnail)
-images/journal/     the photo tiles' pictures
+images/thumbs/      each project's picture (760x475 JPEG), shown as a postcard
+images/posters/     3:4 portrait posters of the games (tools/posters/); the postcards show their tops
+images/journal/     the photographs on the front page
 lib/                the modules every project shares
 test/               the local test runner
 tools/              the workbench scripts
@@ -41,28 +43,30 @@ serves loads them.
 
 ## The projects
 
-Every folder is named after its game's display name, so the folder and the tile's heading
-agree. The 22 game folders:
+Every folder is named after its game's display name, so the folder and its name on the
+front page agree. The game folders:
 
 `backing-band`, `blackout`, `donut-works`, `hearthvale`, `hollowmarch`,
 `image-studio`, `lantern-deep`, `letters-to-ashfield`, `machine-imaginaire`, `marble-run`,
 `my-little-kitchen`, `neon-roll`, `physics-playground`, `pocket-pal`, `route-builder`,
-`the-wizards-muddle`, `tithe`, `toy-racers`, `toy-train`,
+`the-wizards-muddle`, `tithe`, `toy-racers`, `toy-train`, `wax-and-wane`,
 `willow-mere`, `wizz-delivery`
 
-Plus `photo-splats/`, the photo gallery, which the wall shows as a tile of its own.
+Plus `photo-splats/`, the photo gallery.
 
-The wall itself carries 10 game tiles, 24 photo tiles and 8 interactive tiles (bokeh, pond,
-the weather, the activity planner and so on) whose markup lives in `wall/partials/`.
+The front page is a scrapbook: under **Games**, a row of game postcards and a row of toys
+and tools (Paper Garden, Pond Light, Photo Splats, Machine Imaginaire, Image Studio); under
+**Photos**, four rows of photographs grouped by what they show; on the right, the forecast,
+the planner and Sad Flower's clip. It fits in two screen heights, on a desktop and a phone.
 
 `image-studio` is the one project that isn't split in two: its styles are classic scripts
 in `js/`.
 
-## Photo tiles
+## Photographs
 
-`images/journal/*.jpg` are the pictures for the photo tiles. Those tiles are hand-written
-links out to `ambervanderrest.wordpress.com` rather than a runtime feed, so they can be
-interleaved with the projects and still work with JavaScript off.
+`images/journal/*.jpg` are the front page's photographs. Each is a hand-written link out to
+`ambervanderrest.wordpress.com` rather than a runtime feed, so they still work with
+JavaScript off.
 
 ## How a project is built
 
@@ -81,8 +85,8 @@ shared as a link.
 
 ## Working in this repo
 
-**[`CLAUDE.md`](CLAUDE.md) is the rulebook** — the layout, the project shape, the wall's band
-rule, the touch-screen rules, the test runner, the shared files that must be appended to
+**[`CLAUDE.md`](CLAUDE.md) is the rulebook** — the layout, the project shape, the front page,
+the touch-screen rules, the test runner, the shared files that must be appended to
 rather than rewritten. Read it before changing anything.
 
 Then, as needed:
@@ -91,16 +95,16 @@ Then, as needed:
   saving, audio, loops, the debug handle, the tuning sliders. Import, never copy.
 - [`test/README.md`](test/README.md) — `node test/run.js <slug>` drives the real page in
   headless Chrome and plays each split game's rules in Node.
-- [`tools/README.md`](tools/README.md) — the workbench: the wall builder, screenshots, the
+- [`tools/README.md`](tools/README.md) — the workbench: the front page builder, screenshots, the
   art-sheet cutters, and how the art gets into a game.
 
 ## Commands
 
 ```sh
-node tools/build-wall.js            # write the wall's tiles into index.html
-node tools/build-wall.js --check    # check the layout without writing
+node tools/build-wall.js            # write the front page into index.html
+node tools/build-wall.js --check    # check it without writing
 node test/run.js hearthvale         # every case for hearthvale, then screenshots
-node test/run.js wall               # the wall itself
+node test/run.js wall               # the front page itself
 python -m http.server 8010          # serve the repo
 ```
 

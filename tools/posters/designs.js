@@ -225,4 +225,120 @@ export default {
       lettering(svg, { text: 'Studio', font: 'Instrument Serif', italic: true, x: 400, y: 262, size: 150, fill: ['#ff9bd2', '#ff3c9e'], shadow: { dy: 4, blur: 10, color: 'rgba(0,0,0,.6)' } });
     },
   },
+
+  // ---------- Photo Splats: the peacock turned in 3D, its own sunset title, a print of the photo ----------
+  'photo-splats': {
+    fonts: ['600 100px "Fraunces Variable"', 'italic 400 30px "Fraunces Variable"'],
+    async draw(host, { plate }) {
+      img(host, plate(), 'left:0;top:0;width:100%;height:100%;object-fit:cover');
+      box(host, 'inset:0;background:linear-gradient(180deg,rgba(22,21,28,.95) 0%,rgba(22,21,28,.8) 22%,rgba(22,21,28,0) 42%,rgba(22,21,28,0) 82%,rgba(22,21,28,.55) 100%)');
+      box(host, 'inset:0;background:radial-gradient(700px 420px at 15% -8%,rgba(92,60,120,.55),transparent 70%)');
+      const svg = sheet(host);
+      // a few loose splats, soft ellipses in the title's colours
+      const r = rand(5);
+      let blobs = '';
+      const cols = ['#f5b971', '#e8875e', '#8fb8e8', '#f1ebe2'];
+      for (let i = 0; i < 22; i++) {
+        const x = r() * 720, y = 20 + r() * 300, s = 5 + r() * 15, rot = r() * 180;
+        blobs += `<ellipse cx="${x.toFixed(0)}" cy="${y.toFixed(0)}" rx="${s.toFixed(1)}" ry="${(s * (0.35 + r() * 0.4)).toFixed(1)}" transform="rotate(${rot.toFixed(0)} ${x.toFixed(0)} ${y.toFixed(0)})" fill="${cols[i % cols.length]}" opacity="${(0.3 + r() * 0.4).toFixed(2)}"/>`;
+      }
+      svg.insertAdjacentHTML('beforeend', '<defs><filter id="psblur" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.5"/></filter></defs>');
+      blobs = `<g filter="url(#psblur)">${blobs}</g>`;
+      svg.insertAdjacentHTML('beforeend', `<g>${blobs}</g>`);
+      const common = {
+        font: 'Fraunces Variable', weight: 600, variation: "'SOFT' 100, 'WONK' 0, 'opsz' 144",
+        fill: ['#ffe2b0', '#f5b971', '#e8875e'],
+        glow: { color: '#e8875e', blur: 18, width: 4, passes: 1, opacity: 0.55 },
+        shadow: { dy: 5, blur: 8, color: 'rgba(0,0,0,.55)' },
+      };
+      lettering(svg, { ...common, text: 'Photo', x: 360, y: 150, width: 420 });
+      lettering(svg, { ...common, text: 'Splats', x: 360, y: 285, width: 500 });
+      line(host, 'a photograph you can turn round', 'top:312px;font:italic 400 30px "Fraunces Variable";color:#f1ebe2;text-shadow:0 2px 8px rgba(0,0,0,.8)');
+      // the flat photo it came from, as a print
+      const print = box(host, 'left:34px;bottom:44px;width:210px;padding:10px 10px 34px;background:#f7f2e8;transform:rotate(-6deg);box-shadow:0 12px 24px rgba(0,0,0,.5)');
+      img(print, '/images/peacock.jpg', 'position:static;display:block;width:100%;aspect-ratio:900/596;object-fit:cover');
+      box(print, 'position:absolute;left:0;right:0;bottom:6px;text-align:center;font:italic 400 20px "Fraunces Variable";color:#3b3749', 'the photo');
+    },
+  },
+
+  // ---------- Wax & Wane: molten wax lettering in a deep cave, Wane gone cold ----------
+  'wax-and-wane': {
+    fonts: ['900 100px "Fraunces Variable"', '100px "Mr Dafoe"', '600 30px Fredoka'],
+    async draw(host, { plate }) {
+      img(host, plate(), 'left:0;top:0;width:100%;height:100%;object-fit:cover');
+      box(host, 'inset:0;background:linear-gradient(180deg,rgba(10,6,24,.95) 0%,rgba(12,8,30,.85) 24%,rgba(12,8,30,.35) 34%,rgba(12,8,30,0) 42%,rgba(12,8,30,0) 84%,rgba(10,6,24,.7) 100%)');
+      const svg = sheet(host);
+      // lava-lamp bubbles rising behind the title
+      const r = rand(9);
+      let bubbles = '';
+      for (let i = 0; i < 9; i++) {
+        const x = [40, 660, 120, 600, 30, 690, 250, 470, 360][i], y = 30 + r() * 300, s = 10 + r() * 26;
+        bubbles += `<ellipse cx="${x}" cy="${y.toFixed(0)}" rx="${s.toFixed(1)}" ry="${(s * (1.05 + r() * 0.3)).toFixed(1)}" fill="url(#wwbub)" opacity="${(0.45 + r() * 0.4).toFixed(2)}"/>`;
+      }
+      svg.insertAdjacentHTML('beforeend', `<defs>
+        <radialGradient id="wwbub" cx=".4" cy=".35" r=".7"><stop offset="0" stop-color="#ffe9b0"/><stop offset=".45" stop-color="#ffa53a"/><stop offset="1" stop-color="#d8431c"/></radialGradient>
+        <filter id="wwsoft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1.2"/></filter>
+      </defs><g filter="url(#wwsoft)">${bubbles}</g>`);
+      const soft = "'SOFT' 100, 'WONK' 1, 'opsz' 144";
+      lettering(svg, {
+        text: 'Wax', font: 'Fraunces Variable', weight: 900, variation: soft, x: 300, y: 152, width: 380,
+        fill: ['#fff4c8', '#ffc24a', '#ff8a1f', '#e0461c'],
+        glow: { color: '#ff6a1a', blur: 18, width: 6, passes: 2, opacity: 0.75 },
+        sheen: 0.4,
+      });
+      lettering(svg, {
+        text: '&', font: 'Mr Dafoe', x: 585, y: 175, size: 150,
+        fill: '#fff1e0', glow: { color: '#ff9a3a', blur: 12, width: 8, passes: 2 },
+      });
+      lettering(svg, {
+        text: 'Wane', font: 'Fraunces Variable', weight: 900, variation: soft, x: 390, y: 300, width: 470,
+        fill: ['#f4fbff', '#bfe6ff', '#6fb4ee', '#3d6fc4'],
+        glow: { color: '#5aa8ff', blur: 16, width: 5, passes: 2, opacity: 0.6 },
+        sheen: 0.35,
+      });
+      line(host, 'grow &middot; squeeze &middot; drift deeper', 'top:322px;font:600 28px Fredoka;letter-spacing:.04em;color:#ffe2c4;text-shadow:0 2px 10px rgba(0,0,0,.9),0 0 16px rgba(255,120,40,.5)');
+    },
+  },
+
+  // ---------- Machine Imaginaire: an exhibition poster on its own cream paper ----------
+  'machine-imaginaire': {
+    fonts: ['700 100px "Syne Variable"', '500 30px "Syne Variable"'],
+    async draw(host, { plate }) {
+      // the paper is the pictures' own ground colour, read off the hero
+      const hero = new Image(); hero.src = plate('dunham'); await hero.decode();
+      const cv = document.createElement('canvas'); cv.width = cv.height = 1;
+      cv.getContext('2d').drawImage(hero, 4, 4, 1, 1, 0, 0, 1, 1);
+      const [pr, pg, pb] = cv.getContext('2d').getImageData(0, 0, 1, 1).data;
+      const paper = `rgb(${pr},${pg},${pb})`, ink = '#1f3b57', rust = '#d9442a';
+      box(host, `inset:0;background:${paper}`);
+      // the circle limit, about 500px across (the disc fills ~1400 of the canvas's 1500)
+      const k = 500 / 1400, w = 2400 * k, h = 1500 * k;
+      img(host, plate('dunham'), `left:${360 - w / 2}px;top:${568 - h / 2}px;width:${w}px;height:${h}px`);
+      // a catalogue row of other styles, each with its artist
+      const works = [['kelly', 'Kelly'], ['riley', 'Riley'], ['vasarely', 'Vasarely'], ['escher', 'Escher'], ['hobbs', 'Hobbs']];
+      const cw = 116, gap = 15, x0 = (720 - (works.length * cw + (works.length - 1) * gap)) / 2;
+      works.forEach(([key, name], i) => {
+        const card = box(host, `left:${x0 + i * (cw + gap)}px;top:836px;width:${cw}px;height:${cw * 0.72}px;overflow:hidden;outline:2px solid ${ink}`);
+        img(card, plate(key), 'display:block;width:100%;height:100%;object-fit:cover');
+        box(host, `left:${x0 + i * (cw + gap)}px;top:${836 + cw * 0.72 + 8}px;width:${cw}px;text-align:center;font:500 15px "Syne Variable";letter-spacing:.14em;text-transform:uppercase;color:${ink}`, name);
+      });
+      const svg = sheet(host);
+      lettering(svg, {
+        text: 'MACHINE', font: 'Syne Variable', weight: 700, x: 360, y: 150, width: 650, fill: ink,
+        outline: [[5, ink]],
+        // Riley's waves run through the letters: thin paper lines, each a little out of phase
+        inside: (id, size) => {
+          let d = '';
+          for (let y = 150 - size; y < 170; y += 9) {
+            let p = `M -20 ${y.toFixed(1)}`;
+            for (let x = -20; x <= 740; x += 10) p += ` L ${x} ${(y + 3.2 * Math.sin(x / 38 + y / 21)).toFixed(1)}`;
+            d += `<path d="${p}" fill="none" stroke="${paper}" stroke-width="2.6"/>`;
+          }
+          return d;
+        },
+      });
+      lettering(svg, { text: 'imaginaire', font: 'Syne Variable', weight: 500, x: 360, y: 238, width: 560, spacing: 6, fill: rust });
+      line(host, 'pictures drawn by rules', `top:262px;font:500 21px "Syne Variable";letter-spacing:.3em;text-transform:uppercase;color:${ink}`);
+    },
+  },
 };

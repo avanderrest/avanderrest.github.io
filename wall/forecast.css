@@ -1,0 +1,491 @@
+/* Scrapbook's paper doll forecast — see forecast.js. prefix pd-.
+   Across, the stage is sized in container widths (cqw); down, in --v, which is 1cqw on a
+   narrow card and stops growing at 2.2px. So a wider card gets a wider, letterboxed park
+   picture rather than a taller one, and the doll keeps her size. */
+
+.pd {
+  --pd-ink: var(--sb-ink, #3a2e4f);
+  --pd-soft: var(--sb-ink-soft, #6b5d80);
+  --pd-paper: var(--sb-paper, #fffaf2);
+  container-type: inline-size;
+  position: relative;
+  color: var(--pd-ink);
+}
+
+.pd-stage,
+.pd-stage * {
+  --v: min(1cqw, 2.2px);
+}
+
+/* ---------- the stage: tag, torn picture, the doll ---------- */
+.pd-stage {
+  position: relative;
+  height: calc(var(--v) * 86);
+  --doll-x: 58cqw;
+  /* the place tag hangs over the picture's top edge */
+  --tag-top: calc(var(--v) * 9 - 20px);
+}
+
+.pd-stage[data-pose="umbrella"] { --doll-x: 50cqw; }
+.pd-stage[data-pose="kite"] { --doll-x: 24cqw; }
+
+/* the luggage tag */
+.pd-tag {
+  position: absolute;
+  z-index: 5;
+  top: var(--tag-top);
+  left: 7cqw;
+  max-width: 60cqw;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  padding: 0 12px 0 14px;
+  margin-left: 14px;
+  background: #f9e2b8;
+  border: 2px solid var(--pd-ink);
+  border-left: 0;
+  border-radius: 0 9px 9px 0;
+  box-shadow: 2px 3px 0 rgba(58, 46, 79, 0.28);
+  transform: rotate(-4deg);
+  transform-origin: 0 50%;
+}
+
+/* the cut-off corners: a diamond under the left end, and the hole with its ring */
+.pd-tag::before {
+  content: "";
+  position: absolute;
+  left: -14px;
+  top: 4.5px;
+  width: 25px;
+  height: 25px;
+  background: inherit;
+  border-left: 2px solid var(--pd-ink);
+  border-bottom: 2px solid var(--pd-ink);
+  transform: rotate(45deg);
+  z-index: -1;
+}
+
+.pd-tag::after {
+  content: "";
+  position: absolute;
+  left: -5px;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  margin-top: -5.5px;
+  border-radius: 50%;
+  background: #d9c9fb;
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 1.5px var(--pd-ink);
+}
+
+.pd-string {
+  position: absolute;
+  left: -46px;
+  top: 4px;
+  width: 40px;
+  height: 30px;
+  fill: none;
+  stroke: #b0806a;
+  stroke-width: 2;
+  stroke-linecap: round;
+  overflow: visible;
+}
+
+.pd-place {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--pd-ink);
+  font: 700 1.45rem/1 var(--sb-hand, "Caveat", cursive);
+  cursor: pointer;
+}
+
+.pd-place-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.3; padding: 1px 4px 0 0; margin-right: -4px; }
+.pd-pencil {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin-left: 6px;
+  background: var(--sb-pink);
+  border: 2px solid var(--sb-ink);
+  border-radius: 50%;
+  box-shadow: 1px 2px 0 rgba(58, 46, 79, 0.45);
+}
+.pd-pencil svg { width: 17px; height: 17px; fill: none; stroke: var(--sb-ink); stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
+.pd-pencil-body { fill: var(--sb-butter); }
+.pd-pencil-tip { fill: var(--sb-peach); }
+
+.pd-form { display: flex; align-items: center; gap: 6px; width: min(46cqw, 200px); }
+.pd-form[hidden], .pd-place[hidden] { display: none; }
+
+.pd-input {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  padding: 2px 4px;
+  border: 0;
+  border-bottom: 2px dashed var(--pd-soft);
+  background: transparent;
+  color: var(--pd-ink);
+  font: 700 1.3rem/1 var(--sb-hand, "Caveat", cursive);
+}
+
+.pd-input:focus { outline: none; border-bottom-color: var(--pd-ink); }
+.pd-input::placeholder { color: var(--pd-soft); opacity: 0.7; }
+
+.pd-locate {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 2px solid var(--pd-ink);
+  border-radius: 50%;
+  background: var(--sb-sky, #b9dcff);
+  cursor: pointer;
+}
+
+.pd-locate svg { width: 16px; height: 16px; fill: none; stroke: var(--pd-ink); stroke-width: 2; stroke-linecap: round; }
+.pd-locate svg circle:last-of-type { fill: var(--pd-ink); stroke: none; }
+
+/* the torn-out picture of the park, taped in */
+.pd-pic-wrap {
+  position: absolute;
+  top: calc(var(--v) * 9);
+  left: 5cqw;
+  width: 88cqw;
+  height: calc(var(--v) * 66);
+  transform: rotate(-1.6deg);
+  filter: drop-shadow(0 3px 4px rgba(58, 46, 79, 0.3));
+}
+
+.pd-pic-wrap::before,
+.pd-pic-wrap::after {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  top: calc(var(--v) * -2.4);
+  width: calc(var(--v) * 19);
+  height: calc(var(--v) * 5.6);
+  background-color: rgba(189, 238, 211, 0.85);
+  background-image: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.4) 0 3px, transparent 3px 8px);
+}
+
+.pd-pic-wrap::before { left: calc(var(--v) * -4); transform: rotate(-32deg); top: var(--v); }
+.pd-pic-wrap::after { right: calc(var(--v) * -4); transform: rotate(28deg); top: var(--v); background-color: rgba(255, 196, 218, 0.85); }
+
+.pd-pic {
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  clip-path: polygon(0% 1.2%, 6% 0%, 12% 1.6%, 19% 0.4%, 25% 1.4%, 33% 0.2%, 40% 1.8%, 47% 0.6%, 54% 1.5%, 61% 0.1%, 68% 1.3%, 75% 0.3%, 82% 1.7%, 89% 0.5%, 95% 1.4%, 100% 0.3%,
+    99.3% 7%, 100% 14%, 99.1% 22%, 99.9% 30%, 99.2% 38%, 100% 46%, 99.4% 54%, 99.9% 62%, 99.1% 70%, 100% 78%, 99.3% 86%, 99.8% 93%, 99.2% 100%,
+    93% 98.9%, 86% 100%, 79% 98.6%, 72% 99.8%, 65% 98.7%, 58% 99.9%, 51% 98.5%, 44% 99.7%, 37% 98.8%, 30% 100%, 23% 98.6%, 16% 99.8%, 9% 98.7%, 3% 99.9%, 0% 98.8%,
+    0.7% 92%, 0% 85%, 0.9% 77%, 0.1% 69%, 0.8% 61%, 0% 53%, 0.9% 45%, 0.2% 37%, 0.8% 29%, 0% 21%, 0.7% 13%, 0.1% 6%);
+}
+
+.pd-bg,
+.pd-fx {
+  position: absolute;
+  inset: calc(var(--v) * 2.6);
+  width: calc(100% - var(--v) * 5.2);
+  height: calc(100% - var(--v) * 5.2);
+}
+
+.pd-bg {
+  background: #c9d6ea center / cover no-repeat;
+  image-rendering: pixelated;
+  transition: background-image 0.3s ease;
+}
+
+.pd-fx { image-rendering: pixelated; pointer-events: none; }
+
+/* ---------- the paper doll ---------- */
+.pd-doll {
+  position: absolute;
+  z-index: 3;
+  top: calc(var(--v) * 26);
+  left: var(--doll-x);
+  height: calc(var(--v) * 58);
+  aspect-ratio: 280 / 594;
+  transition: left 0.35s cubic-bezier(0.3, 1.3, 0.5, 1);
+  /* cut out with scissors: a white margin all round her, a thin pencil edge, a soft shadow */
+  filter:
+    drop-shadow(2px 0 0 #fff) drop-shadow(-2px 0 0 #fff) drop-shadow(0 2px 0 #fff) drop-shadow(0 -2px 0 #fff)
+    drop-shadow(1px 1px 0 #fff) drop-shadow(-1px -1px 0 #fff)
+    drop-shadow(0 0 0.6px rgba(58, 46, 79, 0.55))
+    drop-shadow(2px 4px 3px rgba(58, 46, 79, 0.28));
+}
+
+.pd-layers { position: absolute; inset: 0; }
+
+.pd-layers img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* her clothes are paper too: each piece has its own thin white cut edge over her */
+.pd-layers img.pd-cloth {
+  filter: drop-shadow(0.8px 0 0 rgba(255, 255, 255, 0.95)) drop-shadow(-0.8px 0 0 rgba(255, 255, 255, 0.95)) drop-shadow(0 0.8px 0 rgba(255, 255, 255, 0.95));
+}
+
+/* The umbrella (canopy behind her, pole in front) has a 650x894 box in her 280x594. */
+.pd-layers img.pd-brolly {
+  inset: auto;
+  left: -67.86%;
+  top: -50.51%;
+  width: 232.14%;
+  height: 150.51%;
+}
+
+/* The kite flies up and to her right: its 460x680 box. */
+.pd-layers img.pd-kite {
+  inset: auto;
+  left: 64.29%;
+  top: -57.24%;
+  width: 164.29%;
+  height: 114.48%;
+}
+
+.pd-shadow {
+  position: absolute;
+  z-index: 2;
+  top: calc(var(--v) * 80);
+  left: calc(var(--doll-x) + var(--v) * 2);
+  width: calc(var(--v) * 24);
+  height: calc(var(--v) * 4);
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(58, 46, 79, 0.3), rgba(58, 46, 79, 0));
+  transition: left 0.35s cubic-bezier(0.3, 1.3, 0.5, 1);
+}
+
+/* ---------- the ticket: date and numbers ---------- */
+.pd-ticket {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  margin: -1cqw 1cqw 0 2cqw;
+  transform: rotate(0.8deg);
+  filter: drop-shadow(0 2px 2px rgba(58, 46, 79, 0.25));
+}
+
+.pd-t-main,
+.pd-t-stub { padding: 6px 12px 7px; }
+
+.pd-t-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  background:
+    radial-gradient(circle at 0 50%, transparent 7px, var(--sb-butter, #ffeea0) 7.5px);
+  border-right: 2px dashed rgba(58, 46, 79, 0.35);
+}
+
+.pd-t-stub {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  background:
+    radial-gradient(circle at 100% 50%, transparent 7px, var(--sb-peach, #ffd2b0) 7.5px);
+  font: 600 0.82rem/1.25 var(--sb-round, system-ui);
+}
+
+.pd-t-stub span { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+.pd-t-stub svg { width: 14px; height: 14px; flex: none; }
+.pd-cond { font: 700 1.05rem/1 var(--sb-hand, "Caveat", cursive); margin-bottom: 2px; }
+.pd-i-drop { fill: var(--sb-sky, #b9dcff); stroke: var(--pd-ink); stroke-width: 1.4; }
+.pd-i-wind { fill: none; stroke: var(--pd-ink); stroke-width: 1.6; stroke-linecap: round; }
+
+.pd-date {
+  margin: 0;
+  font: 600 0.72rem/1.2 var(--sb-round, system-ui);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--pd-soft);
+}
+
+.pd-date b {
+  margin-left: 4px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--sb-pink, #ffc4da);
+  color: var(--pd-ink);
+}
+
+.pd-temps { display: flex; align-items: center; gap: 10px; margin: 1px 0 0; }
+.pd-hi { font: 700 2.5rem/1 var(--sb-round, system-ui); letter-spacing: -0.02em; }
+
+.pd-small {
+  display: flex;
+  flex-direction: column;
+  font: 700 1.08rem/1.02 var(--sb-hand, "Caveat", cursive);
+  color: var(--pd-soft);
+}
+
+/* ---------- what to wear ---------- */
+.pd-note {
+  margin: 10px 4px 0;
+  padding: 0 4px;
+  min-height: 2.3em;
+  font: 600 1.28rem/1.15 var(--sb-hand, "Caveat", cursive);
+  color: var(--pd-ink);
+  text-wrap: pretty;
+}
+
+.pd-note b {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 0 6px;
+  background: var(--sb-lilac, #d7c6ff);
+  border-radius: 3px;
+  font-weight: 700;
+  transform: rotate(-3deg);
+}
+
+.pd-note i { font-style: normal; color: var(--pd-soft); font-size: 0.92em; }
+
+/* ---------- the week: three stamps at a time, an arrow either side ---------- */
+.pd-weekbar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 10px 0 2px;
+}
+
+.pd-week {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 4px 4px;
+}
+
+.pd-week .pd-stamp { width: 56px; flex: none; }
+.pd-stamp[hidden] { display: none; }
+
+.pd-arrow {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0 0 3px;
+  border: 2px solid var(--pd-ink);
+  border-radius: 50%;
+  background: var(--sb-butter, #ffeea0);
+  color: var(--pd-ink);
+  font: 700 1.4rem/1 var(--sb-round, system-ui);
+  box-shadow: 1px 2px 0 rgba(58, 46, 79, 0.45);
+  cursor: pointer;
+}
+
+.pd-arrow:active:not(:disabled) { transform: translate(1px, 2px); box-shadow: none; }
+.pd-arrow:disabled { opacity: 0.3; cursor: default; box-shadow: none; }
+.pd-arrow:focus-visible { outline: 3px solid #7a5cff; outline-offset: 2px; }
+
+.pd-stamp {
+  position: relative;
+  padding: 3px;
+  border: 0;
+  /* perforated edge: a field of holes, covered in the middle by the stamp's face */
+  background: radial-gradient(circle, transparent 1.9px, #fff 2.3px) -3px -3px / 6px 6px;
+  color: var(--pd-ink);
+  cursor: pointer;
+  filter: drop-shadow(0 1px 1.5px rgba(58, 46, 79, 0.35));
+  transform: rotate(var(--r));
+  transition: transform 0.2s cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+
+.pd-stamp-in {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+  padding: 3px 0 2px;
+  background: var(--tint);
+  outline: 1.5px solid rgba(255, 255, 255, 0.9);
+  outline-offset: -4px;
+}
+
+.pd-s-day { font: 600 0.8rem/1.1 var(--sb-round, system-ui); white-space: nowrap; }
+.pd-stamp:first-child .pd-s-day { font-size: 0.72rem; }
+.pd-s-hi { font: 700 1.2rem/1 var(--sb-hand, "Caveat", cursive); }
+
+.pd-doodle { width: 26px; height: 24px; overflow: visible; }
+.pd-d-sun circle { fill: #ffe066; stroke: var(--pd-ink); stroke-width: 1.4; }
+.pd-d-sun path { stroke: #e9a42a; stroke-width: 1.6; stroke-linecap: round; }
+.pd-d-cloud { fill: #fff; stroke: var(--pd-ink); stroke-width: 1.4; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.pd-d-cloud.is-grey { fill: #dfe3ee; }
+.pd-d-cloud.is-dark { fill: #a9a3c2; }
+.pd-d-line path { stroke: var(--pd-soft); stroke-width: 2; stroke-linecap: round; }
+.pd-d-drop path { stroke: #4f8fd6; stroke-width: 1.8; stroke-linecap: round; }
+.pd-d-flake circle { fill: #fff; stroke: #7aa6d8; stroke-width: 1; }
+.pd-d-bolt { fill: #ffd34d; stroke: var(--pd-ink); stroke-width: 1; stroke-linejoin: round; }
+
+.pd-stamp[aria-checked="true"] {
+  z-index: 1;
+  transform: rotate(0deg) translateY(-5px) scale(1.12);
+  filter: drop-shadow(0 4px 3px rgba(58, 46, 79, 0.4));
+}
+
+.pd-stamp[aria-checked="true"] .pd-stamp-in { outline: 2px solid var(--pd-ink); outline-offset: -3px; }
+
+/* a little postmark on the chosen day */
+.pd-stamp[aria-checked="true"]::after {
+  content: "";
+  position: absolute;
+  right: -7px;
+  top: -6px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 2px solid rgba(58, 46, 79, 0.55);
+  background: repeating-linear-gradient(0deg, transparent 0 3px, rgba(58, 46, 79, 0.4) 3px 4px);
+  transform: rotate(-20deg);
+}
+
+.pd-stamp:focus-visible { outline: 3px solid #7a5cff; outline-offset: 2px; }
+
+@media (hover: hover) {
+  .pd-stamp:not([aria-checked="true"]):hover { transform: rotate(0deg) translateY(-2px); }
+}
+
+/* ---------- phones: a little wider, so a little less tall ---------- */
+/* ---------- phones: just today, in words; no picture, no doll, no week ---------- */
+@media (max-width: 719px) {
+  .pd-stage { height: 50px; --tag-top: 2px; }
+  .pd-pic-wrap,
+  .pd-doll,
+  .pd-shadow,
+  .pd-weekbar { display: none; }
+}
+
+/* ---------- touch: every target at least 44px ---------- */
+@media (any-pointer: coarse) {
+  .pd-tag { height: 44px; }
+  .pd-tag::before { width: 29px; height: 29px; top: 5.5px; left: -16px; }
+  .pd-place { min-height: 44px; }
+  .pd-locate { width: 44px; height: 44px; }
+  .pd-input { min-height: 40px; }
+  .pd-week { gap: 2px; }
+  .pd-stamp { min-height: 44px; }
+  .pd-arrow { width: 44px; height: 44px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pd-stamp,
+  .pd-doll,
+  .pd-shadow,
+  .pd-bg { transition: none; }
+}

@@ -79,8 +79,10 @@ The page cases share one load of the project's page. A `host.txt` in the suite's
 a query to that load (`wizz-delivery` has `?2d`, so the 3D town does not slow the frames its
 traffic cases count); the screenshots still take the plain page.
 
-`test/wall/` runs against the wall itself: `layout.node.js` checks the tile data and
-`index.html`, and `masonry.js` measures the freeform hanging in a real browser.
+`test/wall/` runs against the front page: `layout.node.js` checks `wall/tiles.json` and that
+`index.html` is current, `rows.js` loads the page from 390 to 3840 wide (fits two screen
+heights, no sideways scroll, every card named, the forecast, planner and toys mounted, the
+arrows move), and `activities.js` drives the planner.
 
 ## What is worth a case here
 

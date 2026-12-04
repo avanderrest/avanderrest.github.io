@@ -140,10 +140,10 @@ node tools/splat-surround.js gallery/<id>.splat gallery/surrounds/<id>.jpg galle
 object?, surround? }`; `img` is the photo the photo-derived surround is built from. The
 .splat format has no room for the photo's size and lens, so they live in the JSON.
 
-## The wall tile
+## On the front page
 
-`wall/partials/photo-splats.html`, a partial rather than a plain game tile, so the thumbnail
-can be `images/thumbs/photo-splats.webp`: one loop of the page's own sway on the Lizards
+A polaroid in the toys row (`"moving": true` in `wall/tiles.json`), so its picture can be
+`images/thumbs/photo-splats.webp`: one loop of the page's own sway on the Lizards
 scene (56 frames at 125 ms, 760x475, quality 70, about 1.3 MB, lazy-loaded). Anyone who
 asks for reduced motion gets the still `photo-splats.jpg` through `<picture>`. The frames
 were shot through `tools/cdp.js` with `sim.step` frozen and `cam.t` set per frame, panned
