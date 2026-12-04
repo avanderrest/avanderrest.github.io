@@ -1,76 +1,108 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Letters to Ashfield</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="description"
-    content="Letters to Ashfield — a new postmistress in a damp 1950 village sorts the morning post, tidies other people’s shelves, and knits the evidence together to prove the last one did not slip." />
+    content="Letters to Ashfield — be the village postie: walk the round, take photographs, and solve Ashfield's little mysteries, up to the secret the old postmistress left behind." />
+  <meta name="theme-color" content="#fbf6ea" />
+  <title>Letters to Ashfield</title>
   <link rel="icon"
-    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%A7%B6%3C/text%3E%3C/svg%3E" />
+    href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✉️</text></svg>" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link
-    href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=IM+Fell+English:ital@0;1&family=Lora:ital,wght@0,400;0,600;1,400&family=Special+Elite&display=swap"
-    rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;800&family=Caveat:wght@600&family=Fraunces:opsz,wght@9..144,600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="../lib/touch.css" />
   <link rel="stylesheet" href="style.css" />
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three/three.module.min.js" } }
+  </script>
 </head>
 
 <body>
   <header class="topbar">
-    <a class="home" href="../index.html" aria-label="Back to the wall">&larr;</a>
+    <a class="home" href="../index.html" title="Back to the front page" aria-label="Back to the front page">&larr;</a>
     <h1>Letters to Ashfield</h1>
-    <div class="daybox" id="daybox"></div>
+    <span class="bag-count" id="bag-count"></span>
+    <span class="daytime" id="daytime" title="The time of day in Ashfield. Nothing is timed: it only says where people are."></span>
     <div class="spacer"></div>
-    <button type="button" class="tiny" id="btn-ledger">Ledger</button>
-    <button type="button" class="tiny" id="btn-case">Case box</button>
-    <button type="button" class="tiny" id="btn-map">Map</button>
-    <button type="button" class="tiny" id="btn-sound" aria-pressed="true">Sound</button>
-    <button type="button" class="tiny" id="btn-how">How to play</button>
-    <button type="button" class="tiny" id="btn-restart" title="Start again from the very beginning">Restart</button>
+    <button class="tiny" id="btn-new" title="Start again from the first day">Start again</button>
+    <button class="tiny" id="btn-sound" aria-pressed="true"><span class="long">Sound: </span><span class="short" aria-hidden="true">&#9834; </span><span id="sound-state">on</span></button>
+    <button class="tiny" id="btn-help" aria-label="How to play"><span class="long">How to play</span><span class="short" aria-hidden="true">?</span></button>
   </header>
 
-  <main id="desk-view">
-    <!-- One track, two views: the counter above, the desk below. The morning starts on the
-         desk; when the pile is sorted the view lifts up to the counter. -->
-    <div class="track" id="track">
-      <section class="view counterview" id="counterview" aria-label="The counter">
-        <section class="counter" id="counter">
-          <div class="backwall">
-            <div class="window" aria-hidden="true"><div class="rainfall"></div></div>
-            <svg class="shelves" id="shelves" viewBox="0 0 600 200" preserveAspectRatio="xMaxYMax meet" aria-hidden="true"></svg>
-          </div>
-          <div class="visitor" id="visitor"></div>
-          <div class="bubble" id="bubble" hidden></div>
-          <div class="countertop" aria-hidden="true"></div>
-        </section>
-        <section class="desk counterdesk">
-          <div class="mat cmat" id="cmat"></div>
-          <div class="kit" id="kit"></div>
-        </section>
-      </section>
-      <section class="view sortview" id="sortview" aria-label="The desk">
-        <div class="pilecol">
-          <div class="mat" id="mat" aria-label="The pile"></div>
-          <div class="directory" id="directory"></div>
-        </div>
-        <div class="mapcol" id="mapcol" aria-label="The village map"></div>
-      </section>
+  <main class="stage" id="stage">
+    <canvas id="screen" tabindex="0" aria-label="The village of Ashfield: a green with a pond, a church, a mill, and the postie with the post"></canvas>
+    <p class="oops" id="oops" hidden>This needs WebGL, and the browser would not start it. Try another browser, or switch hardware acceleration on.</p>
+
+    <div class="bubbles" id="bubbles" aria-live="polite"></div>
+    <div class="toasts" id="toasts" aria-live="polite"></div>
+    <div class="prompt" id="prompt" hidden></div>
+
+    <nav class="dock" id="dock" aria-label="Menus">
+      <button class="dock-btn" id="btn-bag" title="The bag (B)">👜<span>Bag</span></button>
+      <button class="dock-btn" id="btn-notes" title="The notebook (J)">📓<span>Notebook</span><i class="badge" id="notes-n" hidden></i></button>
+      <button class="dock-btn" id="btn-album" title="The album (P)">🖼️<span>Album <small id="album-n"></small></span></button>
+      <button class="dock-btn cam" id="btn-camera" title="The camera (C)">📷<span>Camera</span></button>
+    </nav>
+
+    <div class="pad" id="pad" aria-label="Walk"><div class="knob" id="knob"></div></div>
+
+    <section class="panel" id="panel" hidden aria-live="polite"></section>
+
+    <!-- looking through the camera -->
+    <div class="lens" id="lens" hidden>
+      <div class="lens-frame" id="lens-frame">
+        <img class="lens-ghost" id="lens-ghost" alt="" hidden />
+        <i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i>
+        <i class="third v1"></i><i class="third v2"></i><i class="third h1"></i><i class="third h2"></i>
+      </div>
+      <div class="lens-chips" id="lens-chips"></div>
+      <div class="lens-bar">
+        <button class="btn" id="btn-lens-off" title="Put the camera away (C)">✕ <span class="long">Put away</span></button>
+        <button class="btn" id="btn-edith" hidden>📜 Edith's</button>
+        <label class="zoom"><span>🔍</span><input type="range" id="zoom" min="0" max="100" value="0" aria-label="Zoom" /><b id="zoom-x">1.0×</b></label>
+        <button class="shutter" id="btn-shutter" aria-label="Take the photograph (Space)"></button>
+      </div>
     </div>
+
+    <div class="puzzle" id="puzzle" hidden></div>
   </main>
 
-  <!-- overlays -->
-  <div class="overlay" id="ov-start" hidden></div>
-  <div class="overlay" id="ov-afternoon" hidden></div>
-  <div class="overlay" id="ov-visit" hidden></div>
-  <div class="overlay" id="ov-ledger" hidden></div>
-  <div class="overlay" id="ov-evening" hidden></div>
-  <div class="overlay" id="ov-steam" hidden></div>
-  <div class="overlay" id="ov-hall" hidden></div>
-  <div class="overlay" id="ov-panel" hidden></div>
-  <div class="toasts" id="toasts" aria-live="polite"></div>
+  <dialog class="dlg" id="help">
+    <h2>Letters to Ashfield</h2>
+    <p>You're Wren, Ashfield's new postie. It's a small village: a green with a duck pond, St Michael's with its stopped
+      clock, the bakery, the Plough, a forge, a mill on the stream. Everybody knows everybody, and everybody has a
+      little mystery.</p>
+    <ul>
+      <li><b>Walk</b> with WASD or the arrows (Shift to hurry), or tap the ground. Tap a door or a person and Wren walks
+        over. Drag to turn the view; wheel or pinch to zoom.</li>
+      <li><b>The round:</b> collect the bag from Mrs Ottery at the post office, then find each door. The names are on
+        the gate signs. Some addresses are riddles, some got rained on. There's no clock: wander as you like.</li>
+      <li><b>When you're next to something</b>, what you can do pops up at the bottom. <b>E</b> does the first thing.</li>
+      <li><b>📷 The camera (C)</b>: look round, zoom, and take pictures. Photographs are clues: <b>show</b> them to
+        people. They also fill the album's collection of village sights.</li>
+      <li><b>📓 The notebook</b> keeps every mystery and what to try next.</li>
+    </ul>
+    <form method="dialog"><button class="btn first">Off you go</button></form>
+  </dialog>
+
+  <dialog class="dlg photo-view" id="photo-view">
+    <h2></h2>
+    <img alt="" />
+    <p></p>
+    <form method="dialog"><button class="btn">Close</button></form>
+  </dialog>
+
+  <dialog class="dlg ending" id="ending">
+    <h2>The bell of Ashfield</h2>
+    <p>Forty years ago Edith Marsh wheeled the village bell up to the mill in a barrow, so nobody could melt it down,
+      and left the way back to it in her photographs. Today the whole of Ashfield stood on the green and heard it ring.</p>
+    <p class="stats"></p>
+    <p>The post keeps coming, and there are always more pictures to take.</p>
+    <form method="dialog"><button class="btn first">Carry on with the round</button></form>
+  </dialog>
 
   <script type="module" src="view.js"></script>
 </body>

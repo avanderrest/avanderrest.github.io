@@ -53,9 +53,11 @@ not in `notes/`, once it is general enough to use twice.
 - `images/journal/<post-slug>.jpg` — the photographs on the front page, hand-written
   links out to `ambervanderrest.wordpress.com` rather than a runtime feed, so they
   still work with JS off.
-- Exceptions: `letters-to-ashfield/` adds `content.js` (the words) and `art.js` (the SVG) beside its `sim.js` + `view.js`
-  at its root (the Oakhaven murder mystery, which replaced the first Ashfield game on
-  2026-10-01; that game's painted art is kept, unused, in `images/letters-to-ashfield/`);
+- Exceptions: `letters-to-ashfield/` (since 2026-12-04 a 3D postie game: walk the round, take photographs,
+  solve the village's cosy mysteries; it replaced the Oakhaven murder mystery outright, whose painted
+  art is kept, unused, in `images/letters-to-ashfield/oakhaven/`) adds `content.js` (the map, people,
+  rounds, cases and words) and `models.js` (every mesh in code, no image files), and vendors its own
+  three.js in `vendor/three/`, the same files as Reedwater's;
   `image-studio/` has `js/` + a vendored `opencv.js`; `machine-imaginaire/` vendors three.js
   in `vendor/three/` (fetched with npm outside the repo and bundled — see its README);
   `willow-mere/` adds `art.js` (the lay of the land and its textures, painted in code) and `models.js`

@@ -1,1208 +1,947 @@
-/* Letters to Ashfield: the screen. The counter and its customers, the rack of pigeonholes,
-   the mat, the scale and stamps, the map, the afternoon's tidy puzzles, the Knitting
-   Ledger, the case box, night 11's sealed letter and the Village Hall, all put in the page
-   as SVG (art.js) and HTML. See sim.js for the rules and content.js for the words. */
-import { OAK as O } from './content.js';
-import { OAKART as A } from './art.js';
-import { createPostOffice } from './sim.js';
+/* Letters to Ashfield: the screen. The village in three.js, Wren and the follow camera, the
+   viewfinder (Wren's own camera, through Wren's eyes), the prompt for whatever is nearest, the
+   speech bubbles, the bag, the notebook and the album, the two puzzles (the clock's gears, the
+   mill's dials), the bell and the ending, sound, saving and the debug handle.
+
+   Walk with WASD or the arrows (Shift runs), or tap the ground; tap a door or a person to
+   walk there. E does the first thing on the prompt. C lifts the camera. Drag turns the
+   view, the wheel or a pinch zooms. */
+
+import * as THREE from 'three';
+import { createAshfield, EYE, FOV, REACH } from './sim.js';
+import {
+  PLACES, placeBy, doorStep, PEOPLE, SUBJECTS, SIGHTS, CASES, EDITH, SYMBOLS, SYMBOL_ICON, CLOCK, BELL, ISLAND,
+  HERON_SPOTS,
+} from './content.js';
+import * as MD from './models.js';
+import { store } from '../lib/save.js';
+import { createAudio } from '../lib/audio.js';
 import { expose } from '../lib/debug.js';
+import { fixedLoop } from '../lib/loop.js';
 
+// ---------- constants ----------
+const SAVE = store('letters-to-ashfield-save-v5');
+const PICS = store('letters-to-ashfield-photos-v1');
+const SEEN = store('letters-to-ashfield-seen-v1');
+const MOVE_KEYS = { KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
+const ZOOM_MIN = 16;                      // the narrowest lens, in vertical degrees (about 3x)
+const SHOT_W = 360, SHOT_H = 240;         // the size a photograph is kept at
+const VOICE = { ottery: 1.0, crumb: 1.15, gale: 0.7, ada: 1.25, tom: 0.75, pell: 0.95, hobb: 1.2, lark: 1.3, quill: 0.85, patterson: 0.7, bill: 0.8, bramley: 1.1, dunn: 0.8 };
+const hasTouch = typeof matchMedia !== 'undefined' && matchMedia('(any-pointer: coarse)').matches;
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-  // ---------- constants ----------
-  // v4: this game replaced the earlier Letters to Ashfield (whose saves were .save.v3) on
-  // 2026-10-01, having been built as letters-to-ashfield-2; carry those keys across once.
-  const SAVE_KEY = 'letters-to-ashfield-save-v4';
-  const META_KEY = 'letters-to-ashfield-meta-v4';
-  const SOUND_KEY = 'letters-to-ashfield-sound';
-  [[SAVE_KEY, 'letters-to-ashfield-2-save-v1'], [META_KEY, 'letters-to-ashfield-2-meta-v1'], [SOUND_KEY, 'letters-to-ashfield-2-sound']].forEach(([now, was]) => {
-    try {
-      const old = localStorage.getItem(was);
-      if (old !== null && localStorage.getItem(now) === null) localStorage.setItem(now, old);
-      localStorage.removeItem(was);
-    } catch (e) { /* private window */ }
-  });
+// ---------- the sim ----------
+const audio = createAudio('letters-to-ashfield-sound');
+let wantSave = false;
+const w = createAshfield({
+  on(e, d) {
+    if (e === 'say') bubble(d.who, d.text, d.kind);
+    else if (e === 'toast') toast(d);
+    else if (e === 'sfx') sfx(d);
+    else if (e === 'react') react(d.who, d.kind);
+    else if (e === 'case') caseNews(d);
+    else if (e === 'chime') { sfx('chime'); clockRunning = true; }
+    else if (e === 'unlock') { sfx('unlock'); }
+    else if (e === 'ring') ringBell(d.first);
+    else if (e === 'finale') setTimeout(ending, 3800);
+    else if (e === 'bag') hud();
+    else if (e === 'save') wantSave = true;
+  },
+});
 
-  // ---------- small helpers ----------
-  const $ = (id) => document.getElementById(id);
-  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  function load(key, fallback) {
-    try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; } catch (e) { return fallback; }
+// ---------- sound ----------
+function sfx(name) {
+  const A = audio;
+  const t = {
+    letter: () => { A.noise({ dur: 0.08, vol: 0.06, filter: 'highpass', freq: 2500 }); A.tone({ freq: 300, to: 180, dur: 0.12, type: 'square', vol: 0.03, delay: 0.1 }); A.tone({ freq: 220, dur: 0.06, type: 'square', vol: 0.025, delay: 0.24 }); },
+    parcel: () => { [523, 659, 784, 1046].forEach((f, i) => A.tone({ freq: f, dur: 0.16, type: 'triangle', vol: 0.05, delay: 0.1 + i * 0.08 })); },
+    wrong: () => { A.tone({ freq: 330, to: 290, dur: 0.18, type: 'sine', vol: 0.04 }); A.tone({ freq: 262, dur: 0.2, type: 'sine', vol: 0.04, delay: 0.16 }); },
+    shutter: () => { A.noise({ dur: 0.04, vol: 0.12, filter: 'highpass', freq: 3000 }); A.noise({ dur: 0.05, vol: 0.09, filter: 'bandpass', freq: 1800, delay: 0.07 }); },
+    bag: () => { A.noise({ dur: 0.25, vol: 0.05, filter: 'bandpass', freq: 1200, q: 0.8 }); },
+    pickup: () => { A.tone({ freq: 520, to: 880, dur: 0.14, type: 'triangle', vol: 0.05 }); },
+    talk: () => {},
+    edith: () => { [392, 494, 587, 740, 988].forEach((f, i) => A.tone({ freq: f, dur: 0.5, type: 'sine', vol: 0.035, delay: i * 0.11 })); },
+    chime: () => { [659, 523, 587, 392, 392, 587, 659, 523].forEach((f, i) => A.tone({ freq: f, dur: 1.1, type: 'sine', vol: 0.05, delay: i * 0.55 + (i > 3 ? 0.5 : 0) })); },
+    unlock: () => { A.noise({ dur: 0.06, vol: 0.1, filter: 'bandpass', freq: 2200, q: 3 }); A.noise({ dur: 0.12, vol: 0.08, filter: 'lowpass', freq: 500, delay: 0.25 }); [392, 523, 659].forEach((f, i) => A.tone({ freq: f, dur: 0.3, type: 'triangle', vol: 0.04, delay: 0.45 + i * 0.12 })); },
+    dial: () => A.tone({ freq: 1500, dur: 0.03, type: 'square', vol: 0.025 }),
+    gear: () => { A.noise({ dur: 0.05, vol: 0.06, filter: 'bandpass', freq: 900, q: 4 }); },
+    open: () => A.tone({ freq: 700, to: 900, dur: 0.06, type: 'sine', vol: 0.03 }),
+    knock: () => { for (let i = 0; i < 3; i++) A.noise({ dur: 0.07, vol: 0.12, filter: 'lowpass', freq: 380, delay: i * 0.16 }); },
+    step: () => A.noise({ dur: 0.05, vol: 0.012, filter: 'lowpass', freq: 500 }),
+    quack: () => { for (let i = 0; i < 2; i++) A.tone({ freq: 380, to: 300, dur: 0.09, type: 'sawtooth', vol: 0.02, delay: i * 0.14 }); },
+    meow: () => A.tone({ freq: 700, to: 500, dur: 0.35, type: 'triangle', vol: 0.03 }),
+    woof: () => { A.tone({ freq: 420, to: 260, dur: 0.1, type: 'sawtooth', vol: 0.03 }); A.tone({ freq: 440, to: 260, dur: 0.1, type: 'sawtooth', vol: 0.03, delay: 0.16 }); },
+  }[name];
+  if (t) t();
+}
+function babble(who, n = 5) {
+  const k = VOICE[who] || 1;
+  for (let i = 0; i < n; i++) audio.tone({ freq: (240 + Math.random() * 160) * k, dur: 0.06, type: 'triangle', vol: 0.03, delay: i * 0.085 });
+}
+function bellSound() {
+  const A = audio;
+  for (let r = 0; r < 3; r++) for (const [f, v] of [[196, 0.07], [392, 0.04], [466, 0.025], [587, 0.02], [784, 0.012]]) A.tone({ freq: f, dur: 3.2, type: 'sine', vol: v, delay: r * 1.3, attack: 0.005 });
+}
+function birdsong() {
+  const base = 2200 + Math.random() * 1400;
+  const n = 2 + Math.floor(Math.random() * 4);
+  for (let i = 0; i < n; i++) audio.tone({ freq: base + Math.random() * 600, to: base * (0.8 + Math.random() * 0.5), dur: 0.07 + Math.random() * 0.06, type: 'sine', vol: 0.012, delay: i * 0.11 });
+}
+
+// ---------- three.js ----------
+const canvas = $('screen');
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+} catch (err) { $('oops').hidden = false; throw err; }
+renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(MD.PAL.sky);
+scene.fog = new THREE.Fog(MD.PAL.fog, 70, 190);
+const camera = new THREE.PerspectiveCamera(42, 1, 0.2, 600);
+const hemi = new THREE.HemisphereLight('#fff4e0', '#7a8a5a', 1.15);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight('#ffe8c4', 2.2);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+const SH = 34;
+Object.assign(sun.shadow.camera, { left: -SH, right: SH, top: SH, bottom: -SH, near: 1, far: 200 });
+sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.04;
+scene.add(sun); scene.add(sun.target);
+
+const village = MD.buildVillage();
+scene.add(village);
+const millDoor = village.getObjectByName('millDoor');
+const clockFace = MD.clockFace(); scene.add(clockFace);
+const wheel = MD.millWheel(); scene.add(wheel);
+const prints = MD.pawprints(); scene.add(prints);
+const bellG = MD.bellFrame(); bellG.position.set(BELL.x, 0, BELL.z); scene.add(bellG);
+const buntingG = MD.bunting(); scene.add(buntingG);
+const clouds = Array.from({ length: 9 }, (_, i) => { const c = MD.cloud(i); c.position.set(-60 + i * 30, 38 + (i % 3) * 6, -30 + (i * 37) % 150); scene.add(c); return c; });
+const ringMark = MD.marker(); scene.add(ringMark);
+
+// Wren and the village people
+const wrenM = MD.wren(); scene.add(wrenM);
+const folk = {};
+for (const [id, p] of Object.entries(PEOPLE)) { const m = MD.person(p.look); m.userData.pick = { type: 'person', id }; scene.add(m); folk[id] = m; }
+const catM = MD.cat(); scene.add(catM);
+const pupM = MD.puppy(); scene.add(pupM);
+const heronM = MD.heron(); scene.add(heronM);
+const duckMs = [0, 1, 2].map((i) => { const m = MD.duck(i); scene.add(m); return m; });
+const sheepMs = Array.from({ length: 6 }, () => { const m = MD.sheep(); scene.add(m); return m; });
+const gnomeM = MD.gnome(); gnomeM.userData.pick = { type: 'thing', id: 'gnome' }; scene.add(gnomeM);
+bellG.userData.pick = { type: 'thing', id: 'bell' };
+for (const [, m] of Object.entries(folk)) m.traverse((o) => { o.userData.pickRoot = m; });
+gnomeM.traverse((o) => { o.userData.pickRoot = gnomeM; });
+bellG.traverse((o) => { o.userData.pickRoot = bellG; });
+const pickables = [...Object.values(folk), gnomeM, bellG];
+
+// ---------- the follow camera, and the lens ----------
+const cam = { yaw: Math.PI, pitch: 0.62, dist: 17, x: w.P.x, z: w.P.z, eff: 17 };
+// the roofs, as boxes, so the camera can come in closer rather than look through a house
+const ROOFS = PLACES.map((p) => { const [x0, z0, x1, z1] = p.rect; return { x0: x0 - 0.5, z0: z0 - 0.5, x1: x1 + 0.5, z1: z1 + 0.5, top: p.h + Math.min(x1 - x0, z1 - z0) * 0.6 }; });
+function clearDist(tx, ty, tz, dx, dy, dz, want) {
+  for (let s = 1.2; s < want; s += 0.4) {
+    const x = tx + dx * s, y = ty + dy * s, z = tz + dz * s;
+    for (const r of ROOFS) if (y < r.top && x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1) return Math.max(3.5, s - 0.8);
   }
-  function store(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch (e) { /* private window */ } }
+  return want;
+}
+const lens = { on: false, yaw: 0, pitch: 0, zoom: FOV, hold: 0 };
+function frameRect() {
+  // the photograph is the biggest 3:2 box in the middle of the screen
+  const cw = canvas.clientWidth, ch = canvas.clientHeight;
+  let fw = cw, fh = cw / 1.5;
+  if (fh > ch) { fh = ch; fw = ch * 1.5; }
+  return { x: (cw - fw) / 2, y: (ch - fh) / 2, w: fw, h: fh, cw, ch };
+}
+// point the scene's camera through Wren's lens: `fov` is the photograph's own height
+function aimLens(x, z, yaw, pitch, fov) {
+  const f = frameRect();
+  camera.fov = 2 * Math.atan(Math.tan(fov * Math.PI / 360) * f.ch / f.h) * 180 / Math.PI;
+  camera.updateProjectionMatrix();
+  camera.position.set(x, EYE, z);
+  camera.lookAt(x - Math.sin(yaw) * Math.cos(pitch), EYE + Math.sin(pitch), z - Math.cos(yaw) * Math.cos(pitch));
+}
+function placeCamera(snap = false) {
+  if (lens.on) { aimLens(w.P.x, w.P.z, lens.yaw, lens.pitch, lens.zoom); return; }
+  if (camera.fov !== 42) { camera.fov = 42; camera.updateProjectionMatrix(); }
+  const k = snap ? 1 : 0.14;
+  cam.x += (w.P.x - cam.x) * k; cam.z += (w.P.z - cam.z) * k;
+  const dx = Math.sin(cam.yaw) * Math.cos(cam.pitch), dy = Math.sin(cam.pitch), dz = Math.cos(cam.yaw) * Math.cos(cam.pitch);
+  const want = clearDist(cam.x, 1.2, cam.z, dx, dy, dz, cam.dist);
+  cam.eff += (want - cam.eff) * (snap || want < cam.eff ? 0.35 : 0.06);
+  if (snap) cam.eff = want;
+  camera.position.set(cam.x + dx * cam.eff, 1.2 + dy * cam.eff, cam.z + dz * cam.eff);
+  camera.lookAt(cam.x, 1.2, cam.z);
+}
+const lensPose = () => ({ x: w.P.x, z: w.P.z, yaw: lens.yaw, pitch: lens.pitch, fov: lens.zoom, aspect: 1.5 });
+function resize() {
+  const r = canvas.parentElement.getBoundingClientRect();
+  renderer.setSize(r.width, r.height, false);
+  camera.aspect = r.width / Math.max(1, r.height);
+  camera.updateProjectionMatrix();
+  layoutLens();
+}
+window.addEventListener('resize', resize);
 
-  // ---------- state ----------
-  let meta = load(META_KEY, { runs: 0, solved: [] });
-  let soundOn = load(SOUND_KEY, true);
-  let S = null;      // the same object as po.S: the rules swap it in on a new game, the page on Continue
-  const po = createPostOffice({ meta, on: onEvent });
-  const {
-    noticed, findingsAt, straighten, homeFrom, sortInto, weighItem, stampCheck, stampLand, ask, nextDay, leaveSealed, speakUp, accuse, closeCase,
-    rng, shuffle, newGame, rich, show, learn, gain, buildPile, startDay, openCounter, arrive, visitorKey, leave, itemSorted, handIn, errandStep, give, toAfternoon, placesOpen, toEvening, evUsable, blanksOf, wrongCount, checkPage, hallStatements, present, finish, TEACUPS, NIGHTS, pick, oz2txt, save, C, W, current, errandOf, todaysVisits, morningDone, posting, TRAY_NAME,
-  } = po;
-  function onEvent(ev, d) {
-    switch (ev) {
-      case 'state': S = d; break;
-      case 'save': store(SAVE_KEY, d); break;
-      case 'meta': store(META_KEY, d); break;
-      case 'render':
-        if (d === 'counter') { renderCounter(); renderMat(); renderKit(); }
-        else if (d === 'kit') renderKit();
-        else if (d === 'hall') renderHall();
-        else render();
-        break;
-      case 'later': setTimeout(d.fn, d.ms); break;
-      case 'sfx': sfx(d); break;
-      case 'toast': toast(d[0], d[1]); break;
-      case 'stamp': stampCounter(d); break;
+// ---------- animating the people ----------
+let clock = 0;
+function animPerson(m, pose, t, speed = 1) {
+  const u = m.userData;
+  const sw = Math.sin(t * 9 * speed);
+  u.body.position.y = 0; u.body.rotation.set(0, 0, 0);
+  for (const k of Object.keys(u.props)) u.props[k].visible = false;
+  const [lL, lR] = u.legs, [aL, aR] = u.arms;
+  lL.rotation.set(0, 0, 0); lR.rotation.set(0, 0, 0); aL.rotation.set(0, 0, 0); aR.rotation.set(0, 0, 0);
+  u.head.rotation.set(0, 0, 0);
+  switch (pose) {
+    case 'walk': case 'run': {
+      const k = pose === 'run' ? 0.8 : 0.55;
+      lL.rotation.x = sw * k; lR.rotation.x = -sw * k; aL.rotation.x = -sw * k * 0.8; aR.rotation.x = sw * k * 0.8;
+      u.body.position.y = Math.abs(Math.cos(t * 9 * speed)) * (pose === 'run' ? 0.09 : 0.05);
+      if (pose === 'run') u.body.rotation.x = 0.12;
+      break;
     }
+    case 'happy':
+      u.props.parcel.visible = true; aL.rotation.x = aR.rotation.x = -2.9; aL.rotation.z = 0.25; aR.rotation.z = -0.25;
+      u.body.position.y = Math.abs(Math.sin(t * 7)) * 0.16; u.head.rotation.x = -0.25;
+      break;
+    case 'letter': u.props.letter.visible = true; aR.rotation.x = -0.9; u.head.rotation.x = 0.35; break;
+    case 'post': u.props.letter.visible = true; aR.rotation.x = -1.4 + Math.sin(t * 10) * 0.1; break;
+    case 'wave': aR.rotation.x = -2.6; aR.rotation.z = -0.3 + Math.sin(t * 10) * 0.35; u.head.rotation.z = 0.12; break;
+    case 'talk': aR.rotation.x = -0.6 + Math.sin(t * 4) * 0.3; aR.rotation.z = -0.25; u.head.rotation.x = Math.sin(t * 6) * 0.06; break;
+    case 'sit':
+      u.body.position.y = -0.36; lL.rotation.x = lR.rotation.x = -1.45; aL.rotation.x = aR.rotation.x = -0.5;
+      u.head.rotation.y = Math.sin(t * 0.5) * 0.3;
+      break;
+    case 'sit-knit': case 'sit-read':
+      animPerson(m, pose.slice(4), t);
+      u.body.position.y = -0.36; lL.rotation.x = lR.rotation.x = -1.45;
+      break;
+    case 'sweep': u.props.broom.visible = true; aR.rotation.x = -0.5 + Math.sin(t * 4) * 0.35; aL.rotation.x = -0.6 + Math.sin(t * 4) * 0.35; u.body.rotation.y = Math.sin(t * 4) * 0.25; break;
+    case 'garden': u.props.trowel.visible = true; u.body.position.y = -0.28; lL.rotation.x = -0.9; lR.rotation.x = -0.4; u.body.rotation.x = 0.4; aR.rotation.x = -1.0 + Math.sin(t * 5) * 0.35; aL.rotation.x = -0.7; break;
+    case 'fish': u.props.rod.visible = true; aR.rotation.x = -0.9 + Math.sin(t * 1.1) * 0.06; aL.rotation.x = -0.7; u.head.rotation.x = 0.15; break;
+    case 'read': u.props.book.visible = true; aL.rotation.x = aR.rotation.x = -0.9; aL.rotation.z = 0.3; aR.rotation.z = -0.3; u.head.rotation.x = 0.35 + Math.sin(t * 0.3) * 0.05; break;
+    case 'knit': u.props.knit.visible = true; aL.rotation.x = aR.rotation.x = -0.85; aL.rotation.z = 0.35 + Math.sin(t * 8) * 0.08; aR.rotation.z = -0.35 - Math.sin(t * 8 + 1) * 0.08; u.head.rotation.x = 0.3; break;
+    case 'feed': u.props.seed.visible = true; aR.rotation.x = -1.2 + Math.max(0, Math.sin(t * 3)) * 0.8; aL.rotation.x = -0.5; break;
+    case 'hammer': u.props.hammer.visible = true; aR.rotation.x = -1.7 + Math.abs(Math.sin(t * 5)) * 1.2; aL.rotation.x = -0.6; u.head.rotation.x = 0.3; break;
+    case 'bees': aR.rotation.x = -1.3 + Math.sin(t * 1.5) * 0.3; aL.rotation.x = -1.1 + Math.sin(t * 1.3) * 0.3; u.head.rotation.x = 0.25; break;
+    case 'post': u.props.letter.visible = true; aR.rotation.x = -1.2 + Math.sin(t * 3) * 0.15; break;
+    case 'look': aL.rotation.z = 0.1; aR.rotation.x = -2.6; aR.rotation.z = 0.5; u.head.rotation.y = Math.sin(t * 0.5) * 0.4; break;
+    case 'cheer': aL.rotation.x = aR.rotation.x = -2.8 + Math.sin(t * 6) * 0.2; u.body.position.y = Math.abs(Math.sin(t * 5)) * 0.12; break;
+    case 'carry': u.props.gnome.visible = true; aL.rotation.x = aR.rotation.x = -1.1; lL.rotation.x = sw * 0.4 * speed; lR.rotation.x = -sw * 0.4 * speed; break;
+    default:
+      aL.rotation.z = 0.06; aR.rotation.z = -0.06; u.head.rotation.y = Math.sin(t * 0.4 + m.id) * 0.3;
+      u.body.position.y = Math.sin(t * 2 + m.id) * 0.01;
   }
+}
+const reacting = {};      // who -> { kind, until }
+const talking = {};       // who -> until
+function react(who, kind) { reacting[who] = { kind, until: clock + 3.2 }; hearts(who); }
+let postAnim = 0, wrenStep = 0, lastBird = 0, lastSave = 0;
 
+function animate(dt) {
+  clock += dt;
+  const P = w.P;
+  // Wren
+  wrenM.position.set(P.x, 0, P.z);
+  wrenM.rotation.y = lerpAngle(wrenM.rotation.y, P.face, 0.3);
+  wrenM.visible = !lens.on;
+  if (postAnim > 0) { postAnim -= dt; animPerson(wrenM, 'post', clock); }
+  else if (w.S.carry === 'gnome') animPerson(wrenM, 'carry', clock, P.moving ? 1 : 0);
+  else animPerson(wrenM, P.moving ? (P.run ? 'run' : 'walk') : 'stand', clock, P.run ? 1.3 : 1);
+  if (P.moving) { wrenStep += dt * (P.run ? 3.4 : 2.4); if (wrenStep > 1) { wrenStep = 0; sfx('step'); } }
+  // the people, about their day
+  for (const [id, m] of Object.entries(folk)) {
+    const p = w.people[id];
+    const what = w.doing(id);
+    m.visible = what !== 'inside';
+    if (!m.visible) continue;
+    m.position.set(p.x, 0, p.z);
+    const r = reacting[id];
+    const nearWren = Math.hypot(p.x - P.x, p.z - P.z) < 4.5;
+    const busy = !['stand', 'walk'].includes(what);
+    let face = p.walking ? p.face : (nearWren && (!busy || talking[id] > clock || (r && r.until > clock))) ? Math.atan2(P.x - p.x, P.z - p.z) : p.face;
+    // chatting: turn to whoever else is close
+    if (what === 'chat' || (what === 'stand' && !nearWren)) {
+      for (const [k, q] of Object.entries(w.people)) if (k !== id && !q.inside && Math.hypot(q.x - p.x, q.z - p.z) < 3) { face = Math.atan2(q.x - p.x, q.z - p.z); break; }
+    }
+    m.rotation.y = lerpAngle(m.rotation.y, face, 0.12);
+    const sit = p.slot && p.slot.sit && what !== 'walk';
+    if (r && r.until > clock) animPerson(m, r.kind === 'parcel' ? 'happy' : 'letter', clock);
+    else if (talking[id] > clock && !sit) animPerson(m, 'talk', clock);
+    else if (what === 'walk') animPerson(m, 'walk', clock, 0.7);
+    else if (sit) animPerson(m, what === 'knit' || what === 'read' ? 'sit-' + what : 'sit', clock);
+    else if (what === 'stand') animPerson(m, nearWren && Math.sin(clock * 0.7 + m.id) > 0.92 ? 'wave' : (Object.entries(w.people).some(([k, q]) => k !== id && !q.inside && !q.walking && Math.hypot(q.x - p.x, q.z - p.z) < 2.6) ? 'talk' : 'stand'), clock);
+    else animPerson(m, what, clock);
+  }
+  // Marmalade
+  const c = w.cat();
+  catM.position.set(c.x, 0, c.z);
+  if (!c.sit) catM.rotation.y = lerpAngle(catM.rotation.y, c.a, 0.2);
+  const cu = catM.userData;
+  cu.legs.forEach((l, i) => { l.rotation.x = c.sit ? 0 : Math.sin(clock * 12 + i * Math.PI) * 0.5; });
+  cu.body.position.y = 0; cu.body.rotation.x = c.sit ? -0.35 : 0;
+  cu.tail.rotation.z = Math.sin(clock * 2.5) * 0.4;
+  cu.head.rotation.y = c.sit ? Math.sin(clock * 0.6) * 0.5 : 0;
+  // Biscuit
+  const b = w.biscuit();
+  pupM.position.set(b.x, 0, b.z);
+  pupM.userData.bun.visible = b.bun;
+  pupM.userData.tail.rotation.z = Math.sin(clock * 16) * 0.6;
+  pupM.userData.head.rotation.z = b.bun ? Math.sin(clock * 3) * 0.15 : Math.sin(clock * 1.3) * 0.1;
+  pupM.rotation.y = lerpAngle(pupM.rotation.y, Math.atan2(P.x - b.x, P.z - b.z), 0.05);
+  pupM.position.y = Math.abs(Math.sin(clock * 4)) * 0.05;
+  // the pond's birds, the field's sheep
+  const h = w.heron();
+  heronM.position.x += (h.x - heronM.position.x) * Math.min(1, dt * 0.8);
+  heronM.position.z += (h.z - heronM.position.z) * Math.min(1, dt * 0.8);
+  heronM.rotation.y = Math.atan2(48 - h.x, 45 - h.z);
+  heronM.userData.neck.rotation.x = Math.sin(clock * 0.5) > 0.85 ? 0.6 : 0;
+  w.ducks().forEach((d, i) => { duckMs[i].position.set(d.x, Math.sin(clock * 2 + i) * 0.02, d.z); duckMs[i].rotation.y = d.a; });
+  w.sheep().forEach((s, i) => { sheepMs[i].position.set(s.x, 0, s.z); sheepMs[i].rotation.y = s.a; sheepMs[i].children[6].position.y = 0.75 + (Math.sin(clock * 0.8 + i) > 0.6 ? -0.25 : 0); });
+  // Gregory
+  const g = w.gnome();
+  gnomeM.visible = !g.carried;
+  gnomeM.position.set(g.x, g.home ? 0 : 0.1, g.z);
+  gnomeM.rotation.y = g.home ? 0.3 : -0.6;
+  // the clock, the wheel, the bell, the trail, the bunting
+  const hrs = clockRunning ? (4 + 10 / 60 + clock / 60) : 4 + 10 / 60;
+  clockFace.userData.hour.rotation.z = -(hrs / 12) * Math.PI * 2;
+  clockFace.userData.minute.rotation.z = -((hrs % 1)) * Math.PI * 2;
+  wheel.userData.spin.rotation.x -= dt * 0.6;
+  if (millDoor) { const open = w.flag('solved:lock'); millDoor.rotation.y += ((open ? -1.6 : 0) - millDoor.rotation.y) * 0.08; millDoor.position.x = open ? -0.5 : 0; }
+  bellG.visible = w.flag('bell-up');
+  bellG.userData.swing.rotation.z = bellSwing * Math.sin(clock * 3.2);
+  bellSwing *= Math.pow(0.4, dt);
+  buntingG.visible = w.flag('rang');
+  prints.visible = !!w.S.cases.paws && !w.flag('paws:done');
+  for (const cl of clouds) { cl.position.x += dt * 0.6; if (cl.position.x > 180) cl.position.x = -80; }
+  // the ring under whatever Wren would use
+  const it = w.nearest();
+  ringMark.visible = !!it && !lens.on;
+  if (it) { ringMark.position.x = it.x; ringMark.position.z = it.z; const s = 1 + Math.sin(clock * 4) * 0.06; ringMark.scale.set(s, s, s); }
+  dayLight();
+  // the sun follows Wren so the shadows stay crisp nearby
+  sun.position.set(cam.x + 30, 50, cam.z + 18); sun.target.position.set(cam.x, 0, cam.z);
+  // life
+  if (clock - lastBird > 3 + Math.random() * 5) { lastBird = clock; if (!lens.on || Math.random() < 0.5) birdsong(); }
+  if (Math.random() < dt * 0.05 && Math.hypot(P.x - 48, P.z - 45) < 14) sfx('quack');
+  if (Math.random() < dt * 0.04 && Math.hypot(P.x - b.x, P.z - b.z) < 10) sfx('woof');
+  if (Math.random() < dt * 0.03 && Math.hypot(P.x - c.x, P.z - c.z) < 7) sfx('meow');
+}
+function lerpAngle(a, b, k) { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return a + d * k; }
+let clockRunning = false, bellSwing = 0;
+// the village's day, in the light and a word in the topbar: no clock, just where the sun is
+const DAY_KEYS = [  // [fraction, sky, hemi sky, sun colour, sun strength, lamp glow]
+  [0.0, '#e9c9b0', '#ffe0c8', '#ffb98a', 1.4, 1.2], [0.12, '#cfe4ef', '#fff4e0', '#ffe8c4', 2.2, 0.2],
+  [0.6, '#cfe4ef', '#fff4e0', '#ffe8c4', 2.2, 0.2], [0.78, '#f2d4ae', '#ffe6c4', '#ffc98a', 1.9, 0.4],
+  [0.9, '#d8a8a0', '#e8c8d0', '#ff9a6a', 1.2, 1.4], [1.0, '#e9c9b0', '#ffe0c8', '#ffb98a', 1.4, 1.2],
+];
+const lamps = []; village.traverse((o) => { if (o.name === 'lampGlow') lamps.push(o); });
+const cA = new THREE.Color(), cB = new THREE.Color();
+let dayWord = '';
+function dayLight() {
+  const f = w.dayFrac();
+  let i = 0; while (i < DAY_KEYS.length - 2 && DAY_KEYS[i + 1][0] <= f) i++;
+  const a = DAY_KEYS[i], b = DAY_KEYS[i + 1], k = (f - a[0]) / (b[0] - a[0]);
+  const mix = (j) => cA.set(a[j]).lerp(cB.set(b[j]), k);
+  scene.background.copy(mix(1)); scene.fog.color.copy(scene.background);
+  hemi.color.copy(mix(2)); sun.color.copy(mix(3));
+  sun.intensity = a[4] + (b[4] - a[4]) * k;
+  const glow = a[5] + (b[5] - a[5]) * k;
+  for (const l of lamps) l.material.emissiveIntensity = glow;
+  const word = f < 0.12 ? '🌅 Early morning' : f < 0.45 ? '☀️ Morning' : f < 0.6 ? '🍞 Dinner time' : f < 0.82 ? '🌤️ Afternoon' : '🌇 Evening';
+  if (word !== dayWord) { dayWord = word; $('daytime').textContent = word; }
+}
+function ringBell(first) {
+  bellSwing = 0.5; bellSound();
+  if (first) { toast('🔔 The Ashfield bell rings out over the green, and doors open all round the village.'); }
+}
 
-  function toast(msg, kind) {
-    const t = document.createElement('div');
-    t.className = 'toast ' + (kind || '');
-    t.textContent = msg;
-    $('toasts').appendChild(t);
-    while ($('toasts').childElementCount > 4) $('toasts').firstChild.remove();
-    setTimeout(() => t.classList.add('out'), 2600);
-    setTimeout(() => t.remove(), 3200);
+// ---------- speech ----------
+const bubbles = $('bubbles');
+const bubbleList = [];
+function bubble(who, text, kind = 'say') {
+  // one at a time per speaker; a story line waits for a tap
+  for (const b of bubbleList.filter((q) => q.who === who)) dropBubble(b);
+  const el = document.createElement('div');
+  el.className = 'bubble' + (kind === 'story' || kind === 'thanks' ? ' story' : '') + (kind === 'wrong' ? ' wrong' : '');
+  const nm = PEOPLE[who] ? PEOPLE[who].name : who;
+  el.innerHTML = `<b>${esc(nm)}</b><span>${esc(text)}</span>`;
+  el.addEventListener('pointerdown', (e) => { e.stopPropagation(); dropBubble(b); });
+  bubbles.appendChild(el);
+  const life = kind === 'story' ? 9 + text.length * 0.05 : 3.5 + text.length * 0.045;
+  const b = { who, el, until: clock + life };
+  bubbleList.push(b);
+  talking[who] = clock + Math.min(3, 1 + text.length * 0.02);
+  babble(who, Math.min(8, 3 + Math.floor(text.length / 30)));
+  logLine(nm, text);
+}
+function dropBubble(b) { const i = bubbleList.indexOf(b); if (i >= 0) bubbleList.splice(i, 1); b.el.remove(); }
+const v3 = new THREE.Vector3();
+function screenOf(x, y, z) {
+  v3.set(x, y, z).project(camera);
+  const r = canvas.getBoundingClientRect();
+  return { x: (v3.x + 1) / 2 * r.width, y: (1 - v3.y) / 2 * r.height, behind: v3.z > 1 };
+}
+function placeBubbles() {
+  const r = canvas.getBoundingClientRect();
+  for (const b of [...bubbleList]) {
+    if (clock > b.until) { dropBubble(b); continue; }
+    const m = folk[b.who];
+    let s = m ? screenOf(m.position.x, 2.6, m.position.z) : { x: r.width / 2, y: r.height * 0.3 };
+    if (lens.on || s.behind) s = { x: r.width / 2, y: 70 };
+    const bw = b.el.offsetWidth, bh = b.el.offsetHeight;
+    const x = Math.max(8, Math.min(r.width - bw - 8, s.x - bw / 2)), y = Math.max(8, Math.min(r.height - bh - 90, s.y - bh));
+    b.el.style.transform = `translate(${x}px, ${y}px)`;
+    b.el.classList.toggle('fading', b.until - clock < 0.6);
   }
-  // ---------- sound ----------
-  let actx = null;
-  function sfx(kind) {
-    if (!soundOn) return;
-    try {
-      actx = actx || new (window.AudioContext || window.webkitAudioContext)();
-      if (actx.state === 'suspended') actx.resume().catch(() => {});
-      const t = actx.currentTime;
-      const tone = (f, d, type, vol, at) => {
-        const o = actx.createOscillator(), g = actx.createGain();
-        o.type = type || 'sine'; o.frequency.value = f;
-        g.gain.setValueAtTime(0.0001, t + (at || 0));
-        g.gain.exponentialRampToValueAtTime(vol || 0.15, t + (at || 0) + 0.01);
-        g.gain.exponentialRampToValueAtTime(0.0001, t + (at || 0) + d);
-        o.connect(g).connect(actx.destination); o.start(t + (at || 0)); o.stop(t + (at || 0) + d + 0.05);
-      };
-      const noise = (d, f, vol) => {
-        const b = actx.createBuffer(1, actx.sampleRate * d, actx.sampleRate), ch = b.getChannelData(0);
-        for (let i = 0; i < ch.length; i++) ch[i] = (Math.random() * 2 - 1) * (1 - i / ch.length);
-        const s = actx.createBufferSource(), fl = actx.createBiquadFilter(), g = actx.createGain();
-        s.buffer = b; fl.type = 'bandpass'; fl.frequency.value = f; g.gain.value = vol;
-        s.connect(fl).connect(g).connect(actx.destination); s.start(t);
-      };
-      if (kind === 'paper') noise(0.18, 2400, 0.5);
-      else if (kind === 'slot') { noise(0.08, 900, 0.6); tone(180, 0.12, 'triangle', 0.12); }
-      else if (kind === 'stamp') { noise(0.06, 500, 1); tone(90, 0.15, 'square', 0.08); }
-      else if (kind === 'ding') { tone(1568, 1.2, 'sine', 0.12); tone(2093, 0.9, 'sine', 0.05, 0.02); }
-      else if (kind === 'good') { tone(523, 0.25, 'triangle', 0.1); tone(659, 0.25, 'triangle', 0.1, 0.1); tone(784, 0.4, 'triangle', 0.1, 0.2); }
-      else if (kind === 'bad') tone(150, 0.25, 'sawtooth', 0.05);
-      else if (kind === 'pen') noise(0.12, 4200, 0.25);
-      else if (kind === 'click') tone(880, 0.06, 'square', 0.04);
-      else if (kind === 'objection') { tone(392, 0.12, 'square', 0.08); tone(523, 0.3, 'square', 0.08, 0.1); }
-    } catch (e) { /* no audio, no matter */ }
+}
+function hearts(who) {
+  const m = folk[who]; if (!m) return;
+  for (let i = 0; i < 5; i++) {
+    const el = document.createElement('div'); el.className = 'heart'; el.textContent = i % 2 ? '♥' : '✦';
+    const s = screenOf(m.position.x, 2.4, m.position.z);
+    el.style.left = (s.x + (i - 2) * 14) + 'px'; el.style.top = s.y + 'px'; el.style.animationDelay = (i * 0.12) + 's';
+    $('stage').appendChild(el); setTimeout(() => el.remove(), 2200);
   }
+}
+const log = [];
+function logLine(who, text) { log.push({ who, text }); if (log.length > 40) log.shift(); }
 
-  function toBed() {
-    const t = NIGHTS[S.day];
-    S.phase = 'night'; save();
-    const ov = $('ov-evening');
-    ov.hidden = false;
-    ov.className = 'overlay night';
-    ov.innerHTML = `<div class="nightcard"><p>${esc(t)}</p><button class="btn" id="b-morning">Morning</button></div>`;
-    $('b-morning').onclick = () => { ov.hidden = true; nextDay(); };
-  }
-  // ---------- rendering: the frame ----------
-  function render() {
-    renderTop();
-    ['ov-start', 'ov-afternoon', 'ov-visit', 'ov-evening', 'ov-steam', 'ov-hall'].forEach((id) => { $(id).hidden = true; });
-    if (!S || S.phase === 'intro') return renderStart();
-    renderView(); renderCounter(); renderRack(); renderMat(); renderKit(); renderShelves();
-    if (S.phase === 'afternoon') renderAfternoon();
-    else if (S.phase === 'visit') renderVisit();
-    else if (S.phase === 'evening') renderEvening();
-    else if (S.phase === 'night') toBed();
-    else if (S.phase === 'dusk') renderDusk();
-    else if (S.phase === 'hall') renderHall();
-    else if (S.phase === 'end') renderEnd();
-  }
-  // which of the two views the morning is on
-  function renderView() {
-    const atCounter = !(S && ((S.phase === 'morning' && S.stage === 'sort') || S.phase === 'afternoon'));
-    $('track').classList.toggle('at-counter', atCounter);
-    document.documentElement.style.setProperty('--topbar', document.querySelector('.topbar').offsetHeight + 'px');
-  }
-  window.addEventListener('resize', () => { if (S) renderView(); });
-  function renderTop() {
-    if (!S || S.phase === 'intro') { $('daybox').innerHTML = ''; return; }
-    const ph = { morning: 'Morning', afternoon: 'Afternoon', visit: 'Afternoon', evening: 'Evening', night: 'Night', dusk: 'Dusk', hall: 'The Village Hall', end: '' }[S.phase] || '';
-    $('daybox').innerHTML = `<span class="dnum">Day ${S.day}</span><span class="ddate">${esc(O.days[Math.min(12, S.day)].date)}</span><span class="dphase">${ph}</span>`;
-    $('btn-sound').setAttribute('aria-pressed', soundOn ? 'true' : 'false');
-    $('btn-sound').textContent = soundOn ? 'Sound on' : 'Sound off';
-  }
-  function renderShelves() {
-    if ($('shelves').childElementCount) return;
-    let s = '';
-    const jar = (x, y, w, h, c) => `<rect x="${x}" y="${y - h}" width="${w}" height="${h}" rx="4" fill="${c}" stroke="#2b1a10" stroke-width="1.5"/><rect x="${x - 1}" y="${y - h - 5}" width="${w + 2}" height="6" fill="#b28a4a" stroke="#2b1a10" stroke-width="1.2"/>`;
-    const box = (x, y, w, h, c) => `<rect x="${x}" y="${y - h}" width="${w}" height="${h}" fill="${c}" stroke="#2b1a10" stroke-width="1.5"/><path d="M${x + w / 2},${y - h} v${h} M${x},${y - h / 2} h${w}" stroke="#8a5a2a" stroke-width="1.5"/>`;
-    [60, 130].forEach((y) => { s += `<rect x="0" y="${y}" width="600" height="8" fill="#4a2a18"/><rect x="0" y="${y + 8}" width="600" height="3" fill="#2a170c"/>`; });
-    s += jar(260, 60, 22, 34, '#d8b26a') + jar(290, 60, 22, 40, '#a7c2b0') + jar(320, 60, 22, 30, '#e4c9a0') + jar(350, 60, 22, 38, '#c9a0a0');
-    s += box(400, 60, 46, 30, '#c9a36a') + box(452, 60, 34, 22, '#b88f58') + `<rect x="500" y="20" width="70" height="40" fill="#efe6d0" stroke="#2b1a10" stroke-width="1.5"/><text x="535" y="45" text-anchor="middle" font-family="Special Elite" font-size="13" fill="#7a1f1f">POST</text>`;
-    s += box(250, 130, 60, 40, '#c49a62') + box(316, 130, 40, 28, '#b28650') + `<circle cx="420" cy="100" r="22" fill="#f1e8d2" stroke="#6b4a2a" stroke-width="4"/><path d="M420,100 v-14 M420,100 l10,6" stroke="#2b1a10" stroke-width="2.5"/>`;
-    s += `<g opacity="0.95">` + [0, 1, 2, 3, 4].map((i) => `<rect x="${470 + i * 22}" y="${130 - 50}" width="18" height="50" fill="${['#7a2e2e', '#2f4f6a', '#4d6a3a', '#7a5a2a', '#5a3a6a'][i]}" stroke="#2b1a10" stroke-width="1.2"/>`).join('') + `</g>`;
-    $('shelves').innerHTML = s;
-  }
+// ---------- toasts ----------
+function toast(text, opts = {}) {
+  const el = document.createElement('div');
+  el.className = 'toast' + (opts.cls ? ' ' + opts.cls : '');
+  if (opts.img) { const im = new Image(); im.src = opts.img; im.alt = ''; el.appendChild(im); }
+  const t = document.createElement('span'); t.innerHTML = text; el.appendChild(t);
+  $('toasts').appendChild(el);
+  setTimeout(() => el.classList.add('out'), opts.ms || 4200);
+  setTimeout(() => el.remove(), (opts.ms || 4200) + 500);
+  while ($('toasts').children.length > 4) $('toasts').firstChild.remove();
+}
+function caseNews(d) {
+  const c = CASES.find((q) => q.id === d.id);
+  if (d.open) toast(`📓 <b>New in the notebook:</b> ${esc(c.title)}`, { cls: 'case', ms: 5200 });
+  else if (d.done) toast(`✅ <b>${esc(c.title)}</b>: solved!`, { cls: 'case', ms: 5200 });
+  else toast(`📓 ${esc(c.title)}: the notebook has a new lead.`, { cls: 'case' });
+  hud(); if (panelK === 'notes') renderPanel();
+}
 
-  // ---------- the counter ----------
-  function moodFor(key, asked) {
-    if (key === C() && asked) return 'tense';
-    if (S.day >= 9 && key === C()) return 'tense';
-    return { jack: 'smile', edith: 'smile', gladys: 'smile', penry: 'worried', wren: 'worried' }[key] || 'calm';
+// ---------- the prompt: what Wren can do right here ----------
+let promptKey = '';
+function prompt() {
+  const it = lens.on ? null : w.nearest();
+  const opts = it ? w.options(it) : [];
+  const key = it ? it.type + it.id + opts.map((o) => o.verb + o.label).join() + w.S.bag.length : '';
+  if (key === promptKey) return;
+  promptKey = key;
+  const el = $('prompt');
+  if (!it || !opts.length) { el.hidden = true; return; }
+  el.hidden = false;
+  const title = it.type === 'person' ? `${PEOPLE[it.id].name} <small>${esc(PEOPLE[it.id].role)}</small>` : esc(it.name);
+  el.innerHTML = `<div class="pr-title">${title}</div><div class="pr-opts">${opts.map((o, i) => o.verb === 'info'
+    ? `<p class="pr-info">${o.icon} ${esc(o.label)}</p>`
+    : `<button class="btn${i === 0 ? ' first' : ''}" data-i="${i}">${o.icon} ${esc(o.label)}${i === 0 ? ' <kbd>E</kbd>' : ''}</button>`).join('')}</div>`;
+  el.querySelectorAll('button[data-i]').forEach((b) => b.addEventListener('click', () => doOption(it, opts[+b.dataset.i])));
+}
+function doOption(it, o) {
+  if (!o) return;
+  sfx('open');
+  switch (o.verb) {
+    case 'bag': w.collectBag(); hud(); break;
+    case 'post': openPanel('bag', { post: o.id }); break;
+    case 'talk': w.talk(o.id); break;
+    case 'show': openPanel('album', { show: o.id }); break;
+    case 'give': w.give(o.id); break;
+    case 'knock': w.knock(o.id, o.who); break;
+    case 'take': w.take(o.id); break;
+    case 'tower': openPuzzle('clock'); break;
+    case 'lock': openPuzzle('lock'); break;
+    case 'ring': w.ring(); break;
+    default: break;
   }
-  function renderCounter() {
-    const v = todaysVisits()[S.vis.i];
-    const box = $('bubble'), vis = $('visitor');
-    if (!S.vis.here || !v || S.phase !== 'morning') {
-      vis.innerHTML = '';
-      vis.className = 'visitor';
-      box.hidden = false;
-      box.className = 'bubble quiet';
-      const left = S.phase !== 'morning' ? ''
-        : S.stage === 'sort' ? (current() ? 'The sign on the door still says CLOSED. Sort the morning’s pile before the round goes out.' : 'The pile is sorted. Turn the sign to OPEN and the round can go.')
-        : morningDone() ? (S.day === 11 ? 'That’s the last customer. Tomorrow is the Hall.' : 'That’s the last customer. Turn the sign to CLOSED and go out into the village.') : 'The bell over the door is quiet, for now.';
-      box.innerHTML = left ? `<p class="narr">${esc(left)}</p>` : '';
-      if (!left) box.hidden = true;
-      return;
-    }
-    const key = visitorKey(v);
-    const self = key === 'beatrice';
-    const P = O.people[key];
-    if (O.words[key]) learn([key]);
-    vis.className = 'visitor in' + (self ? ' empty' : '');
-    vis.onclick = () => { if (pickedSpecs) giveSpecs(); };
-    vis.innerHTML = self ? '' : A.portrait(key, moodFor(key, S.vis.asked.length > 0));
-    const hello = v.hello === '@nervous' ? O.nervousHello(C()) : v.hello;
-    const obs = v.obs === '@nervous' ? (self ? '' : 'They keep glancing at Harriet’s old drawer behind you.') : v.obs;
-    let h = self ? `<div class="nametag">Alone at the counter</div>` : `<div class="nametag">${esc(P.name)}<small>${esc(P.role)}</small></div>`;
-    h += `<div class="lines">`;
-    // first what they came in for; the talk comes after
-    const e = errandOf(), er = S.vis.errand || { done: true };
-    if (e && !self) {
-      const ask = e.ask === '@culprit' ? 'One letter stamp, please. Just the one.' : e.ask;
-      h += `<p>${show(ask)}</p>`;
-      if (!er.done) {
-        h += `</div><div class="choices">`;
-        if (!S.vis.paid) h += `<span class="till">Hand them what they asked for, from the tray on the counter.${S.vis.given.length ? ' So far: ' + S.vis.given.map((g) => esc(TRAY_NAME[g].toLowerCase())).join(', ') + '.' : ''}</span>`;
-        else {
-          const p = posting();
-          h += `<span class="till">${er.note ? esc(er.note) + ' ' : ''}${p.kind === 'letter' ? `“${esc(p.say)}” Stick on the stamp they asked for.` : p.weighed ? 'Weighed. Now a parcel stamp, from the tray.' : `They hand you a parcel to post — ${esc(p.what.toLowerCase())}. Put it on the scale.`}</span>`;
-        }
-        h += `</div>`;
-        box.hidden = false; box.className = 'bubble'; box.innerHTML = h;
-        return;
-      }
-      h += `<p class="narr">${esc(er.note)}</p>`;
-    }
-    h += self ? `<p class="narr">${show(hello)}</p>` : `<p>${show(hello)}</p>`;
-    if (obs) h += `<p class="narr">${show(obs)}</p>`;
-    S.vis.asked.forEach((ti) => {
-      const out = [].concat(v.topics[ti][1](C())).filter(Boolean);
-      h += `<p class="ask">— ${esc(v.topics[ti][0])}</p>` + out.map((t) => `<p${self ? ' class="narr"' : ''}>${show(t)}</p>`).join('');
-    });
-    h += `</div><div class="choices">`;
-    v.topics.forEach((t, i) => { if (!S.vis.asked.includes(i)) h += `<button class="btn small" data-topic="${i}">${esc(t[0])}</button>`; });
-    if (S.vis.asked.length === v.topics.length) h += `<button class="btn small primary" data-bye="1">${self ? 'Back to the pile' : 'Good day'}</button>`;
-    h += `</div>`;
-    box.hidden = false;
-    box.className = 'bubble';
-    box.innerHTML = h;
-    const lines = box.querySelector('.lines');
-    lines.scrollTop = lines.scrollHeight;
-    box.querySelectorAll('[data-topic]').forEach((b) => b.onclick = () => { ask(+b.dataset.topic); renderCounter(); });
-    const bye = box.querySelector('[data-bye]');
-    if (bye) bye.onclick = leave;
-  }
+  promptKey = ''; hud();
+}
+function actNearest() {
+  const it = w.nearest(); if (!it) return;
+  const o = w.options(it).find((q) => q.verb !== 'info');
+  if (o) doOption(it, o);
+}
 
-  // ---------- the rack ----------
-  // The desk is the map: each letter goes on the house it is for.
-  const HOLE_SPOT = { finch: 'farm', barnaby: 'swan', henderson: 'stores', okafor: 'surgery', penry: 'vicarage', ferrier: 'forge', marlow: 'teashop', manor: 'manor', office: 'post', out: 'out' };
-  function renderRack() {
-    const drops = O.holes.map((ho) => {
-      const [x, y] = A.SPOTS[HOLE_SPOT[ho.id]];
-      const n = S.holes[ho.id] || 0;
-      return `<g class="drop" data-hole="${ho.id}" transform="translate(${x},${y})"><circle r="46" fill="#fff" opacity="0.001"/><circle class="ring" r="40" fill="none" stroke="#ffe7a0" stroke-width="4" stroke-dasharray="8 6"/>` +
-        (n ? `<g class="stack" transform="translate(-30,-6)">${Array.from({ length: Math.min(n, 4) }, (_, i) => `<rect x="${i * 2}" y="${-i * 3}" width="22" height="15" fill="#f6ecd6" stroke="#3b2618" stroke-width="1.2" transform="rotate(${i * 5 - 6})"/>`).join('')}</g>` : '') + `</g>`;
-    }).join('');
-    $('mapcol').innerHTML = `<svg class="vmap deskmap${picked ? ' picking' : ''}" viewBox="0 0 1000 640" preserveAspectRatio="xMidYMid meet">${A.villageMap()}${drops}</svg>`;
-    $('mapcol').querySelectorAll('[data-hole]').forEach((b) => b.onclick = () => { if (picked) dropOnHole(b.dataset.hole, b); });
-    $('directory').innerHTML = `<b>Who lives where</b>` + O.holes.filter((x) => x.addr.length).map((x) => `<span>${esc(x.addr[0])}</span>`).join('') + `<span>Anywhere else — the sack for Nettleton</span>`;
-  }
+// ---------- the HUD ----------
+function hud() {
+  const n = w.S.bag.length;
+  $('bag-count').textContent = w.S.round === 0 ? 'Collect your bag at the post office' : n ? `✉️ ${n} to deliver` : '👜 Bag empty';
+  const openCases = CASES.filter((c) => w.S.cases[c.id] && !w.S.cases[c.id].done).length;
+  $('notes-n').textContent = openCases ? openCases : '';
+  $('notes-n').hidden = !openCases;
+  $('album-n').textContent = `${Object.keys(w.S.sights).length}/${SIGHTS.length}`;
+  document.body.classList.toggle('carrying', !!w.S.carry);
+}
 
-  // ---------- the mat ----------
-  let picked = false;
-  function envelope(it) {
-    if (it.kind === 'drawer') {
-      return `<div class="card drawer-card"><div class="drawer-front"><span class="knob"></span><span class="plate">LOST &amp; FOUND</span></div><p>Harriet’s Lost &amp; Found drawer is jammed with odds and ends. Somebody ought to put it in order.</p></div>`;
+// ---------- panels: the bag, the notebook, the album ----------
+const panel = $('panel');
+let panelK = null, panelD = null, albumTab = 'photos';
+function openPanel(k, d = null) { panelK = k; panelD = d; panel.hidden = false; renderPanel(); for (const b of ['btn-bag', 'btn-notes', 'btn-album']) $(b).classList.toggle('on', b === 'btn-' + k || (k === 'notes' && b === 'btn-notes')); }
+function closePanel() { panel.hidden = true; panelK = null; panelD = null; for (const b of ['btn-bag', 'btn-notes', 'btn-album']) $(b).classList.remove('on'); }
+function togglePanel(k) { if (panelK === k && !panelD) closePanel(); else openPanel(k); }
+function envelope(it, postAt) {
+  const lines = it.addr.map((l) => esc(l).replace(/_/g, '<i class="smudge">~</i>')).join('<br>');
+  const btn = postAt ? `<button class="btn post-btn" data-id="${esc(it.id)}">✉️ Post through ${esc(placeBy[postAt].name)}'s door</button>` : '';
+  return `<li class="env ${it.kind}${it.look ? ' ' + it.look : ''}"><div class="stamp">${it.kind === 'parcel' ? '📦' : '👑'}</div><div class="addr">${lines}</div>${it.note ? `<p class="env-note">${esc(it.note)}</p>` : ''}${btn}</li>`;
+}
+function renderPanel() {
+  if (!panelK) return;
+  let html = '';
+  if (panelK === 'bag') {
+    const at = panelD && panelD.post;
+    html = `<header><h2>👜 The bag</h2><button class="x" aria-label="Close">✕</button></header>`;
+    if (at) html += `<p class="hint">At the door of <b>${esc(placeBy[at].name)}</b>. Which one is theirs?</p>`;
+    html += w.S.bag.length ? `<ul class="envs">${w.S.bag.map((it) => envelope(it, at)).join('')}</ul>` : `<p class="hint">${w.S.round === 0 ? 'Empty. Mrs Ottery has your first round at the post office.' : 'All delivered! Mrs Ottery has the next bag at the post office whenever you want it.'}</p>`;
+    if (w.S.carry === 'gnome') html += `<p class="hint">🧑‍🌾 You are also carrying <b>Gregory</b>, Mr Pell's gnome.</p>`;
+  } else if (panelK === 'notes') {
+    html = `<header><h2>📓 Notebook</h2><button class="x" aria-label="Close">✕</button></header>`;
+    const list = CASES.filter((c) => w.S.cases[c.id]);
+    if (!list.length) html += `<p class="hint">Nothing odd yet. Deliver the post and keep your eyes open: Ashfield is full of little mysteries.</p>`;
+    // open cases first
+    list.sort((a, b) => (w.S.cases[a.id].done ? 1 : 0) - (w.S.cases[b.id].done ? 1 : 0));
+    for (const c of list) {
+      const st = w.S.cases[c.id];
+      html += `<article class="case${st.done ? ' done' : ''}"><h3>${st.done ? '✅' : c.size === 'big' ? '🔎' : '🔍'} ${esc(c.title)} <small>${c.size === 'big' ? 'a big one' : 'a small one'}</small></h3>`;
+      const upto = st.done ? c.steps.length : st.step + 1;
+      html += '<ol>' + c.steps.slice(0, upto).map((s, i) => `<li class="${i < st.step || st.done ? 'struck' : 'now'}">${esc(s.text)}</li>`).join('') + '</ol>';
+      if (c.id === 'edith') html += edithStrip(false);
+      if (c.id === 'cat' && !st.done) html += `<p class="sub">Found her at: ${['bakery', 'forge', 'plough', 'mill'].map((k) => (w.flag('p:cat@' + k) ? '✔ ' : '· ') + { bakery: 'the bakery', forge: 'the Forge', plough: 'the Plough', mill: 'the mill' }[k]).join(', ')}</p>`;
+      html += '</article>';
     }
-    if (it.kind === 'parcel') {
-      const st = it.stamped ? `<span class="pstamp ok${it.landing ? ' landing' : ''}">PARCEL POST</span>` : it.counter ? `<span class="pstamp empty">postage</span>` : '';
-      return `<div class="card parcel${it.flipped ? ' back' : ''}"><div class="string"></div><div class="plabel"><div class="addr">${esc(it.addr)}</div><div class="what">${esc(it.what)}</div></div>` +
-        `<div class="pm">${esc(it.from)}</div>${st}${it.weighed ? `<span class="wt">weighed</span>` : ''}` +
-        `</div>`;
-    }
-    if (it.flipped) {
-      const note = it.back ? show(it.back) : 'Nothing written on the back. A plain flap, a bit of gum.';
-      return `<div class="card env back${it.wet ? ' wet' : ''}"><div class="flap"></div><div class="backnote">${note}</div></div>`;
-    }
-    const bare = it.counter && !it.stamped;
-    const corner = bare ? `<div class="stamp-corner empty"><span>stamp</span></div>`
-      : `<div class="stamp-corner${it.landing ? ' landing' : ''}" style="--sc:${STAMP_COL[Math.max(0, STAMPS.indexOf(it.paid || '2nd'))]}"><span>${esc(it.paid || '2nd')}</span></div>`;
-    const date = it.sack ? 'UNSORTED' : (28 + S.day - 1 > 30 ? (S.day - 3) + ' DEC' : (27 + S.day) + ' NOV');
-    return `<div class="card env${it.wet ? ' wet' : ''}">${corner}` +
-      (bare ? '' : `<div class="postmark${it.counter ? ' red' : ''}${it.landing ? ' landing' : ''}"><span>${esc(it.from)}</span><span>${date}</span></div>`) +
-      `<div class="addr">${esc(it.addr)}</div><div class="what">${esc(it.what)}</div></div>`;
-  }
-  function renderMat() {
-    const it = current();
-    const mat = S.stage === 'counter' ? $('cmat') : $('mat');
-    (S.stage === 'counter' ? $('mat') : $('cmat')).innerHTML = '';
-    if (S.phase !== 'morning') { mat.innerHTML = `<div class="matempty">${S.phase === 'hall' ? '' : 'The counter is closed.'}</div>`; return; }
-    if (!O.days[S.day].mail) { mat.innerHTML = `<div class="matempty">No post on a Sunday.<br><small>Only callers.</small></div>`; return; }
-    if (S.stage === 'counter') {
-      const p = S.vis.here ? posting() : null;
-      if (!p) { mat.innerHTML = `<div class="matempty">The round has gone out.<br><small>The sign says OPEN.</small></div>`; return; }
-      mat.innerHTML = `<div class="pile"><div class="top${p.weighed ? ' onscale' : ''}" id="topcard">${envelope(p)}</div></div><div class="matbar">` +
-        (!S.vis.paid ? `<span class="hint">Handed over the counter, with their money still to take.</span>`
-          : p.kind === 'letter' ? `<span class="hint">${p.cls === '1st' ? 'First' : 'Second'} class, they said. The stamp’s on the tray.</span>`
-          : p.weighed ? `<span class="hint">Weighed. Now a parcel stamp, from the tray.</span>`
-            : `<button class="btn small" id="b-weigh">Onto the scale</button><span class="hint">Drag it onto the scale.</span>`) + `</div>`;
-      if ($('b-weigh')) $('b-weigh').onclick = () => weigh(p);
-      if (!p.weighed && S.vis.paid) dragSource($('topcard'), p);
-      return;
-    }
-    if (!it) { mat.innerHTML = `<div class="matempty">The pile is sorted.<br><small>Turn the sign to OPEN.</small></div>`; return; }
-    const left = S.pile.filter((x) => !x.done).length - 1;
-    const slip = it.back ? `<div class="slip">${show(it.back)}</div>` : '';
-    let h = `<div class="pile${slip ? ' withslip' : ''}">${left > 0 ? Array.from({ length: Math.min(left, 4) }, (_, i) => `<div class="under" style="--k:${i}"></div>`).join('') : ''}` +
-      `<div class="top${picked ? ' picked' : ''}" id="topcard">${envelope(it)}</div>${slip}</div>`;
-    h += `<div class="matbar">`;
-    if (it.kind === 'drawer') h += `<button class="btn" id="b-drawer">Tidy the drawer</button>`;
-    else {
-      if (it.kind === 'parcel' && !it.weighed) h += `<button class="btn small" id="b-weigh">Onto the scale</button>`;
-      h += `<span class="hint">${hintFor(it)}</span>`;
-    }
-    h += `<span class="count">${left > 0 ? left + ' more in the pile' : 'last one'}</span></div>`;
-    mat.innerHTML = h;
-    if (it.kind === 'drawer') { $('b-drawer').onclick = () => openVisit('drawer'); return; }
-    if (it.back) noticed(it);
-    if ($('b-weigh')) $('b-weigh').onclick = () => weigh(it);
-    dragSource($('topcard'), it);
-  }
-  function hintFor(it) {
-    if (it.kind === 'parcel' && !it.weighed) return 'Drag it onto the scale.';
-    if (it.kind === 'parcel' && !it.stamped) return 'Pick the right stamp from the rate card.';
-    if (it.sack) return 'Harriet’s last bag. These go out of the village.';
-    return 'Drag it onto its house on the map — or tap it, then tap the house.';
-  }
-  // whatever there is to notice about a thing is lying on the mat beside it, as if it fell out
-
-  // drag-and-drop with a pointer, or tap to pick up then tap a target
-  function dragSource(node, it) {
-    let start = null, ghost = null;
-    node.onpointerdown = (e) => {
-      if (e.button !== 0) return;
-      start = { x: e.clientX, y: e.clientY };
-      try { node.setPointerCapture(e.pointerId); } catch (err) { /* synthetic event */ }
-    };
-    node.onpointermove = (e) => {
-      if (!start) return;
-      if (!ghost && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 8) {
-        ghost = node.cloneNode(true);
-        ghost.className = 'ghost';
-        const r = node.getBoundingClientRect();
-        ghost.style.width = r.width + 'px';
-        document.body.appendChild(ghost);
-        node.classList.add('lifted');
-      }
-      if (ghost) {
-        ghost.style.left = e.clientX + 'px'; ghost.style.top = e.clientY + 'px';
-        document.querySelectorAll('.hover').forEach((n) => n.classList.remove('hover'));
-        const t = targetAt(e.clientX, e.clientY);
-        if (t) t.classList.add('hover');
-      }
-    };
-    node.onpointerup = (e) => {
-      if (!start) return;
-      start = null;
-      if (ghost) {
-        ghost.remove(); ghost = null; node.classList.remove('lifted');
-        document.querySelectorAll('.hover').forEach((n) => n.classList.remove('hover'));
-        const t = targetAt(e.clientX, e.clientY);
-        if (t && t.dataset.hole) { picked = true; dropOnHole(t.dataset.hole, t); }
-        else if (t && t.id === 'scale') weigh(it);
+    html += `<p class="sub">Round ${w.S.round}${w.S.round ? `, ${w.S.bag.length} left in the bag` : ''}. ${Object.keys(w.S.sights).length} of ${SIGHTS.length} village sights in the album.</p>`;
+  } else if (panelK === 'album') {
+    const show = panelD && panelD.show, hold = panelD && panelD.hold;
+    if (hold) {
+      html = `<header><h2>📜 Edith's photographs</h2><button class="x" aria-label="Close">✕</button></header><p class="hint">Hold one up in the viewfinder, then walk until the village lines up with it.</p>${edithStrip(true)}`;
+    } else {
+      html = `<header><h2>🖼️ ${show ? `Show ${esc(PEOPLE[show].name)} a photo` : 'The album'}</h2><button class="x" aria-label="Close">✕</button></header>`;
+      if (!show) html += `<div class="tabs"><button class="tab${albumTab === 'photos' ? ' on' : ''}" data-tab="photos">Photos (${w.S.photos.length})</button><button class="tab${albumTab === 'sights' ? ' on' : ''}" data-tab="sights">Village sights (${Object.keys(w.S.sights).length}/${SIGHTS.length})</button></div>`;
+      if (show || albumTab === 'photos') {
+        const ph = [...w.S.photos].reverse();
+        html += ph.length ? `<ul class="photos">${ph.map((p) => `<li><button class="photo" data-n="${p.n}" ${show ? '' : 'tabindex="-1"'}><img src="${pics[p.n] || ''}" alt="${esc(p.cap)}"><span>${esc(p.cap)}${p.re ? ' 📜' : ''}</span></button>${show ? '' : `<button class="bin" data-bin="${p.n}" title="Throw this one away" aria-label="Throw this photo away">🗑</button>`}</li>`).join('')}</ul>` : `<p class="hint">No photographs yet. Press 📷 (or C) to look through the camera.</p>`;
       } else {
-        picked = !picked;
-        node.classList.toggle('picked', picked);
-        if (picked) sfx('paper');
-        carry(picked && e.pointerType === 'mouse' ? node : null, e);
+        html += `<ul class="photos sights">${SIGHTS.map((k) => { const n = w.S.sights[k]; return `<li class="${n ? '' : 'missing'}"><div class="photo">${n && pics[n] ? `<img src="${pics[n]}" alt="">` : '<div class="q">?</div>'}<span>${esc(SUBJECTS[k].name)}</span></div></li>`; }).join('')}</ul>`;
       }
-    };
-  }
-  // A letter picked up with a click rides beside the mouse until it is put down, and lights
-  // up the house under it. Touch has no hover, so there it just stays lifted on the pile.
-  let carried = null;
-  function carry(node, e) {
-    if (carried) { carried.remove(); carried = null; document.querySelectorAll('.hover').forEach((n) => n.classList.remove('hover')); }
-    if (!node) return;
-    carried = node.cloneNode(true);
-    carried.removeAttribute('id');
-    carried.className = 'ghost carrying';
-    const r = node.getBoundingClientRect();
-    carried.style.width = r.width + 'px'; carried.style.height = r.height + 'px';
-    carried.style.left = e.clientX + 'px'; carried.style.top = e.clientY + 'px';
-    document.body.appendChild(carried);
-  }
-  document.addEventListener('pointermove', (e) => {
-    if (!carried) return;
-    if (!picked || !document.getElementById('topcard')) { carry(null); return; }
-    carried.style.left = e.clientX + 'px'; carried.style.top = e.clientY + 'px';
-    document.querySelectorAll('.hover').forEach((n) => n.classList.remove('hover'));
-    const t = targetAt(e.clientX, e.clientY);
-    if (t) t.classList.add('hover');
-  });
-  function targetAt(x, y) {
-    const els = document.elementsFromPoint(x, y);
-    for (const n of els) {
-      const h = n.closest && (n.closest('[data-hole]') || n.closest('#scale'));
-      if (h) return h;
     }
-    return null;
   }
-  function dropOnHole(hole, node) {
-    picked = false;
-    carry(null);
-    const r = sortInto(hole);
-    if (r === 'drawer') return;
-    if (r === 'weigh') { renderMat(); return; }
-    if (r === 'wrong') {
-      node.classList.remove('shake'); void node.offsetWidth; node.classList.add('shake');
-      renderMat();
-      return;
-    }
-    node.classList.remove('took'); void node.offsetWidth; node.classList.add('took');
-    renderRack(); renderMat(); renderKit();
-    itemSorted();
-    renderCounter();
-  }
+  panel.innerHTML = html;
+  panel.querySelector('.x')?.addEventListener('click', closePanel);
+  panel.querySelectorAll('.post-btn').forEach((b) => b.addEventListener('click', () => {
+    const r = w.deliver(b.dataset.id, panelD.post);
+    if (r.ok) { postAnim = 0.7; closePanel(); } else renderPanel();
+  }));
+  panel.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => { albumTab = b.dataset.tab; renderPanel(); }));
+  panel.querySelectorAll('.photo[data-n]').forEach((b) => b.addEventListener('click', () => {
+    if (panelD && panelD.show) { const id = panelD.show; closePanel(); w.show(+b.dataset.n, id); }
+    else viewPhoto(+b.dataset.n);
+  }));
+  panel.querySelectorAll('[data-bin]').forEach((b) => b.addEventListener('click', () => { const n = +b.dataset.bin; w.forget(n); delete pics[n]; savePics(); renderPanel(); }));
+  panel.querySelectorAll('[data-hold]').forEach((b) => b.addEventListener('click', () => { lens.hold = +b.dataset.hold; closePanel(); layoutLens(); }));
+}
+function edithStrip(pickable) {
+  return `<ul class="edith">${EDITH.map((e) => {
+    const got = w.S.marks[e.n];
+    return `<li><button class="edith-ph${got ? ' got' : ''}" ${pickable ? `data-hold="${e.n}"` : 'tabindex="-1"'}><img src="${edithPics[e.n - 1] || ''}" alt="${esc(e.title)}"><span>${esc(e.title)}</span>${got ? `<em>${SYMBOL_ICON[e.mark]} found</em>` : ''}</button></li>`;
+  }).join('')}</ul>`;
+}
+function viewPhoto(n) {
+  const p = w.S.photos.find((q) => q.n === n); if (!p) return;
+  const d = $('photo-view');
+  d.querySelector('img').src = pics[n] || '';
+  d.querySelector('p').textContent = p.subs.length ? 'In it: ' + p.subs.map((s) => SUBJECTS[s].name).join(', ') : p.cap;
+  d.querySelector('h2').textContent = p.cap;
+  d.showModal();
+}
 
-  // ---------- the scale and stamps ----------
-  let scaleItem = null;
-  function weigh(it) {
-    if (!weighItem(it)) return;
-    scaleItem = it;
-    renderKit(); renderMat();
+// ---------- the photographs ----------
+let pics = PICS.load() || {};
+function savePics() {
+  // keep only pictures the album still has; if storage is full, drop the oldest
+  const keep = new Set(w.S.photos.map((p) => p.n));
+  for (const k of Object.keys(pics)) if (!keep.has(+k)) delete pics[k];
+  while (!PICS.save(pics)) { const ks = Object.keys(pics).map(Number).sort((a, b) => a - b); if (!ks.length) break; delete pics[ks[0]]; }
+}
+const shotCanvas = document.createElement('canvas'); shotCanvas.width = SHOT_W; shotCanvas.height = SHOT_H;
+function grab({ sepia = false } = {}) {
+  const f = frameRect(), dpr = renderer.getPixelRatio();
+  const ctx = shotCanvas.getContext('2d');
+  ctx.filter = sepia ? 'sepia(0.95) contrast(1.08) brightness(1.04) saturate(0.8)' : 'none';
+  ctx.drawImage(canvas, f.x * dpr, f.y * dpr, f.w * dpr, f.h * dpr, 0, 0, SHOT_W, SHOT_H);
+  ctx.filter = 'none';
+  if (sepia) {
+    // an old print: a vignette, grain, a few scratches, a deckled cream border
+    const g = ctx.createRadialGradient(SHOT_W / 2, SHOT_H / 2, SHOT_H * 0.35, SHOT_W / 2, SHOT_H / 2, SHOT_W * 0.62);
+    g.addColorStop(0, 'rgba(60,40,20,0)'); g.addColorStop(1, 'rgba(60,40,20,0.55)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, SHOT_W, SHOT_H);
+    for (let i = 0; i < 1400; i++) { ctx.fillStyle = `rgba(${Math.random() < 0.5 ? '255,245,220' : '40,25,10'},${Math.random() * 0.12})`; ctx.fillRect(Math.random() * SHOT_W, Math.random() * SHOT_H, 1.5, 1.5); }
+    ctx.strokeStyle = 'rgba(255,248,230,0.35)'; ctx.lineWidth = 1;
+    for (let i = 0; i < 4; i++) { ctx.beginPath(); const x = Math.random() * SHOT_W; ctx.moveTo(x, 0); ctx.lineTo(x + (Math.random() - 0.5) * 40, SHOT_H); ctx.stroke(); }
+    ctx.strokeStyle = '#efe4c8'; ctx.lineWidth = 14; ctx.strokeRect(0, 0, SHOT_W, SHOT_H);
   }
-  function lostBox() {
-    if (S.day < 2 || S.phase !== 'morning') return '';
-    const done = S.lostDone;
-    return `<button class="lfbox${done ? ' done' : ''}" id="b-lf" title="The Lost &amp; Found box"><svg viewBox="0 0 120 70" aria-hidden="true">` +
-      `<path d="M10,26 L60,14 L110,26 L60,38Z" fill="#d9b27a" stroke="#3b2618" stroke-width="2"/>` +
-      `<path d="M10,26 L10,58 L60,68 L60,38Z" fill="#c49a62" stroke="#3b2618" stroke-width="2"/><path d="M110,26 L110,58 L60,68 L60,38Z" fill="#a97f4c" stroke="#3b2618" stroke-width="2"/>` +
-      (done ? '' : `<rect x="38" y="12" width="20" height="14" rx="3" fill="#8a2f3a" stroke="#3b2618" stroke-width="1.5" transform="rotate(-12 48 19)"/><path d="M66,8 L70,30" stroke="#2a2a34" stroke-width="5"/><path d="M76,16 q8,-10 14,2 l-4,10Z" fill="#7a5638" stroke="#3b2618" stroke-width="1.5"/>`) +
-      `<rect x="22" y="44" width="30" height="10" fill="#f6ecd6" stroke="#3b2618" stroke-width="1" transform="skewY(11)"/></svg>` +
-      `<span>Lost &amp; Found${done ? ' · tidied' : ''}</span></button>`;
-  }
-  // something from the box goes back across the counter to whoever it belongs to
-  let pickedSpecs = false;
-  function giveSpecs() {
-    const v = todaysVisits()[S.vis.i];
-    pickedSpecs = false;
-    if (!S.vis.here || !v) { toast('There’s nobody at the counter.'); renderKit(); return; }
-    if (visitorKey(v) !== 'jack') { sfx('bad'); toast(`Those aren’t ${O.people[visitorKey(v)].short === 'you' ? 'yours' : 'theirs'}.`); renderKit(); return; }
-    S.specs = 'returned';
-    sfx('good');
-    toast('“My specs! Bless you, Mrs P. Where were they?” — On the churchyard wall, you tell him. He goes rather quiet.');
-    save(); renderKit();
-  }
-  function handOver(node) {
-    let st = null, ghost = null;
-    node.onpointerdown = (e) => { st = { x: e.clientX, y: e.clientY }; try { node.setPointerCapture(e.pointerId); } catch (err) { /* synthetic */ } };
-    node.onpointermove = (e) => {
-      if (!st) return;
-      if (!ghost && Math.hypot(e.clientX - st.x, e.clientY - st.y) > 8) { ghost = node.cloneNode(true); ghost.className = 'ghost lostghost'; document.body.appendChild(ghost); }
-      if (ghost) {
-        ghost.style.left = e.clientX + 'px'; ghost.style.top = e.clientY + 'px';
-        const over = document.elementsFromPoint(e.clientX, e.clientY).some((n) => n.id === 'visitor' || n.id === 'bubble');
-        $('visitor').classList.toggle('hover', over);
-      }
-    };
-    node.onpointerup = (e) => {
-      if (!st) return;
-      st = null;
-      if (ghost) {
-        ghost.remove(); ghost = null; $('visitor').classList.remove('hover');
-        if (document.elementsFromPoint(e.clientX, e.clientY).some((n) => n.id === 'visitor' || n.id === 'bubble')) giveSpecs();
-      } else { pickedSpecs = !pickedSpecs; node.classList.toggle('picked', pickedSpecs); }
-    };
-  }
-  function renderKit() {
-    const it = S.stage === 'counter' && S.vis.here ? posting() : null;
-    const onScale = it && it.kind === 'parcel' && it.weighed && !it.stamped ? it : null;
-    const oz = onScale ? onScale.oz : 0;
-    // a square-root dial, so a one-ounce letter still moves the needle
-    const ang = -70 + Math.sqrt(Math.min(oz, 128) / 128) * 140;
-    let h = `<div id="scale" class="scale${onScale ? ' loaded' : ''}"><svg viewBox="0 0 220 170">` +
-      `<rect x="30" y="140" width="160" height="22" rx="4" fill="#5a3a22" stroke="#2b1a10" stroke-width="2"/>` +
-      `<rect x="102" y="70" width="16" height="72" fill="#c79a3e" stroke="#6b4a1a" stroke-width="2"/>` +
-      `<circle cx="110" cy="76" r="46" fill="#f4ead2" stroke="#b08a3a" stroke-width="6"/>` +
-      Array.from({ length: 9 }, (_, i) => { const a = (-70 + i * 17.5) * Math.PI / 180; return `<path d="M${110 + Math.sin(a) * 34},${76 - Math.cos(a) * 34} L${110 + Math.sin(a) * 40},${76 - Math.cos(a) * 40}" stroke="#6b4a1a" stroke-width="2"/>`; }).join('') +
-      `<path d="M110,76 L110,40" stroke="#7a1f1f" stroke-width="3" stroke-linecap="round" style="transform-origin:110px 76px;transform:rotate(${ang}deg);transition:transform .8s cubic-bezier(.3,1.6,.5,1)"/>` +
-      `<circle cx="110" cy="76" r="5" fill="#6b4a1a"/>` +
-      `<path d="M40,26 L180,26" stroke="#b08a3a" stroke-width="5"/><ellipse cx="110" cy="22" rx="60" ry="9" fill="#d8b25a" stroke="#6b4a1a" stroke-width="2"/>` +
-      (onScale ? (onScale.kind === 'parcel' ? `<rect x="80" y="2" width="60" height="18" rx="2" fill="#b98a5a" stroke="#2b1a10" stroke-width="1.5"/><path d="M110,2 v18 M80,11 h60" stroke="#7a5a2a" stroke-width="2"/>` : `<rect x="86" y="8" width="48" height="12" rx="1" fill="#f3e8cf" stroke="#2b1a10" stroke-width="1.5" transform="rotate(-4 110 14)"/>`) : '') +
-      `</svg><div class="readout">${onScale ? 'Weighed' : 'Scale'}</div></div>`;
-    const want = S.vis && S.vis.here && S.vis.errand && !S.vis.errand.done;
-    h += `<div class="tray"><b>On the counter</b><div class="trayrow">${O.tray.map(([k, n]) => `<button class="give g-${k}${S.vis && (S.vis.given || []).includes(k) ? ' given' : ''}" data-give="${k}" ${want ? '' : 'disabled'} title="${esc(n)}">${trayArt(k)}<span>${esc(n)}</span></button>`).join('')}</div></div>`;
-    const done = S.phase === 'morning' && morningDone();
-    h += `<button class="btn primary lunch" id="b-close" ${done ? '' : 'disabled'}>Turn the sign to CLOSED</button>`;
-    const specs = S.specs === 'held' && S.phase === 'morning'
-      ? `<div class="lostitem${pickedSpecs ? ' picked' : ''}" id="specs" title="Jack Barnaby’s spectacles — give them to him">${A.lost('specs').replace('<g>', '<svg viewBox="-40 -26 80 30"><g>').replace(/<\/g>$/, '</g></svg>')}<span>Jack’s spectacles</span></div>` : '';
-    $('kit').innerHTML = lostBox() + specs + h;
-    if ($('b-lf')) $('b-lf').onclick = () => openVisit('drawer');
-    if ($('specs')) handOver($('specs'));
-    $('kit').querySelectorAll('[data-give]').forEach((b) => b.onclick = () => give(b.dataset.give));
-    if ($('b-close')) $('b-close').onclick = () => { if (morningDone()) toAfternoon(); };
-  }
-  const STAMPS = ['1st', '2nd', 'parcel'];
-  const STAMP_COL = ['#8a2a22', '#2f4f6e', '#7a5a2a'];
-  function trayArt(k) {
-    const stamp = (col, t) => `<svg viewBox="0 0 40 48"><rect x="2" y="2" width="36" height="44" fill="#fff" stroke="#c9b896" stroke-dasharray="3 2"/><rect x="6" y="6" width="28" height="36" fill="${col}"/><text x="20" y="30" text-anchor="middle" font-family="Special Elite" font-size="${t.length > 3 ? 8 : 12}" fill="#fff">${t}</text></svg>`;
-    if (k === '1st') return stamp('#8a2a22', '1st');
-    if (k === '2nd') return stamp('#2f4f6e', '2nd');
-    if (k === 'parcel') return stamp('#7a5a2a', 'PARCEL');
-    if (k === 'ink') return `<svg viewBox="0 0 40 48"><rect x="10" y="16" width="20" height="26" rx="3" fill="#1e2a4a" stroke="#2b1a10" stroke-width="2"/><rect x="15" y="8" width="10" height="9" fill="#2b1a10"/><rect x="12" y="24" width="16" height="9" fill="#efe2c2"/></svg>`;
-    if (k === 'labels') return `<svg viewBox="0 0 40 48"><rect x="8" y="10" width="24" height="30" fill="#e8d6a0" stroke="#2b1a10" stroke-width="2"/><path d="M12,18 h16 M12,25 h16 M12,32 h16" stroke="#8a6a2a" stroke-width="2"/></svg>`;
-    return `<svg viewBox="0 0 40 48"><ellipse cx="20" cy="26" rx="14" ry="13" fill="#c9a36a" stroke="#2b1a10" stroke-width="2"/><path d="M8,22 q12,6 24,0 M8,30 q12,6 24,0 M12,16 q8,4 16,0" stroke="#8a6a3a" stroke-width="1.6" fill="none"/></svg>`;
-  }
-  function stampIt(price) { if (S.stage === 'counter') stampCounter(price); }
-
-  // a parcel handed over the counter: stamped now, sorted out with tomorrow's pile
-  // what a customer hands in: weighed, stamped here, sorted with tomorrow's pile
-  let landing = false;
-  function stampCounter(price) {
-    if (landing) return;
-    const p = stampCheck(price);
-    if (!p) return;
-    // let the stamp be seen landing before it goes in the box
-    landing = true;
-    const card = $('topcard');
-    if (card) card.innerHTML = envelope(Object.assign({}, p, { stamped: true, landing: true }));
-    setTimeout(() => {
-      landing = false;
-      stampLand(p, price);
-    }, 850);
-  }
-
-  // ---------- start ----------
-  function renderStart() {
-    const ov = $('ov-start');
-    ov.hidden = false;
-    const saved = load(SAVE_KEY, null);
-    const cont = saved && saved.phase !== 'intro' && saved.phase !== 'end';
-    ov.innerHTML = `<div class="titlecard"><p class="eyebrow">Oakhaven-under-Hill · November 1950</p><h2>Letters to Ashfield</h2>` +
-      `<p class="sub">The Postmistress Who Noticed</p>` +
-      `<p>Harriet Vale kept the Oakhaven post office for twenty-three years, and then she was found at the foot of the vestry steps. The doctor says she slipped. You are the new postmistress, and you have twelve days before the Inspector closes it for good.</p>` +
-      `<p class="small">Sort the post. Tidy what you are left alone with. Knit it together in the ledger. Somebody in Oakhaven pushed her, and it is a different somebody every time.</p>` +
-      `<div class="row">${cont ? `<button class="btn primary" id="b-cont">Continue — day ${saved.day}</button>` : ''}<button class="btn${cont ? '' : ' primary'}" id="b-new">${cont ? 'Begin again' : 'Take up the post'}</button></div>` +
-      (meta.runs ? `<p class="small muted">Cases closed: ${meta.solved.length} of ${meta.runs}.</p>` : '') + `</div>`;
-    if (cont) $('b-cont').onclick = () => { S = saved; po.S = S; if (!S.stage) S.stage = 'counter'; render(); if (S.phase === 'morning') setTimeout(arrive, 500); };
-    $('b-new').onclick = () => { newGame(); renderIntro(); };
-  }
-  function renderIntro() {
-    const ov = $('ov-start');
-    ov.hidden = false;
-    ov.innerHTML = `<div class="titlecard diary"><p class="eyebrow">From the front of your ledger</p>${O.intro.map((t) => `<p>${show(t)}</p>`).join('')}` +
-      `<p class="hand">${show(O.prelude(C()))}</p><p class="hand sig">— B. Pym</p><div class="row"><button class="btn primary" id="b-go">Open the counter</button></div></div>`;
-    $('b-go').onclick = () => { ov.hidden = true; startDay(); };
-  }
-
-  // ---------- the afternoon ----------
-  // Where each errand is on the map. The post office ones are searches at home.
-  const PLACE_SPOT = { desk: 'post', rooms: 'post', church: 'church', vestry: 'church', surgery: 'surgery', forge: 'forge', swan: 'swan', stores: 'stores', farm: 'farm', manor: 'manor' };
-  const PIN_NUDGE = { vestry: [26, 18], rooms: [24, -14] };
-  let AF = { sel: null, walking: false };
-  const spotOf = (p) => {
-    const [x, y] = A.SPOTS[PLACE_SPOT[p]];
-    const n = PIN_NUDGE[p] || [0, 0];
-    return [x + n[0], y + n[1]];
-  };
-  function mapSvg(open, id) {
-    // what there is to do today: a little signboard over each place, with its name on it
-    const pins = (open || []).map((p) => {
-      const [x, y] = spotOf(p);
-      const name = O.places[p].name, w = Math.round(name.length * 8.4 + 22);
-      return `<g class="pin${AF.sel === p ? ' on' : ''}" data-pin="${p}" transform="translate(${x},${y - 30})"><g class="bob"><path d="M0,28 L0,0" stroke="#5a3a24" stroke-width="3"/>` +
-        `<rect x="${-w / 2}" y="-30" width="${w}" height="28" rx="4" fill="#f6ecd6" stroke="#3b2618" stroke-width="2"/>` +
-        `<text y="-10" text-anchor="middle" font-family="Caveat, cursive" font-weight="700" font-size="20" fill="#7a2a20">${esc(name)}</text>` +
-        `<rect x="${-w / 2 - 4}" y="-34" width="${w + 8}" height="64" fill="#fff" opacity="0.001"/></g></g>`;
-    }).join('');
-    const ticks = S.visited.filter((p) => PLACE_SPOT[p] && PLACE_SPOT[p] !== 'post').map((p) => {
-      const [x, y] = spotOf(p);
-      return `<g transform="translate(${x + 22},${y - 22})"><circle r="9" fill="#3e6a45" stroke="#f1e4c4" stroke-width="2"/><path d="M-4,0 l3,3 l5,-6" stroke="#fff" stroke-width="2.2" fill="none"/></g>`;
-    }).join('');
-    const door = A.ROUTES.post[0];
-    return `<svg id="${id}" class="vmap" viewBox="0 0 1000 640">${A.villageMap()}${ticks}${pins}<g id="${id}-walker" transform="translate(${door[0]},${door[1]})">${A.walker()}</g></svg>`;
-  }
-  // The afternoon is back down on the desk: the map where it was in the morning, and in place
-  // of the pile, the things there are to do. Pick one, on the list or the map, and she walks there.
-  function renderAfternoon() {
-    const open = placesOpen();
-    if (!open.length) {
-      const ov = $('ov-afternoon');
-      ov.hidden = false;
-      ov.innerHTML = `<div class="sheet"><h2>The afternoon</h2><p>Nowhere you have any business going this afternoon. You do the accounts instead, and they come out right first time, which feels like a waste.</p><div class="row"><button class="btn primary" id="b-eve">Home for the evening</button></div></div>`;
-      $('b-eve').onclick = toEvening;
-      return;
-    }
-    AF.sel = null;
-    $('mapcol').innerHTML = mapSvg(open, 'vmap');
-    $('mat').innerHTML = `<div class="todo"><h2>Afternoon</h2>` +
-      `<p class="muted">${open.length > 1 ? 'The post has given you reasons to call on people. You have time for one.' : 'Where today’s business takes you:'}</p><div class="places">` +
-      open.map((p) => {
-        const P = O.places[p];
-        return `<button class="place" data-p="${p}"><span class="ph">${P.host ? A.portrait(P.host, 'calm') : '<span class="nohost">✉</span>'}</span><b>${esc(P.name)}</b><small>${esc(P.pretext)}</small></button>`;
-      }).join('') + `</div></div>`;
-    $('directory').innerHTML = '';
-    const light = (p) => document.querySelectorAll('#sortview .pin, #sortview .place').forEach((n) => n.classList.toggle('on', (n.dataset.pin || n.dataset.p) === p));
-    const go = (p) => {
-      if (AF.walking || AF.sel) return;
-      AF.sel = p;
-      light(p);
-      document.querySelectorAll('#sortview .place').forEach((n) => { n.disabled = true; });
-      sfx('paper');
-      setOff(p);
-    };
-    document.querySelectorAll('#sortview [data-p], #sortview [data-pin]').forEach((n) => {
-      const p = n.dataset.p || n.dataset.pin;
-      n.onmouseenter = () => { if (!AF.sel) light(p); };
-      n.onmouseleave = () => { if (!AF.sel) light(null); };
-      n.onclick = () => go(p);
-    });
-  }
-  // she walks the lanes from the post office door, then the visit begins
-  function setOff(p) {
-    if (AF.walking) return;
-    const route = A.ROUTES[PLACE_SPOT[p]] || A.ROUTES.post;
-    const g = $('vmap-walker');
-    if (route.length < 2 || !g || window.__oak.fast) { AF.sel = null; openVisit(p); return; }
-    AF.walking = true;
-    const segs = [];
-    let total = 0;
-    for (let i = 1; i < route.length; i++) { const d = Math.hypot(route[i][0] - route[i - 1][0], route[i][1] - route[i - 1][1]); segs.push(d); total += d; }
-    const dur = Math.min(2600, 600 + total * 4);
-    const t0 = performance.now();
-    const step = (t) => {
-      let k = Math.min(1, (t - t0) / dur) * total;
-      let i = 0;
-      while (i < segs.length - 1 && k > segs[i]) { k -= segs[i]; i++; }
-      const f = Math.min(1, k / segs[i]);
-      const x = route[i][0] + (route[i + 1][0] - route[i][0]) * f, y = route[i][1] + (route[i + 1][1] - route[i][1]) * f;
-      const hop = Math.abs(Math.sin((t - t0) / 90)) * 3;
-      g.setAttribute('transform', `translate(${x.toFixed(1)},${(y - hop).toFixed(1)}) scale(${route[i + 1][0] < route[i][0] ? -1 : 1},1)`);
-      if (t - t0 < dur) requestAnimationFrame(step);
-      else setTimeout(() => { AF.walking = false; AF.sel = null; openVisit(p); }, 350);
-    };
-    requestAnimationFrame(step);
-  }
-  // the map from the topbar: who lives where, and where today's business is
-  function renderMapPanel() {
-    const ov = $('ov-panel');
-    ov.hidden = false;
-    const open = S.phase === 'afternoon' ? [] : placesOpen();
-    ov.innerHTML = `<div class="sheet mapsheet"><div class="lhead"><h2>Oakhaven-under-Hill</h2><button class="btn small" id="p-close">Close</button></div>` +
-      `<div class="mapwrap">${mapSvg([], 'vmap2')}</div>` +
-      `<p class="muted small">${open.length && S.phase === 'morning' ? 'This afternoon you have reason to call at: ' + open.map((p) => esc(O.places[p].name)).join(', ') + '.' : 'Ticks mark where you have already called.'}</p></div>`;
-    $('p-close').onclick = () => { ov.hidden = true; };
-  }
-
-  // ---------- visits: the tidy puzzles ----------
-  let V = null; // the visit in progress (not saved — a visit is replayed from the start after a reload)
-  function openVisit(p) {
-    if (p !== 'drawer') { S.phase = 'visit'; S.visiting = p; save(); }
-    V = { place: p, solved: false, sel: null };
-    renderVisit();
-  }
-  function renderVisit() {
-    if (!V || (S.phase === 'visit' && V.place !== S.visiting)) V = { place: S.visiting, solved: false, sel: null };
-    const p = V.place;
-    const P = p === 'drawer' ? { name: 'The Lost & Found box', host: null, pretext: 'A cardboard box at the end of the desk: spectacles, a glove, a thimble, an umbrella, all jumbled. Put each back in its own compartment.', puzzle: { kind: 'sort', theme: 'drawer', hint: 'Each compartment still has the shape of what belongs in it.' } } : O.places[p];
-    const ov = $('ov-visit');
-    ov.hidden = false;
-    if (P.host && O.words[P.host]) learn([P.host]);
-    ov.innerHTML = `<div class="visit"><div class="vhead">${P.host ? `<span class="vph">${A.portrait(P.host, 'calm')}</span>` : ''}<div><h2>${esc(P.name)}</h2><p>${esc(P.pretext)}</p></div></div>` +
-      `<div class="stage"><svg id="tidy" viewBox="0 0 800 440"></svg></div><p class="vhint" id="vhint">${esc(P.puzzle.hint)}</p><div class="finds" id="finds"></div></div>`;
-    if (P.puzzle.kind === 'sort') setupSort(P.puzzle.theme);
-    else if (P.puzzle.kind === 'outline') setupOutline();
-    else if (P.puzzle.kind === 'unpack') setupUnpack();
-    else setupChurch();
-  }
-
-  const DUST = ['stamps', 'bottles', 'tankards', 'churns', 'hatboxes', 'drawer'];
-  const THEMES = {
-    stamps: { base: 320, items: [70, 84, 98, 112, 126, 142].map((h, i) => ({ key: h, svg: A.stamp(h, ['#9a6a3a', '#7a4a2a', '#b07a48', '#8a5a34', '#a06a40', '#6b4226'][i]) })) },
-    bottles: { base: 320, items: [[64, '#7a4a22', 'Aq.'], [90, '#2f5d7a', 'Syr.'], [112, '#3f6e45', 'Tinct.'], [134, '#6a2f5a', 'Gent. V.'], [154, '#7a4a22', 'Pot. Br.'], [176, '#2f5d7a', 'Ol. Ric.']].map(([h, c, l]) => ({ key: h, svg: A.bottle(h, c, l) })) },
-    tankards: { base: 340, items: [0, 1, 2, 3, 4, 5].map((s) => ({ key: s, svg: A.tankard(s) })) },
-    tins: { base: 320, items: [['#c0392b', 'PLUMS'], ['#d9822b', 'PEACHES'], ['#e5c13a', 'CUSTARD'], ['#4e8a4a', 'PEAS'], ['#3b6ea8', 'BLUEBELL'], ['#7a4f96', 'DAMSONS']].map(([c, l], i) => ({ key: i, svg: A.tin(c, l) })) },
-    churns: { base: 300, items: [0, 1, 2, 3, 4].map((s) => ({ key: s, svg: A.churn(s) })) },
-    registers: { base: 320, items: [1868, 1878, 1888, 1898, 1908, 1918].map((y, i) => ({ key: y, svg: A.book(150 + (i * 37) % 50, ['#5a2a22', '#2a3a5a', '#3a4a2a', '#4a2a4a', '#5a3a1a', '#2a2a2a'][i], y) })) },
-    ledgers: { base: 320, items: [1900, 1910, 1920, 1930, 1940, 1950].map((y, i) => ({ key: y, svg: A.book(170 - (i * 23) % 40, ['#2f4a2f', '#6a2a22', '#2f4a2f', '#6a2a22', '#2f4a2f', '#6a2a22'][i], y) })) },
-    hatboxes: { base: 320, items: [0, 1, 2, 3, 4].map((s) => ({ key: s, svg: A.hatbox(s, ['#c98a8a', '#8aa6c9', '#d9c38a', '#9ab58a', '#b89ac9'][s]) })) },
-    drawer: { base: 300, items: ['thimble', 'matchbox', 'specs', 'glove', 'purse', 'brolly'].map((k, i) => ({ key: i, svg: A.lost(k) })) },
-  };
-  function svgPoint(svg, e) {
-    const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
-    return pt.matrixTransform(svg.getScreenCTM().inverse());
-  }
-  function setupSort(theme) {
-    const T = THEMES[theme];
-    const svg = $('tidy');
-    const n = T.items.length;
-    const xs = Array.from({ length: n }, (_, i) => 80 + (i + 0.5) * (640 / n));
-    const r = rng(S.seed + theme.length * 31 + S.day);
-    const dust = DUST.includes(theme);
-    // where each thing really stands: a fixed muddle for dust marks, sorted for the rest
-    const target = dust ? shuffle(rng(S.seed + theme.length * 97), T.items.map((_, i) => i)) : null;
-    const solved = (ord) => dust ? ord.every((v, i) => v === target[i]) : isSorted(ord.map((i) => T.items[i].key));
-    let order;
-    do { order = shuffle(r, T.items.map((_, i) => i)); } while (solved(order) || order.filter((v, i) => (dust ? v === target[i] : v === i)).length > 1);
-    V.order = order;
-    const marks = dust ? `<g class="dust">${target.map((idx, slot) => `<g style="transform:translate(${xs[slot]}px,${T.base}px)">${T.items[idx].svg}</g>`).join('')}</g>` : '';
-    svg.innerHTML = A.shelfScene(theme) + marks + `<g id="hidden"></g>` + order.map((idx, slot) => `<g class="ti" data-i="${idx}" style="transform:translate(${xs[slot]}px,${T.base}px)">${T.items[idx].svg}</g>`).join('');
-    const place = () => {
-      V.order.forEach((idx, slot) => {
-        const g = svg.querySelector(`.ti[data-i="${idx}"]`);
-        g.style.transform = `translate(${xs[slot]}px,${T.base}px)`;
-        g.classList.toggle('sel', V.sel === idx);
-      });
-    };
-    const swap = (a, b) => {
-      const ia = V.order.indexOf(a), ib = V.order.indexOf(b);
-      [V.order[ia], V.order[ib]] = [V.order[ib], V.order[ia]];
-      sfx('click');
-      V.sel = null;
-      place();
-      svg.querySelectorAll('.ti').forEach((g) => g.classList.toggle('home', dust && target[V.order.indexOf(+g.dataset.i)] === +g.dataset.i));
-      if (solved(V.order)) setTimeout(solvedSort, 450);
-    };
-    svg.querySelectorAll('.ti').forEach((g) => {
-      let st = null;
-      g.onpointerdown = (e) => {
-        if (V.solved) return;
-        st = { x: svgPoint(svg, e).x, moved: false };
-        try { g.setPointerCapture(e.pointerId); } catch (err) { /* synthetic event */ }
-        g.classList.add('drag');
-      };
-      g.onpointermove = (e) => {
-        if (!st) return;
-        const x = svgPoint(svg, e).x;
-        if (Math.abs(x - st.x) > 6) st.moved = true;
-        if (st.moved) g.style.transform = `translate(${x}px,${T.base - 14}px)`;
-      };
-      g.onpointerup = (e) => {
-        if (!st) return;
-        g.classList.remove('drag');
-        const idx = +g.dataset.i;
-        if (st.moved) {
-          const x = svgPoint(svg, e).x;
-          let best = 0;
-          xs.forEach((sx, i) => { if (Math.abs(sx - x) < Math.abs(xs[best] - x)) best = i; });
-          const other = V.order[best];
-          if (other !== idx) swap(idx, other); else place();
-        } else if (V.sel === null) { V.sel = idx; place(); sfx('click'); }
-        else if (V.sel === idx) { V.sel = null; place(); }
-        else swap(V.sel, idx);
-        st = null;
-      };
-    });
-  }
-  function isSorted(keys) {
-    const up = keys.every((k, i) => i === 0 || keys[i - 1] < k);
-    const down = keys.every((k, i) => i === 0 || keys[i - 1] > k);
-    return up || down;
-  }
-  function solvedSort() {
-    if (V.solved) return;
-    V.solved = true;
-    sfx('good');
-    $('tidy').classList.add('done');
-    $('vhint').textContent = 'There. That’s better. And now that it’s straight, something else isn’t…';
-    setTimeout(findings, 700);
-  }
-
-  function setupOutline() {
-    const svg = $('tidy');
-    const kinds = Object.keys(A.TOOLS);
-    const spots = { hammer: [110, 150], saw: [290, 150], chisel: [460, 150], pliers: [580, 150], spanner: [700, 150] };
-    const r = rng(S.seed + 77);
-    const tray = shuffle(r, kinds).map((k, i) => [k, 110 + i * 145, 375]);
-    V.placed = {};
-    svg.innerHTML = A.pegboard() + kinds.map((k) => `<g class="outline" data-o="${k}" style="transform:translate(${spots[k][0]}px,${spots[k][1]}px)">${A.toolOutline(k)}<rect x="-60" y="-60" width="120" height="120" fill="#fff" opacity="0.001"/></g>`).join('') +
-      tray.map(([k, x, y]) => `<g class="ti tool" data-k="${k}" data-x="${x}" data-y="${y}" style="transform:translate(${x}px,${y}px) rotate(90deg) scale(.8)">${A.tool(k)}</g>`).join('');
-    const home = (g) => { g.style.transform = `translate(${g.dataset.x}px,${g.dataset.y}px) rotate(90deg) scale(.8)`; };
-    const tryPlace = (g, k, target) => {
-      if (target !== k) { sfx('bad'); home(g); toast('That one doesn’t fit there.'); return; }
-      V.placed[k] = true;
-      g.classList.add('placed');
-      g.style.transform = `translate(${spots[k][0]}px,${spots[k][1]}px)`;
-      sfx('click');
-      if (Object.keys(V.placed).length === kinds.length) setTimeout(solvedSort, 450);
-    };
-    svg.querySelectorAll('.tool').forEach((g) => {
-      let st = null;
-      const k = g.dataset.k;
-      g.onpointerdown = (e) => { if (V.placed[k]) return; st = { moved: false, p: svgPoint(svg, e) }; try { g.setPointerCapture(e.pointerId); } catch (err) { /* synthetic */ } g.classList.add('drag'); };
-      g.onpointermove = (e) => {
-        if (!st) return;
-        const p = svgPoint(svg, e);
-        if (Math.hypot(p.x - st.p.x, p.y - st.p.y) > 6) st.moved = true;
-        if (st.moved) g.style.transform = `translate(${p.x}px,${p.y}px)`;
-      };
-      g.onpointerup = (e) => {
-        if (!st) return;
-        g.classList.remove('drag');
-        if (st.moved) {
-          const p = svgPoint(svg, e);
-          let best = null, bd = 90;
-          kinds.forEach((o) => { const d = Math.hypot(spots[o][0] - p.x, spots[o][1] - p.y); if (d < bd) { bd = d; best = o; } });
-          if (best) tryPlace(g, k, best); else home(g);
-        } else {
-          V.sel = V.sel === k ? null : k;
-          svg.querySelectorAll('.tool').forEach((t) => t.classList.toggle('sel', t.dataset.k === V.sel));
-          sfx('click');
-        }
-        st = null;
-      };
-    });
-    svg.querySelectorAll('.outline').forEach((o) => o.onclick = () => {
-      if (!V.sel) return;
-      const g = svg.querySelector(`.tool[data-k="${V.sel}"]`);
-      g.classList.remove('sel');
-      tryPlace(g, V.sel, o.dataset.o);
-      V.sel = null;
-    });
-  }
-
-  // your rooms: everything on the bed goes into the wardrobe, the drawers or onto the shelf
-  function setupUnpack() {
-    const svg = $('tidy');
-    const spots = A.ROOM_SPOTS;
-    V.stowed = {};
-    const draw = () => {
-      const done = Object.keys(V.stowed).length === A.ROOM_ITEMS.length;
-      svg.innerHTML = A.bedroom() + ['smalls', 'woollens', 'linen'].map((k) => A.drawer(k, done && k === 'linen' && !V.found)).join('') +
-        Object.keys(spots).filter((k) => !['smalls', 'woollens', 'linen'].includes(k)).map((k) => `<rect class="cont" data-c="${k}" x="${spots[k].x}" y="${spots[k].y}" width="${spots[k].w}" height="${spots[k].h}" fill="#fff" opacity="0.001"/>`).join('') +
-        A.ROOM_ITEMS.filter((it) => !V.stowed[it.id]).map((it) => `<g class="ti room" data-k="${it.id}" style="transform:translate(${it.x}px,${it.y}px)"><rect x="-40" y="-30" width="80" height="56" fill="#fff" opacity="0.001"/>${it.svg}</g>`).join('');
-      bind();
-    };
-    const into = (k, c) => {
-      const it = A.ROOM_ITEMS.find((x) => x.id === k);
-      if (!spots[c] || !spots[c].takes.includes(it.cat)) {
-        sfx('bad'); toast('That doesn’t go there.'); draw(); return;
-      }
-      V.stowed[k] = c; V.sel = null;
-      sfx('slot');
-      draw();
-      const g = svg.querySelector(`.drawer[data-c="${c}"]`);
-      if (g) { g.classList.add('opening'); setTimeout(() => g.classList.remove('opening'), 400); }
-      if (Object.keys(V.stowed).length === A.ROOM_ITEMS.length) setTimeout(() => { V.solved = true; sfx('good'); findings(); }, 450);
-    };
-    const contAt = (p) => Object.keys(spots).find((k) => { const d = spots[k]; return p.x >= d.x && p.x <= d.x + d.w && p.y >= d.y - 30 && p.y <= d.y + d.h; });
-    function bind() {
-      svg.querySelectorAll('.room').forEach((g) => {
-        let st = null;
-        const k = g.dataset.k;
-        g.onpointerdown = (e) => { st = { moved: false, p: svgPoint(svg, e) }; try { g.setPointerCapture(e.pointerId); } catch (err) { /* synthetic */ } g.classList.add('drag'); };
-        g.onpointermove = (e) => {
-          if (!st) return;
-          const p = svgPoint(svg, e);
-          if (Math.hypot(p.x - st.p.x, p.y - st.p.y) > 6) st.moved = true;
-          if (st.moved) g.style.transform = `translate(${p.x}px,${p.y}px) scale(1.08)`;
-        };
-        g.onpointerup = (e) => {
-          if (!st) return;
-          g.classList.remove('drag');
-          if (st.moved) { const c = contAt(svgPoint(svg, e)); if (c) into(k, c); else draw(); }
-          else { V.sel = V.sel === k ? null : k; svg.querySelectorAll('.room').forEach((n) => n.classList.toggle('sel', n.dataset.k === V.sel)); sfx('click'); }
-          st = null;
-        };
-      });
-      svg.querySelectorAll('.cont, .drawer').forEach((n) => n.onclick = () => {
-        if (n.classList.contains('ajar')) { V.found = true; draw(); sfx('paper'); $('finds').querySelector('.notes').insertAdjacentHTML('beforeend', `<li>${show(O.drawerNote(C()))}</li>`); return; }
-        if (V.sel) into(V.sel, n.dataset.c);
-      });
-    }
-    draw();
-  }
-
-  function setupChurch() {
-    const svg = $('tidy');
-    const bits = O.churchyard(C());
-    V.straight = {};
-    svg.innerHTML = A.churchyard() + bits.map((b) => {
-      const B = A.CHURCH_BITS[b.id];
-      return `<g class="bit" data-b="${b.id}" style="transform:translate(${B.x}px,${B.y}px)"><rect x="-60" y="-80" width="120" height="110" fill="#fff" opacity="0.001"/>${B.svg}<circle class="glint" cx="0" cy="-30" r="34" fill="none" stroke="#ffe7a0" stroke-width="3"/></g>`;
-    }).join('');
-    $('finds').innerHTML = `<ul class="notes" id="cnotes"></ul>`;
-    svg.querySelectorAll('.bit').forEach((g) => g.onclick = () => {
-      const id = g.dataset.b;
-      if (V.straight[id]) return;
-      V.straight[id] = true;
-      g.classList.add('fixed');
-      sfx('click');
-      const b = bits.find((x) => x.id === id);
-      $('cnotes').insertAdjacentHTML('beforeend', `<li><b>${esc(b.label)}.</b> ${show(b.text)}</li>`);
-      straighten(id);
-      if (Object.keys(V.straight).length === bits.length) {
-        V.solved = true; sfx('good');
-        $('vhint').textContent = 'You have seen what there is to see. Harriet did not slip.';
-        $('finds').insertAdjacentHTML('beforeend', `<div class="row"><button class="btn primary" id="b-home">Walk home</button></div>`);
-        $('b-home').onclick = finishVisit;
-      }
-    });
-  }
-
-  function findings() {
-    const p = V.place;
-    const lines = findingsAt(p);
-    $('finds').innerHTML = `<ul class="notes">${lines.map((t) => `<li>${show(t)}</li>`).join('')}</ul><div class="row"><button class="btn primary" id="b-home">${p === 'drawer' ? 'Back to the counter' : 'Walk home'}</button></div>`;
-    $('b-home').onclick = finishVisit;
-    $('finds').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  }
-  function finishVisit() {
-    if (!V) return;
-    const p = V.place;
-    V = null;
-    $('ov-visit').hidden = true;
-    $('ov-visit').innerHTML = '';
-    if (homeFrom(p) === 'drawer') renderKit();
-  }
-
-  // ---------- evening ----------
-  function renderEvening() {
-    const ov = $('ov-evening');
-    ov.hidden = false;
-    ov.className = 'overlay evening';
-    const pages = O.ledger(C()).filter((p) => p.day <= S.day);
-    const open = pages.filter((p) => !S.solved[p.id]);
-    ov.innerHTML = `<div class="fireside"><div class="fire" aria-hidden="true"><span></span><span></span><span></span></div><h2>Evening, by the fire</h2>` +
-      `<p>A cup of tea, the wireless low, and Harriet’s story in your knitting ledger.</p>` +
-      `<p class="muted">${open.length ? `${open.length} page${open.length > 1 ? 's' : ''} still to tally: ${open.map((p) => esc(p.title)).join(', ')}.` : 'Every page so far tallies.'}</p>` +
-      `<div class="row"><button class="btn primary" id="b-led">Open the ledger</button><button class="btn" id="b-bed">${S.day === 11 ? 'To bed — the Hall is tomorrow' : 'Go to bed'}</button></div></div>`;
-    $('b-led').onclick = openLedger;
-    $('b-bed').onclick = toBed;
-  }
-
-  // ---------- the knitting ledger ----------
-  let LS = { page: null, blank: null };
-  function openLedger() {
-    if (!S || S.phase === 'intro') return;
-    const pages = O.ledger(C()).filter((p) => p.day <= S.day);
-    if (!LS.page || !pages.find((p) => p.id === LS.page)) LS.page = (pages.find((p) => !S.solved[p.id]) || pages[0]).id;
-    renderLedger();
-  }
-  function renderLedger() {
-    const ov = $('ov-ledger');
-    ov.hidden = false;
-    const pages = O.ledger(C()).filter((p) => p.day <= S.day);
-    const pg = pages.find((p) => p.id === LS.page);
-    const f = S.fills[pg.id] = S.fills[pg.id] || {};
-    const w = checkPage(pg);
-    const solved = !!S.solved[pg.id];
-    let h = `<div class="ledger"><div class="lhead"><h2>The Knitting Ledger</h2><button class="btn small" id="l-close">Close</button></div>` +
-      `<nav class="ltabs">${pages.map((p) => `<button class="ltab${p.id === pg.id ? ' on' : ''}${S.solved[p.id] ? ' ok' : ''}" data-pg="${p.id}">${esc(p.title)}</button>`).join('')}</nav>` +
-      `<div class="lpage${solved ? ' solved' : ''}"><h3>${esc(pg.title)}</h3>`;
-    pg.lines.forEach((ln) => {
-      h += `<p class="lline">` + esc(ln.text).replace(/\{([a-z0-9_]+)\}/g, (_, b) => {
-        const v = f[b];
-        return `<button class="blank${v ? ' filled' : ''}${LS.blank === b ? ' sel' : ''}" data-b="${b}" ${solved ? 'disabled' : ''}>${v ? esc(W(v)) : '&nbsp;'}</button>`;
-      }) + `</p>`;
-    });
-    const status = solved ? '<span class="tally">It tallies.</span>' : w === null ? 'Fill every gap, and the ledger will tell you if it tallies.' : w <= 2 ? `<b>Nearly.</b> Two or fewer stitches are dropped.` : 'It doesn’t tally yet.';
-    h += `<p class="lstatus">${status}</p></div>`;
-    // the word bank
-    h += `<div class="bank"><p class="muted small">${LS.blank ? 'Pick a word for the selected gap.' : 'Tap a gap, then a word — or drag a word into a gap.'}</p>`;
-    O.CATS.forEach(([cat, label]) => {
-      const ids = Object.keys(S.words).filter((id) => O.words[id] && O.words[id][1] === cat);
-      if (!ids.length) return;
-      h += `<div class="bcat"><b>${label}</b>${ids.map((id) => `<button class="chip c-${cat}" data-w="${id}">${esc(W(id))}</button>`).join('')}</div>`;
-    });
-    h += `</div></div>`;
-    ov.innerHTML = h;
-    $('l-close').onclick = () => { ov.hidden = true; LS.blank = null; if (S.phase === 'evening') renderEvening(); if (S.phase === 'hall') renderHall(); };
-    ov.querySelectorAll('[data-pg]').forEach((b) => b.onclick = () => { LS.page = b.dataset.pg; LS.blank = null; sfx('paper'); renderLedger(); });
-    ov.querySelectorAll('.blank').forEach((b) => b.onclick = () => {
-      const id = b.dataset.b;
-      if (LS.blank === id && f[id]) { delete f[id]; LS.blank = null; save(); }
-      else LS.blank = LS.blank === id ? null : id;
-      renderLedger();
-    });
-    ov.querySelectorAll('.chip').forEach((c) => {
-      c.onclick = () => {
-        if (c.dataset.dragged) { delete c.dataset.dragged; return; }
-        if (solved) return;
-        let target = LS.blank;
-        if (!target) target = blanksOf(pg).map((b) => b.id).find((b) => !f[b]);
-        if (!target) return;
-        f[target] = c.dataset.w;
-        sfx('pen');
-        LS.blank = null;
-        save();
-        renderLedger();
-      };
-      chipDrag(c, pg, f, solved);
-    });
-  }
-  function chipDrag(c, pg, f, solved) {
-    let st = null, ghost = null;
-    c.onpointerdown = (e) => {
-      if (solved) return;
-      st = { x: e.clientX, y: e.clientY };
-      try { c.setPointerCapture(e.pointerId); } catch (err) { /* synthetic event */ }
-    };
-    c.onpointermove = (e) => {
-      if (!st) return;
-      if (!ghost && Math.hypot(e.clientX - st.x, e.clientY - st.y) > 8) {
-        ghost = c.cloneNode(true); ghost.className += ' ghost'; document.body.appendChild(ghost);
-      }
-      if (ghost) { ghost.style.left = e.clientX + 'px'; ghost.style.top = e.clientY + 'px'; }
-    };
-    c.onpointerup = (e) => {
-      if (!st) return;
-      st = null;
-      if (!ghost) return;
-      ghost.remove(); ghost = null;
-      c.dataset.dragged = '1';   // the click that follows a drag is not a tap
-      const t = document.elementsFromPoint(e.clientX, e.clientY).find((n) => n.classList && n.classList.contains('blank'));
-      if (t) { f[t.dataset.b] = c.dataset.w; sfx('pen'); save(); }
-      setTimeout(renderLedger, 0);
-      e.stopPropagation();
-    };
-  }
-
-  // ---------- the case box ----------
-  function renderCase() {
-    const ov = $('ov-panel');
-    ov.hidden = false;
-    const ids = Object.keys(S.evidence);
-    ov.innerHTML = `<div class="sheet"><div class="lhead"><h2>The case box</h2><button class="btn small" id="p-close">Close</button></div>` +
-      (ids.length ? `<div class="evlist">${ids.map((id) => evCard(id)).join('')}</div>` : '<p>Nothing in it yet but a pencil and Harriet’s spare spectacles.</p>') + `</div>`;
-    $('p-close').onclick = () => { ov.hidden = true; };
-  }
-  function evCard(id, btn) {
-    const E = O.evidenceInfo[id];
-    const ok = evUsable(id);
-    const pageTitle = E.need ? (O.ledger(C()).find((p) => p.id === E.need) || {}).title : '';
-    return `<div class="ev${ok ? '' : ' faint'}"${btn ? ` data-ev="${id}"` : ''}><b>${esc(E.name)}</b><p>${ok ? esc(E.desc(C()).replace(/\[\[[a-z0-9_]+\|([^\]]+)\]\]/g, '$1')) : `You have it, but you can’t say what it means until ledger page “${esc(pageTitle)}” tallies.`}</p></div>`;
-  }
-
-  // ---------- night 11 ----------
-  let ST = null;
-  function renderDusk() {
-    const ov = $('ov-steam');
-    ov.hidden = false;
-    const c = C();
-    const who = c === 'beatrice' ? 'Nobody posts it.' : `At dusk, through the shop window, you see ${O.people[c].name} cross the road, look both ways, and push a thick envelope into the box by your door.`;
-    if (!S.steam) {
-      ov.innerHTML = `<div class="sheet steam"><h2>Dusk, the eleventh day</h2><p>${esc(who)}</p>` +
-        (c === 'beatrice' ? `<p>Clearing the last of Harriet’s drawer, you find a letter wedged at the back. It was posted on the 26th and never delivered. It is addressed to you.</p>` : '') +
-        `<div class="sealed"><div class="card env big"><div class="seal"></div><div class="addr">${esc(O.sealedTo[c])}</div><div class="what">Heavy. Sealed with wax as well as gum.</div></div></div>` +
-        `<p>The post is sacred. Harriet kept that rule for twenty-three years. But tomorrow is the Hall.</p>` +
-        `<div class="row"><button class="btn" id="b-leave">Leave the seal intact</button><button class="btn primary" id="b-steam">Steam it open</button></div></div>`;
-      $('b-leave').onclick = leaveSealed;
-      $('b-steam').onclick = () => { S.steam = 'steaming'; save(); renderDusk(); };
-      return;
-    }
-    if (S.steam === 'steaming') return steamGame(ov);
-    if (S.steam === 'opened') return resealGame(ov);
-  }
-  function steamGame(ov) {
-    ov.innerHTML = `<div class="sheet steam"><h2>Over the kettle</h2><p>Hold the flap in the steam. Too little and the gum won’t give; too much and the ink runs and anyone will see.</p>` +
-      `<div class="steamwrap"><div id="kettle"></div><div class="gauge"><div class="band"></div><div class="lvl" id="lvl"></div></div><div class="gauge prog"><div class="lvl" id="prog"></div></div></div>` +
-      `<div class="row"><button class="btn primary hold" id="b-hold">Hold it over the spout</button></div><p class="muted small" id="steamnote">Keep the needle in the green.</p></div>`;
-    ST = { lvl: 0, prog: 0, hot: 0, holding: false, last: performance.now() };
-    const hold = $('b-hold');
-    const on = (e) => { e.preventDefault(); ST.holding = true; }, off = () => { ST.holding = false; };
-    hold.onpointerdown = on; hold.onpointerup = off; hold.onpointerleave = off;
-    const key = (e) => { if (e.code === 'Space') { ST.holding = e.type === 'keydown'; e.preventDefault(); } };
-    window.addEventListener('keydown', key); window.addEventListener('keyup', key);
-    const tick = (t) => {
-      if (!ST || S.steam !== 'steaming') { window.removeEventListener('keydown', key); window.removeEventListener('keyup', key); return; }
-      const dt = Math.min(0.05, (t - ST.last) / 1000); ST.last = t;
-      ST.lvl = Math.max(0, Math.min(1, ST.lvl + (ST.holding ? 0.55 : -0.42) * dt));
-      const green = ST.lvl >= 0.45 && ST.lvl <= 0.72;
-      if (green) ST.prog = Math.min(1, ST.prog + dt / 4.5);
-      ST.hot = ST.lvl > 0.86 ? ST.hot + dt : Math.max(0, ST.hot - dt);
-      $('lvl').style.height = (ST.lvl * 100) + '%';
-      $('lvl').className = 'lvl' + (green ? ' g' : ST.lvl > 0.72 ? ' r' : '');
-      $('prog').style.height = (ST.prog * 100) + '%';
-      $('kettle').innerHTML = A.kettle(ST.lvl);
-      $('steamnote').textContent = ST.hot > 0.3 ? 'Too hot! The ink is starting to bloom.' : green ? 'That’s it… the gum is softening.' : ST.lvl > 0.72 ? 'Too much steam.' : 'Keep the needle in the green.';
-      if (ST.hot > 0.9) { S.steam = 'ruined'; ST = null; save(); sfx('bad'); return ruined(ov); }
-      if (ST.prog >= 1) { S.steam = 'opened'; ST = null; save(); sfx('good'); gain('ev_steamed'); learn([O.people[C()].motive, O.people[C()].container, 'keyring']); return renderDusk(); }
-      requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-  }
-  function ruined(ov) {
-    ov.innerHTML = `<div class="sheet steam"><h2>The ink has run</h2><p>The address blooms into a blue cloud, and the flap tears as you lift it. Inside, the letter is a wet pulp you can’t read a line of. You dry it on the range and send it on, and anyone who looks at it will know.</p><div class="row"><button class="btn primary" id="b-ok">Evening</button></div></div>`;
-    $('b-ok').onclick = toEvening;
-  }
-  function resealGame(ov) {
-    const c = C();
-    const ang0 = (S.seed % 2 ? 1 : -1) * (12 + (S.seed % 9));
-    ov.innerHTML = `<div class="sheet steam"><h2>${c === 'beatrice' ? 'Harriet’s letter to you' : 'The letter inside'}</h2><div class="confession hand">${esc(O.confession[c])}</div>` +
-      `<p>Now put it back as it was. Line the flap up with its old crease, within a hair, and press.</p>` +
-      `<div class="reseal"><div class="card env big flapwrap"><div class="flap2" id="flap2"></div><div class="crease"></div></div>` +
-      `<input type="range" min="-30" max="30" step="0.5" value="${ang0}" id="rs" aria-label="Flap angle"><span id="rsv"></span></div>` +
-      `<div class="row"><button class="btn primary" id="b-press">Press it flat</button></div></div>`;
-    const upd = () => { const v = +$('rs').value; $('flap2').style.transform = `rotate(${v}deg)`; $('rsv').textContent = `${Math.abs(v).toFixed(1)}° off`; };
-    $('rs').oninput = upd; upd();
-    $('b-press').onclick = () => {
-      S.sealPerfect = Math.abs(+$('rs').value) <= 2;
-      save(); sfx(S.sealPerfect ? 'stamp' : 'bad');
-      toast(S.sealPerfect ? 'Not a crease out of place. Nobody will ever know.' : 'There’s a second crease. Someone careful would notice.');
-      S.steam = 'resealed'; save(); toEvening();
-    };
-  }
-
-  // ---------- the Village Hall ----------
-  const ATTEND = ['arthur', 'jack', 'gladys', 'sam', 'penry', 'tom', 'edith', 'marion'];
-  function renderHall() {
-    const ov = $('ov-hall');
-    ov.hidden = false;
-    const H = S.hall;
-    let speaker = 'gale', mood = 'calm', said = '', body = '';
-    const cups = `<div class="cups" title="Your composure">${Array.from({ length: TEACUPS }, (_, i) => `<span class="cup${i < S.cups ? '' : ' gone'}">☕</span>`).join('')}</div>`;
-    if (H.step === 'open') {
-      said = 'Ladies and gentlemen — thank you, Mrs Tebbutt, the cake is excellent. I have reviewed the doctor’s certificate and the constable’s notes, and I am satisfied that Mrs Vale’s death on the 26th of November was a tragic accident. Unless anybody has anything to add, I shall close the matter today.';
-      body = `<div class="row"><button class="btn primary" id="h-speak">“Pardon me, dear, but that simply doesn’t tally…”</button><button class="btn" id="h-quiet">Say nothing, and pour the tea</button></div>`;
-    } else if (H.step === 'fall') {
-      said = 'Doesn’t tally, Mrs Pym? A woman of her age, wet stone, a dark night. What makes you think she didn’t simply fall?';
-      body = evidencePicker('Show him why it wasn’t a fall');
-    } else if (H.step === 'accuse') {
-      speaker = 'gale'; mood = 'worried';
-      said = 'Well. Suppose you’re right. Then somebody in this hall pushed her. Who, Mrs Pym?';
-      body = `<div class="suspects">${O.SUSPECTS.map((s) => `<button class="sus" data-s="${s}">${A.portrait(s, 'calm')}<span>${s === 'beatrice' ? 'Myself' : esc(O.people[s].name)}</span></button>`).join('')}</div>`;
-    } else if (H.step === 'cross') {
-      const st = hallStatements()[H.i];
-      speaker = H.who; mood = H.i >= 2 ? 'tense' : H.who === C() ? 'tense' : 'calm';
-      said = st.text;
-      body = `<p class="muted small">Statement ${H.i + 1} of 4. Which of your evidence shows this doesn’t tally?</p>` + evidencePicker('Present');
-    } else if (H.step === 'win') {
-      speaker = C(); mood = 'shock';
-      said = O.confess[C()];
-      body = `<div class="row"><button class="btn primary" id="h-end">…</button></div>`;
-    }
-    const self = speaker === 'beatrice';
-    ov.innerHTML = `<div class="hall"><div class="hall-top"><h2>The Village Hall · three o’clock</h2>${H.step === 'cross' || H.step === 'fall' ? cups : ''}<button class="btn small" id="h-ledger">Ledger</button></div>` +
-      `<div class="crowd">${ATTEND.filter((k) => k !== speaker).map((k) => `<span class="cr">${A.portrait(k, k === C() && H.step !== 'open' ? 'tense' : 'calm')}</span>`).join('')}</div>` +
-      `<div class="hall-stage"><div class="speaker${H.flash ? ' flash' : ''}">${A.portrait(speaker, mood)}</div><div class="said"><div class="nametag">${esc(self ? 'You — Beatrice Pym' : O.people[speaker].name)}</div><p>${esc(said)}</p></div></div>` +
-      (H.flash ? `<div class="objection">${esc(H.flash)}</div>` : '') +
-      `<div class="hall-body">${body}</div></div>`;
-    $('h-ledger').onclick = openLedger;
-    if ($('h-speak')) $('h-speak').onclick = speakUp;
-    if ($('h-quiet')) $('h-quiet').onclick = () => finish('quiet');
-    ov.querySelectorAll('.sus').forEach((b) => b.onclick = () => accuse(b.dataset.s));
-    ov.querySelectorAll('[data-ev]').forEach((b) => b.onclick = () => present(b.dataset.ev));
-    if ($('h-end')) $('h-end').onclick = closeCase;
-  }
-  function evidencePicker(label) {
-    const ids = Object.keys(S.evidence);
-    if (!ids.length) return `<p>You have nothing to show him.</p><div class="row"><button class="btn" data-ev="none">Sit down again</button></div>`;
-    return `<p class="small"><b>${esc(label)}:</b></p><div class="evlist pick">${ids.map((id) => evCard(id, true)).join('')}</div>`;
-  }
-
-  // ---------- endings ----------
-  function renderEnd() {
-    const ov = $('ov-hall');
-    ov.hidden = false;
-    const c = C(), P = O.people[c];
-    const steamLine = S.steam === 'resealed' ? (S.sealPerfect ? 'Nobody ever learns that you read the letter. You know, though. You find you can live with it, mostly.' : 'Weeks later, a letter comes back from Nettleton with a note: “Received with signs of interference.” Nobody says anything to you. Everybody says something about you.')
-      : S.steam === 'ruined' ? 'The letter you steamed arrived at its address a ruin, and the village heard about it. Mrs Tebbutt doesn’t ask you to bring the urn again.'
-        : S.steam === 'left' ? 'You never opened the letter. Harriet wouldn’t have, and in the end you didn’t need to.' : '';
-    const E = {
-      justice: ['Justice served', `Inspector Gale puts down his cup. ${P.name} leaves the Village Hall with a hand on their elbow, and Oakhaven, which can bear almost anything provided it is said over tea, finally says it.`, 'Harriet’s name goes back on the brass plate by the door, under yours. The pigeonholes are in order. The kettle is on.'],
-      self: ['The Postmistress’s confession', 'Inspector Gale does not put his cup down for some time. Then he asks you, quite gently, to come with him to Nettleton. Edith Marlow takes your arm on the way out. You are not sure, afterwards, whether that was kindness or so you could not run.', 'Gladys Henderson keeps the post office going until the GPO sends someone new. She sorts the pigeonholes by colour.'],
-      quiet: ['An unsolved fall', 'You pour the tea. The Inspector closes the file. Harriet Vale’s death is recorded as an accident, and in time even you stop looking at the vestry steps on your way past.', `But you still serve ${P.name} at the counter every week, and you still notice their hands.`],
-      failed: ['An unsolved fall', 'The Inspector listens politely, and then less politely, and then closes the file. Harriet Vale slipped on wet stone, the record says. The village is very kind to you afterwards, in the way it is kind to people who have embarrassed themselves.', 'Somebody in that hall went home relieved.'],
-      wrong: ['The wrong name', `You named ${O.people[S.hall.who] ? O.people[S.hall.who].name : 'the wrong person'}, and everything you laid out came apart in your hands. The Inspector closes the file as an accident, and Oakhaven never quite forgives you for asking.`, 'Somebody else in that hall went home relieved.'],
-    }[S.ending];
-    const reveal = S.ending === 'justice' || S.ending === 'self' ? '' : `<div class="reveal"><b>What really happened.</b> ${esc(c === 'beatrice' ? 'It was you. Harriet had found out who you used to be, and you met her on the steps at a quarter past eight.' : `It was ${P.name}. Harriet had found out they were ${W(P.motive)}, and they met her on the steps at a quarter past eight.`)} ${esc(O.page[c])}</div>`;
-    ov.innerHTML = `<div class="sheet endcard"><p class="eyebrow">Day 12 · Saturday 9th December 1950</p><h2>${esc(E[0])}</h2><p>${esc(E[1])}</p><p>${esc(E[2])}</p>${steamLine ? `<p class="muted">${esc(steamLine)}</p>` : ''}${reveal}` +
-      `<p class="small muted">Cases closed: ${meta.solved.length} of ${meta.runs}. ${meta.runs === 1 ? 'From now on, anyone in Oakhaven might have done it — anyone at all.' : ''}</p>` +
-      `<div class="row"><button class="btn primary" id="b-again">A new case</button></div></div>`;
-    $('b-again').onclick = () => { newGame(); renderIntro(); };
-  }
-
-  // ---------- panels ----------
-  function renderHow() {
-    const ov = $('ov-panel');
-    ov.hidden = false;
-    ov.innerHTML = `<div class="sheet"><div class="lhead"><h2>How to play</h2><button class="btn small" id="p-close">Close</button></div>` +
-      `<p><b>Mornings, the desk.</b> Sort the post onto the village map: drag each letter to the house it is for, or tap it and then tap the house. Post for anywhere outside Oakhaven goes in the sack by the Nettleton signpost. If a note has fallen out of something, read it — it matters.</p>` +
-      `<p><b>The counter.</b> Once the pile is sorted the round goes out and you open up. Customers ask for things — hand them what they want from the tray. Letters they post take the stamp they ask for; parcels go on the scale first, then take a parcel stamp. What they post comes back to you in tomorrow’s pile. Afterwards, ask them everything: <mark class="w">highlighted words</mark> go straight into your ledger. Things in the Lost &amp; Found box can be handed back across the counter.</p>` +
-      `<p><b>Afternoons.</b> The post gives you reasons to call on people. Pick one and walk out across the village. Once you are left alone, put their things back where they belong and see what was hiding.</p>` +
-      `<p><b>Evenings, the Knitting Ledger.</b> Fill each gap in Harriet’s story with a word you have collected. When every gap is filled the ledger tells you whether it tallies, or that two or fewer are wrong. Tallied pages let you use evidence in the Hall.</p>` +
-      `<p><b>Day 12, the Village Hall.</b> Object, name the person, and break their story one statement at a time by presenting evidence from the case box. Three wrong answers and the Inspector stops listening.</p>` +
-      `<p class="muted small">The culprit is drawn fresh each game. Innocent people are vague about times and own up to small things. Guilty people are precise. Saves itself in this browser.</p></div>`;
-    $('p-close').onclick = () => { ov.hidden = true; };
-  }
-
-  $('btn-ledger').onclick = () => { if (S && S.phase !== 'intro') openLedger(); };
-  $('btn-case').onclick = () => { if (S && S.phase !== 'intro') renderCase(); };
-  $('btn-map').onclick = () => { if (S && S.phase !== 'intro') renderMapPanel(); };
-  $('btn-how').onclick = renderHow;
-  // as if the page had never been opened: this case and every one solved before it
-  $('btn-restart').onclick = () => {
-    if (!confirm('Start again from the very beginning? This case, and the cases you have solved, will be forgotten.')) return;
-    try { localStorage.removeItem(SAVE_KEY); localStorage.removeItem(META_KEY); } catch (e) { /* storage blocked */ }
-    location.reload();
-  };
-  $('btn-sound').onclick = () => { soundOn = !soundOn; store(SOUND_KEY, soundOn); renderTop(); };
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') ['ov-ledger', 'ov-panel'].forEach((id) => { if (!$(id).hidden) { $(id).hidden = true; if (S && S.phase === 'evening') renderEvening(); } });
-  });
-
-  // ---------- debug handle ----------
-  expose('__oak', {
-    sim: po, seedDice: po.seedDice,
-    get S() { return S; }, set S(v) { S = v; po.S = v; },
-    get culprit() { return S && S.culprit; },
-    O, render, startDay, newGame: (c) => { newGame(); if (c) { S.culprit = c; save(); } renderIntro(); },
-    answers(id) { const pg = O.ledger(S.culprit).find((p) => p.id === id); const f = {}; blanksOf(pg).forEach((b) => { if (b.group) { b.group.forEach((g, i) => { f[g] = b.ok[i]; }); } else f[b.id] = b.ok[0]; }); return f; },
-    solveLedger() { O.ledger(S.culprit).forEach((pg) => { S.fills[pg.id] = this.answers(pg.id); checkPage(pg); }); save(); },
-    learnAll() { Object.keys(O.words).forEach((w) => { S.words[w] = 1; }); save(); },
-    give(ev) { gain(ev); },
-    current, sortTop() { const it = current(); if (!it) return false; if (it.back) noticed(it); picked = true; dropOnHole(it.to, document.querySelector(`[data-hole="${it.to}"]`)); return true; },
-    present, wrongCount, checkPage, blanksOf, arrive, errandOf, posting, fast: false, giveSpecs,
-    // what the counter wants next, for the tests: an item to hand over, or a weighing
-    need() {
-      if (!S.vis.here || !S.vis.errand || S.vis.errand.done) return null;
-      if (!S.vis.paid) return { give: S.vis.want.find((w) => !S.vis.given.includes(w)) };
-      const p = posting();
-      if (!p) return null;
-      if (!p.weighed) return { weigh: true };
-      return { give: p.kind === 'parcel' ? 'parcel' : p.cls, stamp: true };
-    },
-    solveVisit() {
-      if (!V) return false;
-      if (V.place === 'church') { document.querySelectorAll('#tidy .bit').forEach((g) => g.onclick()); return true; }
-      if (V.place === 'rooms') { V.solved = true; findings(); return true; }
-      if (V.placed !== undefined) { V.solved = true; findings(); return true; }
-      solvedSort(); return true;
-    },
-    finishVisit: () => finishVisit(),
-    goto(day, phase) { S.day = day; if (phase === 'hall' || day >= 12) { S.day = 12; S.hall = { step: 'open' }; S.cups = TEACUPS; S.phase = 'hall'; save(); render(); } else startDay(); },
-  });
-
-  // ---------- boot ----------
+  return shotCanvas.toDataURL('image/jpeg', 0.72);
+}
+let snapping = false;
+function snap() {
+  if (!lens.on || snapping) return;
+  snapping = true;
+  sfx('shutter');
   render();
+  const img = grab();
+  const r = w.snap(lensPose());
+  pics[r.photo.n] = img; savePics();
+  $('lens').classList.add('flash'); setTimeout(() => $('lens').classList.remove('flash'), 180);
+  const subs = r.photo.subs.map((s) => SUBJECTS[s].name);
+  toast(`<b>${esc(r.photo.cap)}</b>${subs.length > 1 ? `<br><small>also: ${esc(subs.slice(1, 4).join(', '))}</small>` : ''}`, { img, cls: 'polaroid' });
+  for (const n of r.news) toast(n, { cls: 'case', ms: 5200 });
+  hud();
+  setTimeout(() => { snapping = false; }, 250);
+}
+// Edith's photographs: rendered from her spots, as old prints, once the scene is up
+const edithPics = [];
+function makeEdithPics() {
+  const was = { lens: lens.on };
+  const hide = [wrenM, ...Object.values(folk), bellG, buntingG, ringMark, catM, pupM, gnomeM];
+  const vis = hide.map((m) => m.visible);
+  hide.forEach((m) => { m.visible = false; });
+  for (const e of EDITH) {
+    aimLens(e.x, e.z, e.yaw, e.pitch, FOV);
+    sun.position.set(e.x + 30, 50, e.z + 18); sun.target.position.set(e.x, 0, e.z);
+    renderer.render(scene, camera);
+    edithPics[e.n - 1] = grab({ sepia: true });
+  }
+  hide.forEach((m, i) => { m.visible = vis[i]; });
+  lens.on = was.lens;
+  placeCamera(true);
+}
+
+// ---------- the lens ----------
+function lensOn() {
+  if (lens.on) return;
+  closePanel(); w.stop();
+  lens.on = true; lens.yaw = w.P.face + Math.PI; lens.pitch = 0.05; lens.zoom = FOV;
+  $('lens').hidden = false; document.body.classList.add('lensing');
+  sfx('open'); layoutLens(); lensChips(true);
+  if (!SEEN.load()?.lens) { const s = SEEN.load() || {}; s.lens = 1; SEEN.save(s); toast(hasTouchNow() ? '📷 Drag to look round, pinch or slide to zoom, then press the shutter.' : '📷 Drag or use the arrow keys to look round, the wheel to zoom, Space to take the picture.', { ms: 6000 }); }
+}
+function lensOff() {
+  if (!lens.on) return;
+  lens.on = false; $('lens').hidden = true; document.body.classList.remove('lensing');
+  w.P.face = lens.yaw - Math.PI;
+  placeCamera(true);
+}
+function layoutLens() {
+  const f = frameRect();
+  const fr = $('lens-frame');
+  Object.assign(fr.style, { left: f.x + 'px', top: f.y + 'px', width: f.w + 'px', height: f.h + 'px' });
+  const ghost = $('lens-ghost');
+  ghost.hidden = !lens.hold;
+  if (lens.hold) ghost.src = edithPics[lens.hold - 1] || '';
+  $('btn-edith').hidden = !w.flag('edith');
+  $('btn-edith').textContent = lens.hold ? `📜 ${['I', 'II', 'III', 'IV'][lens.hold - 1]}` : "📜 Edith's";
+  $('zoom').value = String(Math.round((FOV - lens.zoom) / (FOV - ZOOM_MIN) * 100));
+}
+let chipT = 0;
+function lensChips(force = false) {
+  if (!lens.on) return;
+  if (!force && clock - chipT < 0.2) return;
+  chipT = clock;
+  const pose = lensPose();
+  const subs = w.framed(pose);
+  const e = w.flag('edith') ? w.edithMatch(pose) : null;
+  const chips = subs.slice(0, 4).map((s) => `<span class="chip${SUBJECTS[s].sight ? (w.S.sights[s] ? '' : ' new') : ' clue'}">${esc(SUBJECTS[s].name)}</span>`);
+  if (e) chips.unshift(`<span class="chip edith">📜 Edith stood here</span>`);
+  $('lens-chips').innerHTML = chips.join('') || '<span class="chip dim">Nothing in particular</span>';
+  $('lens-frame').classList.toggle('hot', !!e || subs.some((s) => !SUBJECTS[s].sight || !w.S.sights[s]));
+  $('zoom-x').textContent = (FOV / lens.zoom).toFixed(1) + '×';
+}
+function zoomBy(k) { lens.zoom = Math.max(ZOOM_MIN, Math.min(FOV, lens.zoom * k)); layoutLens(); lensChips(true); }
+$('zoom').addEventListener('input', (e) => { lens.zoom = FOV - (+e.target.value / 100) * (FOV - ZOOM_MIN); lensChips(true); });
+$('btn-shutter').addEventListener('click', snap);
+$('btn-lens-off').addEventListener('click', lensOff);
+$('btn-edith').addEventListener('click', () => { if (lens.hold) { lens.hold = 0; layoutLens(); } else openPanel('album', { hold: true }); });
+
+// ---------- the puzzles ----------
+let puzzleK = null;
+function openPuzzle(k) {
+  puzzleK = k; $('puzzle').hidden = false; renderPuzzle(); w.stop();
+}
+function closePuzzle() { puzzleK = null; $('puzzle').hidden = true; }
+function gearSVG(cx, cy, r, unit, cls, spin) {
+  const teeth = Math.max(8, Math.round(r * 9));
+  const R = r * unit, ri = R - unit * 0.22;
+  let d = '';
+  for (let i = 0; i < teeth; i++) {
+    const a0 = (i / teeth) * Math.PI * 2, a1 = ((i + 0.35) / teeth) * Math.PI * 2, a2 = ((i + 0.5) / teeth) * Math.PI * 2, a3 = ((i + 0.85) / teeth) * Math.PI * 2;
+    const p = (a, rr) => `${(Math.cos(a) * rr).toFixed(1)},${(Math.sin(a) * rr).toFixed(1)}`;
+    d += `${i ? 'L' : 'M'}${p(a0, ri)}L${p(a1, R)}L${p(a2, R)}L${p(a3, ri)}`;
+  }
+  return `<g class="gear ${cls}" transform="translate(${cx},${cy})"><g class="${spin}"><path d="${d}Z"/><circle r="${(R * 0.32).toFixed(1)}" class="hub"/><path class="spoke" d="M${-R * 0.6},0 L${R * 0.6},0 M0,${-R * 0.6} L0,${R * 0.6}"/></g></g>`;
+}
+function renderPuzzle() {
+  const el = $('puzzle');
+  if (puzzleK === 'clock') {
+    const st = w.clockState(), solved = w.flag('solved:clock');
+    const unit = 15, x0 = 60;
+    let x = x0;
+    const xs = [x0];
+    for (const g of CLOCK.gaps) { x += g * unit; xs.push(x); }
+    const W2 = x + 60;
+    let svg = `<svg viewBox="0 0 ${W2} 200" class="clock-svg" role="img" aria-label="The clock's gear train">`;
+    svg += `<rect x="10" y="20" width="${W2 - 20}" height="160" rx="10" class="plate"/>`;
+    st.chain.forEach((r, i) => {
+      const cy = 100, cls = i === 0 ? 'drive' : i === st.chain.length - 1 ? 'hands' : 'peg';
+      if (!r) { svg += `<g class="peg-empty" data-peg="${i - 1}"><circle cx="${xs[i]}" cy="${cy}" r="9"/><text x="${xs[i]}" y="${cy + 38}">empty</text></g>`; return; }
+      const ok = (i === 0 || st.gaps[i - 1] === 'mesh') && (i === st.chain.length - 1 || st.gaps[i] === 'mesh');
+      const spin = solved ? (i % 2 ? 'spin-r' : 'spin-l') : '';
+      svg += `<g ${cls === 'peg' ? `data-peg="${i - 1}"` : ''} class="${ok ? 'ok' : ''}">${gearSVG(xs[i], cy, r, unit, cls, spin)}</g>`;
+    });
+    st.gaps.forEach((g, k) => { const mx = (xs[k] + xs[k + 1]) / 2; if (g === 'jam' || g === 'loose') svg += `<text class="gap ${g}" x="${mx}" y="38">${g === 'jam' ? 'too tight' : 'loose'}</text>`; });
+    svg += `<text x="${xs[0]}" y="176" class="lbl">from the weights</text><text x="${xs[xs.length - 1]}" y="176" class="lbl">to the hands</text></svg>`;
+    el.innerHTML = `<div class="pz"><header><h2>🕰️ Inside the clock</h2><button class="x" aria-label="Close">✕</button></header>
+      <p class="hint">${solved ? 'Tick, tock. The hands jerk round to the right time, and far below, St Michael\'s strikes.' : 'Three gears have fallen off their pegs and lie in the dust: small, middle and big. Every gear must just touch its neighbours. Tap a peg to try the next gear on it.'}</p>
+      ${svg}<p class="sub">${st.gaps.map((g, i) => `${i + 1}: ${g === 'mesh' ? '✔' : g === 'empty' ? '·' : g === 'jam' ? 'too tight' : 'loose'}`).join(' &nbsp; ')}</p></div>`;
+    el.querySelectorAll('[data-peg]').forEach((g) => g.addEventListener('click', () => {
+      if (w.flag('solved:clock')) return;
+      const i = +g.dataset.peg, cur = w.S.gears[i];
+      w.setGear(i, cur >= 3 ? 0 : cur + 1); sfx('gear'); renderPuzzle();
+    }));
+  } else if (puzzleK === 'lock') {
+    const solved = w.flag('solved:lock');
+    el.innerHTML = `<div class="pz"><header><h2>🔒 The mill door</h2><button class="x" aria-label="Close">✕</button></header>
+      <p class="hint">${solved ? 'Click, click, click, CLUNK. The old door swings in. Under a heap of sacking something bronze catches the light...' : 'A brass lock with four dials of little pictures, numbered I to IV. Somebody oiled it, not so long ago.'}</p>
+      <div class="dials">${w.S.dials.map((d, i) => `<div class="dial"><button class="btn up" data-dial="${i}" data-by="-1" aria-label="Dial ${i + 1} up">▲</button><div class="face"><small>${['I', 'II', 'III', 'IV'][i]}</small><span>${SYMBOL_ICON[SYMBOLS[d]]}</span></div><button class="btn down" data-dial="${i}" data-by="1" aria-label="Dial ${i + 1} down">▼</button></div>`).join('')}</div>
+      ${w.flag('edith') ? `<p class="sub">Edith's carvings: ${EDITH.map((e) => `${['I', 'II', 'III', 'IV'][e.n - 1]} ${w.S.marks[e.n] ? SYMBOL_ICON[e.mark] : '?'}`).join(' · ')}</p>` : ''}</div>`;
+    el.querySelectorAll('[data-dial]').forEach((b) => b.addEventListener('click', () => { w.turnDial(+b.dataset.dial, +b.dataset.by); sfx('dial'); renderPuzzle(); }));
+  }
+  el.querySelector('.x').addEventListener('click', closePuzzle);
+}
+
+// ---------- the ending ----------
+function ending() {
+  const d = $('ending');
+  d.querySelector('.stats').textContent = `${w.S.round} rounds walked, ${Object.values(w.S.done).length} letters and parcels delivered, ${w.S.photoN} photographs taken, ${Object.keys(w.S.sights).length} of ${SIGHTS.length} sights in the album.`;
+  d.showModal();
+}
+
+// ---------- picking and the pointer ----------
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+function pickAt(px, py) {
+  const r = canvas.getBoundingClientRect();
+  ndc.set((px / r.width) * 2 - 1, -(py / r.height) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const hit = ray.intersectObjects(pickables.filter((m) => m.visible), true)[0];
+  if (hit) { const root = hit.object.userData.pickRoot; if (root) return { pick: root.userData.pick }; }
+  const vh = ray.intersectObject(village, true)[0];
+  const pt = new THREE.Vector3();
+  const point = vh ? vh.point : ray.ray.intersectPlane(ground, pt);
+  return { point };
+}
+function tap(px, py) {
+  if (lens.on) return;
+  const { pick, point } = pickAt(px, py);
+  let target = null;
+  if (pick) target = w.interactables().find((it) => it.type === pick.type && it.id === pick.id);
+  else if (point) {
+    // a tap on (or near) a house means its door
+    let best = null, bd = 5;
+    for (const it of w.interactables()) if (it.type === 'door') { const d = Math.hypot(it.x - point.x, it.z - point.z); if (d < bd) { bd = d; best = it; } }
+    const p = best && placeBy[best.id];
+    if (best && (p.rect && point.x > p.rect[0] - 1 && point.x < p.rect[2] + 1 && point.z > p.rect[1] - 1 && point.z < p.rect[3] + 1 || bd < 1.8)) target = best;
+  }
+  if (target) {
+    if (Math.hypot(target.x - w.P.x, target.z - w.P.z) < REACH - 0.4) { promptKey = ''; return; }
+    w.goTo(target.x, target.z, target.type === 'door' ? 0.4 : 1.4);
+  } else if (point) w.goTo(point.x, point.z, 0);
+}
+const pointers = new Map();
+let drag = null, pinch = null;
+canvas.addEventListener('pointerdown', (e) => {
+  canvas.focus({ preventScroll: true });
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* synthetic */ }
+  if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()];
+    pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), dist: cam.dist, zoom: lens.zoom };
+    drag = null;
+  } else drag = { x: e.clientX, y: e.clientY, yaw: cam.yaw, pitch: cam.pitch, lyaw: lens.yaw, lpitch: lens.pitch, moved: 0 };
+  if (e.pointerType !== 'mouse') markTouch();
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pinch && pointers.size === 2) {
+    const [a, b] = [...pointers.values()];
+    const k = pinch.d / Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+    if (lens.on) { lens.zoom = Math.max(ZOOM_MIN, Math.min(FOV, pinch.zoom * k)); layoutLens(); }
+    else cam.dist = Math.max(7, Math.min(36, pinch.dist * k));
+    return;
+  }
+  if (drag) {
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    drag.moved = Math.max(drag.moved, Math.hypot(dx, dy));
+    if (drag.moved > 6) {
+      if (lens.on) {
+        const k = lens.zoom / FOV;
+        lens.yaw = drag.lyaw + dx * 0.005 * k; lens.pitch = Math.max(-0.6, Math.min(1.0, drag.lpitch + dy * 0.004 * k));
+      } else {
+        cam.yaw = drag.yaw - dx * 0.008;
+        cam.pitch = Math.max(0.2, Math.min(1.3, drag.pitch + dy * 0.005));
+      }
+    }
+  }
+});
+function endPointer(e) {
+  const was = drag;
+  pointers.delete(e.pointerId);
+  if (pointers.size < 2) pinch = null;
+  if (was && was.moved <= 6 && pointers.size === 0 && e.type === 'pointerup') {
+    const r = canvas.getBoundingClientRect();
+    tap(e.clientX - r.left, e.clientY - r.top);
+  }
+  if (pointers.size === 0) drag = null;
+}
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', endPointer);
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  if (lens.on) zoomBy(1 + Math.sign(e.deltaY) * 0.08);
+  else cam.dist = Math.max(7, Math.min(36, cam.dist * (1 + Math.sign(e.deltaY) * 0.1)));
+}, { passive: false });
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+// ---------- keys ----------
+const held = new Set();
+const modalOpen = () => !!document.querySelector('dialog[open]');
+window.addEventListener('keydown', (e) => {
+  if (e.target.closest && e.target.closest('input[type=text], textarea')) return;
+  if (modalOpen()) return;
+  if (MOVE_KEYS[e.code] || e.code === 'ShiftLeft' || e.code === 'ShiftRight') { held.add(e.code); if (MOVE_KEYS[e.code]) e.preventDefault(); return; }
+  if (e.code === 'Escape') { if (puzzleK) closePuzzle(); else if (panelK) closePanel(); else if (lens.on) lensOff(); else w.stop(); return; }
+  if (puzzleK) return;
+  if (e.code === 'KeyC') { e.preventDefault(); if (lens.on) lensOff(); else lensOn(); return; }
+  if (lens.on) {
+    if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); snap(); }
+    if (e.code === 'Equal' || e.code === 'NumpadAdd') zoomBy(0.85);
+    if (e.code === 'Minus' || e.code === 'NumpadSubtract') zoomBy(1 / 0.85);
+    return;
+  }
+  if (e.code === 'KeyE' || e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); if (!e.repeat) actNearest(); return; }
+  if (e.code === 'KeyB') togglePanel('bag');
+  if (e.code === 'KeyJ' || e.code === 'KeyN') togglePanel('notes');
+  if (e.code === 'KeyP') togglePanel('album');
+  if (e.code === 'KeyQ') cam.yaw -= 0.35;
+  if (e.code === 'KeyR') cam.yaw += 0.35;
+});
+window.addEventListener('keyup', (e) => held.delete(e.code));
+window.addEventListener('blur', () => held.clear());
+
+// the stick, on a touch screen
+const stick = { x: 0, y: 0, id: null };
+const pad = $('pad'), knob = $('knob');
+pad.addEventListener('pointerdown', (e) => { e.preventDefault(); stick.id = e.pointerId; try { pad.setPointerCapture(e.pointerId); } catch (err) { /* synthetic */ } moveStick(e); markTouch(); });
+pad.addEventListener('pointermove', (e) => { if (e.pointerId === stick.id) moveStick(e); });
+const endStick = (e) => { if (e.pointerId !== stick.id) return; stick.id = null; stick.x = stick.y = 0; knob.style.transform = ''; };
+pad.addEventListener('pointerup', endStick); pad.addEventListener('pointercancel', endStick); pad.addEventListener('lostpointercapture', endStick);
+function moveStick(e) {
+  const r = pad.getBoundingClientRect(), R = r.width / 2;
+  let dx = (e.clientX - r.left - R) / R, dy = (e.clientY - r.top - R) / R;
+  const L = Math.hypot(dx, dy); if (L > 1) { dx /= L; dy /= L; }
+  stick.x = dx; stick.y = -dy;
+  knob.style.transform = `translate(${dx * R * 0.55}px, ${dy * R * 0.55}px)`;
+}
+function markTouch() { document.body.classList.add('has-touch'); }
+const hasTouchNow = () => document.body.classList.contains('has-touch');
+if (hasTouch) markTouch();
+
+let steering = false;
+function steerTick(dt) {
+  if (lens.on) {
+    // in the lens the keys and the stick look round instead
+    let yx = 0, py = 0;
+    for (const k of held) if (MOVE_KEYS[k]) { yx += MOVE_KEYS[k][0]; py += MOVE_KEYS[k][1]; }
+    yx += stick.x; py += stick.y;
+    const k = lens.zoom / FOV;
+    lens.yaw -= yx * dt * 1.4 * k; lens.pitch = Math.max(-0.6, Math.min(1.0, lens.pitch + py * dt * 1.0 * k));
+    return;
+  }
+  let x = stick.x, y = stick.y;
+  for (const k of held) if (MOVE_KEYS[k]) { x += MOVE_KEYS[k][0]; y += MOVE_KEYS[k][1]; }
+  const run = held.has('ShiftLeft') || held.has('ShiftRight') || Math.hypot(stick.x, stick.y) > 0.92;
+  if (Math.hypot(x, y) < 0.15) { if (steering) { steering = false; w.steer(0, 0, dt); } return; }
+  steering = true;
+  if (panelK && panelK !== 'notes') closePanel();
+  const fx = -Math.sin(cam.yaw), fz = -Math.cos(cam.yaw), rx = -fz, rz = fx;
+  w.steer(fx * y + rx * x, fz * y + rz * x, dt, run);
+}
+
+// ---------- the dock and the topbar ----------
+$('btn-bag').addEventListener('click', () => togglePanel('bag'));
+$('btn-notes').addEventListener('click', () => togglePanel('notes'));
+$('btn-album').addEventListener('click', () => togglePanel('album'));
+$('btn-camera').addEventListener('click', () => (lens.on ? lensOff() : lensOn()));
+$('btn-sound').addEventListener('click', () => { const on = audio.toggle(); $('sound-state').textContent = on ? 'on' : 'off'; $('btn-sound').setAttribute('aria-pressed', String(on)); });
+$('sound-state').textContent = audio.on ? 'on' : 'off';
+$('btn-sound').setAttribute('aria-pressed', String(audio.on));
+$('btn-help').addEventListener('click', () => $('help').showModal());
+$('btn-new').addEventListener('click', () => {
+  if (!confirm('Start Ashfield again from your first day? Your photographs go too.')) return;
+  SAVE.clear(); PICS.clear(); pics = {}; w.newGame(); closePanel(); closePuzzle(); lensOff(); placeCamera(true); hud(); promptKey = '';
+});
+
+// ---------- saving ----------
+function save() { wantSave = false; lastSave = clock; SAVE.save(w.serialize()); }
+const saved = SAVE.load();
+if (saved && w.restore(saved)) { clockRunning = w.flag('solved:clock'); }
+else { w.newGame(); }
+window.addEventListener('pagehide', save);
+document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
+
+// ---------- the loop ----------
+function render() { placeCamera(); renderer.render(scene, camera); }
+let promptT = 0;
+const loop = fixedLoop({
+  step(dt) {
+    if (!puzzleK && !modalOpen()) steerTick(dt);
+    w.step(dt);
+  },
+  render() {
+    const dt = 1 / 60;
+    animate(dt);
+    placeCamera();
+    renderer.render(scene, camera);
+    placeBubbles();
+    lensChips();
+    if (clock - promptT > 0.12) { promptT = clock; prompt(); }
+    if (wantSave || clock - lastSave > 6) save();
+  },
+});
+resize();
+placeCamera(true);
+makeEdithPics();
+hud();
+loop.start();
+if (!SEEN.load()?.help) { const s = SEEN.load() || {}; s.help = 1; SEEN.save(s); $('help').showModal(); }
+else if (w.S.round === 0) toast('👜 Mrs Ottery is waiting at the post office with your first round.');
+
+// ---------- the debug handle ----------
+expose('__ashfield', {
+  w, scene, camera, cam, lens, folk, renderer,
+  lensOn, lensOff, layoutLens, snap, openPanel, closePanel, openPuzzle, closePuzzle, actNearest, doOption, tap, pickAt,
+  frame(dt = 1 / 60) { animate(dt); render(); placeBubbles(); prompt(); },
+  step(sec) { const n = Math.round(sec * 60); for (let i = 0; i < n; i++) w.step(1 / 60); },
+  pics: () => pics, edithPics, log, save,
+  text: () => w.text(),
+});

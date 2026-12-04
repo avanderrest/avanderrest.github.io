@@ -443,4 +443,38 @@ export default {
       lettering(svg, { ...ink, text: 'Florist’s Shed', x: 360, y: 146, width: 400 });
     },
   },
+
+  // ---------- Letters to Ashfield: writing paper over the village green, the title in
+  // Post Office red, a stamp of the church tower and a wavy postmark ----------
+  'letters-to-ashfield': {
+    fonts: ['600 100px "Fraunces Variable"', '30px "Patrick Hand"'],
+    async draw(host, { plate }) {
+      img(host, plate(), 'left:0;top:0;width:100%;height:100%;object-fit:cover;filter:saturate(1.05)');
+      box(host, 'inset:0;background:linear-gradient(180deg,#fbf6ea 0%,rgba(251,246,234,.95) 21%,rgba(251,246,234,.55) 31%,rgba(251,246,234,0) 40%)');
+      // an airmail edge along the top
+      box(host, 'left:0;top:0;width:100%;height:12px;background:repeating-linear-gradient(135deg,#c8352b 0 18px,#fbf6ea 18px 30px,#2f4a7a 30px 48px,#fbf6ea 48px 60px)');
+      const svg = sheet(host);
+      // the stamp (a perforated edge, the tower and its clock) and the postmark's wavy lines
+      svg.insertAdjacentHTML('beforeend', `<g transform="translate(596 34) rotate(6)">
+          <rect x="0" y="0" width="92" height="112" fill="#fbf6ea" stroke="#c8352b" stroke-width="3" stroke-dasharray="5 4"/>
+          <rect x="9" y="9" width="74" height="94" fill="#cfe4ef"/>
+          <rect x="9" y="80" width="74" height="23" fill="#8ab85a"/>
+          <rect x="30" y="34" width="32" height="56" fill="#c4bcab"/><rect x="28" y="28" width="7" height="8" fill="#c4bcab"/><rect x="43" y="28" width="7" height="8" fill="#c4bcab"/><rect x="57" y="28" width="7" height="8" fill="#c4bcab"/>
+          <circle cx="46" cy="50" r="8" fill="#26303a" stroke="#d6a843" stroke-width="2"/><path d="M46 50 l0 -5 M46 50 l4 2" stroke="#e9cf7a" stroke-width="1.6"/>
+          <rect x="42" y="70" width="8" height="20" fill="#5a3a26"/>
+        </g>
+        <g fill="none" stroke="rgba(47,74,122,.55)" stroke-width="3">
+          <circle cx="616" cy="196" r="36"/><circle cx="616" cy="196" r="28"/>
+          <path d="M 652 180 q 12 -8 24 0 t 24 0 t 24 0"/><path d="M 652 196 q 12 -8 24 0 t 24 0 t 24 0"/><path d="M 652 212 q 12 -8 24 0 t 24 0 t 24 0"/>
+        </g>
+        <text x="616" y="193" text-anchor="middle" font-family="Patrick Hand" font-size="13" fill="rgba(47,74,122,.7)">ASHFIELD</text>
+        <text x="616" y="208" text-anchor="middle" font-family="Patrick Hand" font-size="12" fill="rgba(47,74,122,.7)">FIRST POST</text>`);
+      const soft = "'SOFT' 100, 'WONK' 1, 'opsz' 144";
+      const ink = { font: 'Fraunces Variable', weight: 600, variation: soft,
+        fill: ['#e8584c', '#c8352b', '#9e271f'], outline: [[18, '#fbf6ea'], [8, '#2f4a7a']],
+        extrude: { depth: 6, dx: 0, dy: 1, from: '#2f4a7a', to: '#1a2a48' }, shadow: { dy: 5, blur: 8, color: 'rgba(30,40,60,.3)' }, sheen: 0.35 };
+      lettering(svg, { ...ink, text: 'Letters to', x: 290, y: 96, width: 330 });
+      lettering(svg, { ...ink, text: 'Ashfield', x: 290, y: 196, width: 470 });
+    },
+  },
 };

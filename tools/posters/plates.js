@@ -284,4 +284,21 @@ module.exports = {
       return G.text();`,
     wait: 600,
   },
+  'letters-to-ashfield': {
+    canvas: '#screen',
+    // the green on a spring morning: the church tower over the pond and the willow island,
+    // villagers about their routines, Wren on the green with the bag
+    before: `const L = window.__ashfield, w = L.w;
+      for (const d of document.querySelectorAll('dialog[open]')) d.close();
+      w.newGame(); w.collectBag(); L.step(60);
+      for (const b of document.querySelectorAll('.bubble, .toast')) b.remove();
+      Object.assign(w.P, { x: 43.2, z: 55.8, face: Math.PI * 0.82 });`,
+    drive: `const L = window.__ashfield;
+      window.dispatchEvent(new Event('resize'));
+      const shoot = () => { L.frame(1 / 60); L.camera.fov = 46; L.camera.aspect = innerWidth / innerHeight; L.camera.updateProjectionMatrix();
+        L.camera.position.set(46.4, 4.6, 66.5); L.camera.lookAt(48.6, 5.6, 30); L.renderer.render(L.scene, L.camera); requestAnimationFrame(shoot); };
+      shoot(); ${tick(600)}
+      return L.w.text();`,
+    wait: 600,
+  },
 };
