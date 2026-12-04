@@ -14,8 +14,12 @@
        mountForecast(el)   draws into el and starts loading the week
        window.__forecast   { days, place, select(i), feed(days, place, now), show(day, hour), … } */
 
+import { paperDoll } from './paperdoll.js';
+
 // ---------- constants ----------
 const IMG = new URL('../images/weather/', import.meta.url).href;
+// The paper doll (paperdoll.js) is the girl now; ?pixel still shows the old pixel-art one.
+const PIXEL_DOLL = /[?&]pixel\b/.test(location.search);
 // Where the forecast lands when the visitor won't, or can't, share a location.
 const DEFAULT_PLACE = { name: 'London, UK', lat: 51.5072, lon: -0.1276 };
 const STORE_KEY = 'wx-place';
@@ -391,6 +395,15 @@ export function mountForecast(el) {
 
   // ---------- dressing her ----------
   function dress(pieces) {
+    layersEl.dataset.wear = pieces.join(' ');
+    stage.dataset.pose = pieces.includes('kite') ? 'kite' : pieces.includes('umbrella') ? 'umbrella' : 'plain';
+    // The paper doll drawn in code (wall/paperdoll.js); ?pixel shows the old pixel-art one.
+    if (!PIXEL_DOLL) {
+      if (layersEl.dataset.drawn !== layersEl.dataset.wear) layersEl.innerHTML = paperDoll(pieces);
+      layersEl.dataset.drawn = layersEl.dataset.wear;
+      return;
+    }
+    if (layersEl.querySelector('svg')) layersEl.textContent = '';
     const layers = dollLayers(pieces);
     const have = layersEl.children;
     for (let i = 0; i < layers.length; i++) {

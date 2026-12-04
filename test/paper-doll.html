@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Paper Doll Looks</title>
+  <meta name="description" content="Paper Doll Looks — every outfit the forecast's code-drawn paper doll can wear, big, for checking by eye" />
+  <link rel="icon" href="../images/duck.png" />
+  <style>
+    :root { --bg: #f6efe6; --card: #fffaf2; --ink: #3a2e4f; --muted: #7a7383; --line: #e6dccd; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 16px; background: var(--bg); color: var(--ink); font: 14px/1.4 system-ui, sans-serif; }
+    h1 { font-size: 20px; margin: 0 0 4px; }
+    h2 { font-size: 15px; margin: 22px 0 8px; }
+    h2 small { font-weight: normal; color: var(--muted); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--w, 200px), 1fr)); gap: 12px; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 8px 6px; }
+    .stage { position: relative; aspect-ratio: 280 / 420; background: linear-gradient(#cfe3f1, #e4f0dc 70%, #bcd9a8 70%); border-radius: 4px; overflow: hidden; }
+    .doll {
+      position: absolute; left: 30%; top: 22%; height: 72%; aspect-ratio: 280 / 594;
+      filter: drop-shadow(2px 0 0 #fff) drop-shadow(-2px 0 0 #fff) drop-shadow(0 2px 0 #fff) drop-shadow(0 -2px 0 #fff)
+        drop-shadow(0 0 0.6px rgba(58, 46, 79, 0.55)) drop-shadow(2px 4px 3px rgba(58, 46, 79, 0.28));
+    }
+    .doll svg { width: 100%; height: 100%; overflow: visible; display: block; }
+    .card p { margin: 4px 0 0; font-size: 12px; color: var(--muted); word-break: break-word; }
+    .card p b { color: var(--ink); font-weight: 600; }
+    .small .doll { height: 72%; }
+    .controls { color: var(--muted); }
+  </style>
+</head>
+<body>
+  <h1>Paper doll looks</h1>
+  <p class="controls">Every look the forecast can pick, drawn by <code>wall/paperdoll.js</code>. <label>size <input type="range" id="size" min="140" max="520" value="220"></label></p>
+  <div id="out"></div>
+  <script type="module">
+    import { paperDoll, PIECES, GARMENTS } from '../wall/paperdoll.js';
+    import { WARDROBE, RAIN_LOOKS } from '../wall/forecast.js';
+
+    const groups = WARDROBE.map(([below, line, looks]) => [`Feels below ${below}°`, line, looks]);
+    groups.push(['Rain', 'the hooded raincoat, with and without the umbrella', [RAIN_LOOKS.cold, RAIN_LOOKS.cold + ' umbrella', RAIN_LOOKS.mild, RAIN_LOOKS.mild + ' umbrella']]);
+    groups.push(['Kite and sunhat days', '', ['jeans white-socks trainers tee-stripe kite', 'blouse sunhat', 'skirt gingham sunhat kite']]);
+    groups.push(['Every piece alone', 'over her vest and shorts', PIECES.filter((p) => GARMENTS[p].slot !== 'held')]);
+
+    let n = 0;
+    function render() {
+      document.body.style.setProperty('--w', document.getElementById('size').value + 'px');
+      n = 0;
+      document.getElementById('out').innerHTML = groups.map(([title, line, looks]) =>
+        `<h2>${title} <small>${line}</small></h2><div class="grid">` +
+        looks.map((look) => {
+          const pieces = look.split(' ');
+          const held = pieces.includes('umbrella') || pieces.includes('kite');
+          return `<div class="card"><div class="stage"${held ? ' style="aspect-ratio:280/560"' : ''}><div class="doll"${held ? ' style="top:42%;height:54%;left:' + (pieces.includes('kite') ? 8 : 26) + '%"' : ''}>${paperDoll(pieces, { id: 'd' + n++ })}</div></div><p><b>${look}</b></p></div>`;
+        }).join('') + '</div>').join('');
+    }
+    document.getElementById('size').oninput = render;
+    render();
+  </script>
+</body>
+</html>

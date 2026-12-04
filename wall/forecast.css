@@ -227,6 +227,16 @@
 
 .pd-layers { position: absolute; inset: 0; }
 
+/* the paper doll drawn in code (paperdoll.js): one SVG in the same box, the umbrella
+   and kite drawn past its edges */
+.pd-layers svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
 .pd-layers img {
   position: absolute;
   inset: 0;
