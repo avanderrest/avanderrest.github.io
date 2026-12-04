@@ -42,7 +42,7 @@ checks.mineLine = !!$('.nb-mine [data-line] .nb-sticker') && $('.nb-mine').textC
 checks.wetDay = a.slotFor(days[1], ['sunny'], 2) === null;
 checks.presets = !!a.slotFor({ hourly: days[2].hourly }, ['breezy'], 2) && a.slotFor({ hourly: days[2].hourly }, ['warm'], 2) === null;
 checks.saved = (localStorage.getItem('ca-activities-v1') || '').includes('Picnic');
-checks.presetsInList = $$('.nb-list .nb-preset').length === 21;
+checks.presetsInList = $$('.nb-list .nb-preset').length === 18;
 const sug = $('.nb-suggestion .nb-item');
 checks.suggested = !!sug && sug.textContent.includes('Have a picnic') && sug.textContent.includes('12:00–14:00') &&
   sug.textContent.includes('Lunchtime') && !sug.querySelector('.nb-edit-item');
@@ -68,12 +68,13 @@ const evening = a.slotFor(days[0], ['sunny'], 3, 'evening');
 checks.timeOfDay = !!lunch && lunch.from === 12 && lunch.to === 14 && !!evening && evening.from === 18 && evening.to === 21;
 const ideas = a.ideas;
 const slotOfIdea = (n) => { const x = ideas.find((i) => i.name === n); return x && a.slotFor(days[0], x.kinds, x.hours, x.time, x.temps); };
-checks.moreIdeas = ideas.length >= 19;
-const dog = slotOfIdea('Walk the dog'), sunset = slotOfIdea('Watch the sunset'), beach = slotOfIdea('Spend a day at the beach'), bbq = slotOfIdea('Have a barbecue');
-checks.shortMorning = !!dog && dog.from === 8 && dog.to === 9;
-checks.sunset = !!sunset && sunset.from === 18 && sunset.to === 19;
-checks.longDay = !!beach && beach.from === 8 && beach.to === 12;
-checks.warmLunch = !!bbq && bbq.from === 12 && bbq.to === 14;
+checks.moreIdeas = ideas.length >= 13;
+const run = slotOfIdea('Go for a run'), park = slotOfIdea('Read in the park'), dayOut = slotOfIdea('Have a day out somewhere new'), bbq = slotOfIdea('Have a barbecue');
+// 22° is too warm for a run, fine for the rest
+checks.tooWarmToRun = run === null;
+checks.parkAfternoon = !!park && park.from === 15 && park.to === 17;
+checks.longDay = !!dayOut && dayOut.from === 8 && dayOut.to === 13;
+checks.eveningBbq = !!bbq && bbq.from === 18 && bbq.to === 21;
 const mixed = { date: iso(0), hourly: [
   { hr: 8, code: 0, feel: 15, wind: 10, prob: 0 }, { hr: 9, code: 2, feel: 22, wind: 10, prob: 0 },
   { hr: 10, code: 3, feel: 23, wind: 10, prob: 0 }, { hr: 11, code: 1, feel: 12, wind: 10, prob: 10 }] };
@@ -95,11 +96,11 @@ tabBtn('list').click();
 checks.listOpens = a.view === 'list' && !$('.nb-view-list').hidden && $('.nb-view-plans').hidden && tabBtn('list').getAttribute('aria-pressed') === 'true';
 checks.filterDefault = filterEl.value === 'both' && [...filterEl.options].map((o) => o.value).join(',') === 'both,activity,todo';
 filterEl.value = 'activity'; filterEl.dispatchEvent(new Event('change'));
-checks.filterActivity = $$('.nb-list .nb-row').length === 20 && !listEl.textContent.includes('Tidy up');
+checks.filterActivity = $$('.nb-list .nb-row').length === 14 && !listEl.textContent.includes('Do the food shop');
 filterEl.value = 'todo'; filterEl.dispatchEvent(new Event('change'));
-checks.filterTodo = $$('.nb-list .nb-row').length === 2 && listEl.textContent.includes('Tidy up');
+checks.filterTodo = $$('.nb-list .nb-row').length === 5 && listEl.textContent.includes('Do the food shop');
 filterEl.value = 'both'; filterEl.dispatchEvent(new Event('change'));
-checks.filterBoth = $$('.nb-list .nb-row').length === 22 && localStorage.getItem('ca-list-filter-v1') === 'both';
+checks.filterBoth = $$('.nb-list .nb-row').length === 19 && localStorage.getItem('ca-list-filter-v1') === 'both';
 listNew().click();
 checks.addMode = !!form() && !form().hidden && listEl.hidden && listHead.hidden && a.editingId === null &&
   $('.nb-save').textContent === 'Save activity' && $('.nb-delete').hidden;
@@ -144,7 +145,7 @@ const swing = { hourly: [{ hr: 8, code: 0, feel: 12, wind: 10, prob: 0 }, { hr: 
 checks.tempMix = !!a.slotFor(swing, [], 2, 'any', ['cool', 'hot']) && a.slotFor(swing, [], 2, 'any', ['cold']) === null;
 copyFor('Fly a kite').click();
 checks.presetEdit = !!form() && a.editingId === null && $('.nb-delete').hidden && $('.nb-save').textContent === 'Save activity' &&
-  name().value === 'Fly a kite' && radio('kind', 'breezy').checked && radio('temp', 'mild').checked && temps().filter((b) => b.checked).length === 1;
+  name().value === 'Fly a kite' && radio('kind', 'breezy').checked && radio('temp', 'mild').checked && temps().filter((b) => b.checked).length === 3;
 $('.nb-cancel').click();
 listNew().click();
 radio('type', 'todo').click();
@@ -171,7 +172,8 @@ editFor('Water the plants').click();
 checks.todoEdit = radio('type', 'todo').checked && hid('.nb-form .nb-kinds') && hid('.nb-form .nb-deadline') && radio('repeat', 'daily').checked &&
   $('.nb-form .nb-hours').value === '1' && radio('time', 'morning').checked && !$('.nb-delete').hidden;
 radio('repeat', 'monthly').click(); submit();
-checks.monthly = a.list.find((x) => x.name === 'Water the plants').repeat === 'monthly' && $('.nb-suggestion').textContent.includes('Every month');
+checks.monthly = a.list.find((x) => x.name === 'Water the plants').repeat === 'monthly' && $('.nb-mine').textContent.includes('Water the plants') &&
+  $('.nb-suggestion').textContent.includes('Every week');
 editFor('Water the plants').click();
 radio('repeat', 'once').click();
 checks.deadlineReturns = !hid('.nb-form .nb-deadline') && $('.nb-date').value === '';
@@ -248,11 +250,11 @@ const weekly = a.plan;
 checks.weeklyBest = weekly.activity.name === 'Fly a kite' && weekly.todo.name === 'Saturday errand' && weekly.together;
 const cardsFor = (i, act, td, day) => { dayBtns()[i].click(); const c = $$('.nb-suggestion .nb-item'); return c.length === 2 && c[0].textContent.includes(act) && c[1].textContent.includes(td) && c.every((x) => x.querySelector('.nb-line').textContent.includes(day)); };
 checks.differentSat = cardsFor(0, 'Fly a kite', 'Saturday errand', 'Sat 28 Nov');
-checks.differentSun = cardsFor(1, 'Play tennis', 'Sunday errand', 'Sun 29 Nov');
-checks.differentMon = cardsFor(2, 'Have a barbecue', 'Tidy up', 'Mon 30 Nov');
+checks.differentSun = cardsFor(1, 'Read in the park', 'Sunday errand', 'Sun 29 Nov');
+checks.differentMon = cardsFor(2, 'Read in the park', 'Clean the bathroom', 'Mon 30 Nov');
 dayBtns()[2].click();
 for (const item of a.list.slice()) a.remove(item.id);
-checks.removed = a.list.length === 0 && $$('.nb-list .nb-preset').length === 21;
+checks.removed = a.list.length === 0 && $$('.nb-list .nb-preset').length === 18;
 document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
 $('.nb').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 checks.escCloses = !a.open && page.hidden;

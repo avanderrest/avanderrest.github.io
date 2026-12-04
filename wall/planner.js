@@ -37,33 +37,34 @@ const TIME_LABELS = { any: 'Any time', morning: 'Morning', lunchtime: 'Lunchtime
 const ALL_HOURS = Array.from({ length: 14 }, (_, i) => 8 + i);
 const TINTS = ['butter', 'pink', 'mint', 'sky', 'peach', 'lilac'];
 
-// Ideas the planner can suggest before anyone adds one of their own. Kites first: the
-// forecast flies its kite on the same breezy, dry hours.
+// Ideas the planner can suggest before anyone adds one of their own: things most people
+// really do, and that really depend on the weather (chores included: the washing line,
+// the lawn, the car). Earlier wins a tie, so the rarer the weather, the higher it sits:
+// a warm sunny day offers the picnic before the walk. Kites first: the forecast flies its
+// kite on the same breezy, dry hours. Temperature bands are generous; none means any.
 const IDEAS = [
-  { name: 'Fly a kite', kinds: ['breezy'], temps: ['mild'], hours: 2, time: 'any' },
-  { name: 'Have a picnic', kinds: ['sunny'], temps: ['warm'], hours: 2, time: 'lunchtime' },
-  { name: 'Go for a long walk', kinds: ['dry'], temps: ['cold'], hours: 3, time: 'any' },
-  { name: 'Laze in the sun', kinds: ['warm'], temps: ['hot'], hours: 2, time: 'any' },
-  { name: 'Walk the dog', kinds: ['dry'], temps: ['warm'], hours: 1, time: 'morning' },
-  { name: 'Go for a bike ride', kinds: ['dry'], temps: ['cool'], hours: 3, time: 'morning' },
-  { name: 'Read in the park', kinds: ['dry'], temps: ['hot'], hours: 2, time: 'afternoon' },
-  { name: 'Have a barbecue', kinds: ['warm'], temps: ['warm'], hours: 2, time: 'lunchtime' },
-  { name: 'Take photos outside', kinds: ['sunny'], temps: ['cool'], hours: 2, time: 'afternoon' },
-  { name: 'Play tennis', kinds: ['dry'], temps: ['mild'], hours: 2, time: 'any' },
-  { name: 'Watch the sunset', kinds: ['sunny'], temps: ['warm'], hours: 1, time: 'evening' },
-  { name: 'Spend a day at the beach', kinds: ['sunny'], temps: ['warm'], hours: 4, time: 'any' },
-  { name: 'Winter sun stroll', kinds: ['sunny'], temps: ['cold'], hours: 2, time: 'morning' },
-  { name: 'Afternoon in the garden', kinds: ['sunny'], temps: ['mild'], hours: 2, time: 'afternoon' },
-  { name: 'Cool off in the pool', kinds: ['sunny'], temps: ['hot'], hours: 2, time: 'afternoon' },
-  { name: 'Brisk seaside walk', kinds: ['breezy'], temps: ['cold'], hours: 2, time: 'morning' },
-  { name: 'Cycle along the coast', kinds: ['breezy'], temps: ['cool'], hours: 3, time: 'any' },
-  { name: 'Sail a model boat', kinds: ['breezy'], temps: ['warm'], hours: 2, time: 'afternoon' },
-  { name: 'Windy beach afternoon', kinds: ['breezy'], temps: ['hot'], hours: 3, time: 'afternoon' },
+  { name: 'Fly a kite', kinds: ['breezy'], temps: ['cool', 'mild', 'warm'], hours: 2, time: 'any' },
+  { name: 'Have a picnic', kinds: ['sunny'], temps: ['warm', 'hot'], hours: 2, time: 'lunchtime' },
+  { name: 'Have a barbecue', kinds: ['dry'], temps: ['warm', 'hot'], hours: 3, time: 'evening' },
+  { name: 'Read in the park', kinds: ['sunny'], temps: ['mild', 'warm', 'hot'], hours: 2, time: 'afternoon' },
+  { name: 'Hang the washing out', kinds: ['dry'], temps: ['cool', 'mild', 'warm', 'hot'], hours: 4, time: 'any' },
+  { name: 'Have a day out somewhere new', kinds: ['dry'], temps: ['cool', 'mild', 'warm'], hours: 5, time: 'any' },
+  { name: 'Go for a bike ride', kinds: ['dry'], temps: ['cool', 'mild', 'warm'], hours: 2, time: 'any' },
+  { name: 'Take photos outside', kinds: ['sunny'], temps: [], hours: 2, time: 'any' },
+  { name: 'Do some gardening', kinds: ['dry'], temps: ['cool', 'mild', 'warm'], hours: 2, time: 'any' },
+  { name: 'Mow the lawn', kinds: ['dry'], temps: ['mild', 'warm', 'hot'], hours: 1, time: 'any' },
+  { name: 'Wash the car', kinds: ['dry'], temps: ['cool', 'mild', 'warm'], hours: 1, time: 'any' },
+  { name: 'Go for a long walk', kinds: ['dry'], temps: ['cold', 'cool', 'mild', 'warm'], hours: 2, time: 'any' },
+  { name: 'Go for a run', kinds: ['dry'], temps: ['cold', 'cool', 'mild'], hours: 1, time: 'morning' },
 ];
-// To-dos need no weather. These keep one to-do on the page before anyone saves their own.
+// To-dos need no weather: the regular jobs worth finding an hour for. These keep one
+// to-do on the page before anyone saves their own; the first is the fallback.
 const TODO_IDEAS = [
-  { name: 'Tidy up', hours: 1, time: 'any', type: 'todo', deadline: '', repeat: 'once' },
-  { name: 'Do the washing up', hours: 1, time: 'any', type: 'todo', deadline: '', repeat: 'once' },
+  { name: 'Do the food shop', hours: 1, time: 'any', type: 'todo', deadline: '', repeat: 'weekly' },
+  { name: 'Change the bed sheets', hours: 1, time: 'any', type: 'todo', deadline: '', repeat: 'weekly' },
+  { name: 'Clean the bathroom', hours: 1, time: 'any', type: 'todo', deadline: '', repeat: 'weekly' },
+  { name: 'Cook for the week ahead', hours: 2, time: 'afternoon', type: 'todo', deadline: '', repeat: 'weekly' },
+  { name: 'Sort the post and bills', hours: 1, time: 'any', type: 'todo', deadline: '', repeat: 'monthly' },
 ];
 
 // Little stickers, drawn in plum on a pastel disc.
