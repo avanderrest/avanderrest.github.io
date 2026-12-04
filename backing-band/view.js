@@ -2629,10 +2629,25 @@ import { expose } from '../lib/debug.js';
         </svg><span class="k-name">${d.name}</span><span class="k-val"></span>`;
       q('.knobs').appendChild(el);
       rig.knobs[k] = el;
-      let drag = null;
-      el.addEventListener('pointerdown', (e) => { drag = { y: e.clientY, v: jam.knobs[k] }; el.setPointerCapture(e.pointerId); e.preventDefault(); });
-      el.addEventListener('pointermove', (e) => { if (drag) setKnob(k, drag.v + (drag.y - e.clientY) / 160 * (e.shiftKey ? 0.25 : 1)); });
-      const end = () => { if (drag) { drag = null; persistJam(); } };
+      // drag up or right to turn it up (a thumb on a phone slides sideways as easily as up);
+      // a double tap with a finger or pen puts it back, as a double click does with a mouse
+      let drag = null, lastTap = 0;
+      el.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, v: jam.knobs[k], moved: false }; el.setPointerCapture(e.pointerId); e.preventDefault(); });
+      el.addEventListener('pointermove', (e) => {
+        if (!drag) return;
+        const d = (drag.y - e.clientY) + (e.clientX - drag.x);
+        if (Math.abs(d) > 4) drag.moved = true;
+        setKnob(k, drag.v + d / 160 * (e.shiftKey ? 0.25 : 1));
+      });
+      const end = (e) => {
+        if (!drag) return;
+        const tap = !drag.moved && e && e.type === 'pointerup' && e.pointerType !== 'mouse';
+        drag = null;
+        if (tap) {
+          if (e.timeStamp - lastTap < 350) { setKnob(k, d.def); lastTap = 0; } else lastTap = e.timeStamp;
+        }
+        persistJam();
+      };
       el.addEventListener('pointerup', end);
       el.addEventListener('pointercancel', end);
       el.addEventListener('wheel', (e) => { e.preventDefault(); setKnob(k, jam.knobs[k] - Math.sign(e.deltaY) / 40); persistJam(); }, { passive: false });
@@ -3050,7 +3065,10 @@ import { expose } from '../lib/debug.js';
   bpmIn.addEventListener('input', () => setBpm(bpmIn.value));
   document.querySelectorAll('.stage-view .spd').forEach((b) => b.addEventListener('click', () => setStageView(b.dataset.view)));
   const help = $('help');
-  $('btn-help').addEventListener('click', () => help.showModal());
+  // showModal focuses Got it, at the foot of a long list, which scrolls the dialog to its
+  // end; a phone would open How to play on the last line. Start it at the top.
+  const openHelp = () => { help.showModal(); help.scrollTop = 0; };
+  $('btn-help').addEventListener('click', openHelp);
 
   document.addEventListener('keydown', (e) => {
     if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || help.open || pickerEl.open) return;
@@ -3077,7 +3095,7 @@ import { expose } from '../lib/debug.js';
   syncStageView();
   syncUrl();
   greet();
-  try { if (!localStorage.getItem(SAVE_KEY)) { help.showModal(); persist(); } } catch (e) { /* ignore */ }
+  try { if (!localStorage.getItem(SAVE_KEY)) { openHelp(); persist(); } } catch (e) { /* ignore */ }
 
   // ---------- debug handle ----------
   expose('__band', {

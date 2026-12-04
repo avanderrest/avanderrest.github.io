@@ -726,3 +726,30 @@ dialog form { margin-top: 14px; text-align: right; }
 @media (max-width: 999px) {
   .dock { max-height: 75vh; max-height: 75dvh; overflow-y: auto; }
 }
+
+/* A phone on its side (short and narrow): the band would fill the whole screen and push the
+   pads out of reach, so the stage keeps to about half the height, letterboxed. */
+@media (max-height: 520px) and (max-width: 999px) {
+  .stage canvas { height: 46vh; height: 46dvh; object-fit: contain; background: #16171a; }
+  .stage-view { top: 8px; right: 8px; }
+}
+
+/* Fingers (any touch screen, a Surface with its keyboard on included): taller sequencer
+   steps and wider timeline slots, so a tap lands on the step meant. The timeline already
+   scrolls sideways; the sequencer's sixteen steps keep to the width they have. */
+@media (any-pointer: coarse) {
+  .step { height: 34px; }
+  .tl-grid { grid-template-columns: 84px repeat(var(--cols), 32px); }
+  .tl-cell { height: 36px; }
+}
+@media (any-pointer: coarse) and (min-width: 1000px) {
+  body.is-mega .seq { grid-auto-rows: 34px; }
+}
+
+/* the sequencer's Add a row / Remove a row pickers: two at 40% each beside the heading ran
+   16px past a 390px phone, so they share what the heading leaves (2026-12-04) */
+.rig-head .add-row { min-width: 0; flex: 0 1 auto; }
+@media (max-width: 560px) {
+  .rig-head .add-row { max-width: 34%; }
+  .del-row { margin-left: 0; }
+}

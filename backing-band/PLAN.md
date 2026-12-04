@@ -61,6 +61,11 @@ Good feels like: the riff from a song you know, coming out of your own taps.
   above the sequencer right, the sequencer scrolling on its own. A song mirrors it:
   instruments left, band over the timeline right; the timeline is only as tall as it
   needs. Help is a small round "i".
+- **Touch** (phones, and the Surface with or without its keyboard): everything is a tap,
+  the keys are only shortcuts. A knob turns by dragging up *or* right, and a double tap with
+  a finger or pen resets it (a double click with a mouse). Under `any-pointer: coarse` the
+  sequencer steps are 34px tall and the timeline slots 32x36 (it scrolls sideways). A phone
+  on its side keeps the stage to about half the height, letterboxed, so the pads stay near.
 
 ## Art bible
 
