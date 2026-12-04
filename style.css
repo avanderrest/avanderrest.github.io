@@ -1,11 +1,12 @@
-/* The front page: a scrapbook of games, toys and photographs, in pastels.
+/* The front page: a scrapbook of games, toys and photographs, printed riso-style on a
+   heather page (see "the look" at the end, which restyles the scrapbook underneath).
 
    tools/build-wall.js writes the markup into index.html from wall/tiles.json; main.js adds
    the row arrows and mounts the forecast (wall/forecast.css), the planner
    (wall/planner.css) and the two toys (wall/toys.css), which keep their own stylesheets.
    Palette and type below; every size is checked to fit two screen heights by
    test/wall/rows.js. */
-@import url("https://fonts.googleapis.com/css2?family=Caveat:wght@400..700&family=DM+Sans:opsz,wght@9..40,400..700&family=Fraunces:ital,opsz,wght@1,9..144,800&family=Fredoka:wght@500;600;700&family=Pixelify+Sans:wght@600&family=Patrick+Hand&family=Lilita+One&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Caveat:wght@400..700&family=DM+Sans:opsz,wght@9..40,400..700&family=Fraunces:ital,opsz,wght@1,9..144,800&family=Fredoka:wght@500;600;700&family=Pixelify+Sans:wght@600&family=Patrick+Hand&family=Lilita+One&family=Archivo+Black&family=Space+Grotesk:wght@500;700&display=swap");
 
 *,
 *::before,
@@ -414,4 +415,91 @@ a.gm-postcard { color: var(--sb-ink); text-decoration: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .gm-postcard { transition: none; }
+}
+
+
+/* ---------- the look: a risograph print on a heather page ----------
+   Amber's pick of 2026-12-04 ("Heather, peach inks"), chosen from a run of style variants.
+   It restyles the scrapbook above rather than replacing it: cream letters with a berry
+   misprint, peach and pink inks for the cards' offset shadows and the buttons, grainy
+   paper, no tape, clips or flower. Every colour is one of the variables below.
+
+   --rz-paper          the page
+   --rz-a, --rz-b      the two inks: the cards' offset shadows, the arrows
+   --rz-hi, --rz-c     the link buttons' fills (--rz-c also every third photo's shadow)
+   --rz-text           the name and headings, and the footer
+   --rz-misprint       the offset shadow behind the name and headings
+   --rz-band           the band under the headings
+   --rz-on             text on an ink fill (link buttons, arrows)
+   --rz-card           the paper the photos and toys are printed on */
+:root {
+  --rz-paper: #9a80a8;
+  --rz-a: #ffc8a6;
+  --rz-b: #f7a7bf;
+  --rz-hi: #ffe9b0;
+  --rz-c: #f9d0c4;
+  --rz-text: #fff6ec;
+  --rz-misprint: #7a2d4e;
+  --rz-band: #b08fb4;
+  --rz-on: #3a2c4c;
+  --rz-card: #fffaf6;
+  background: var(--rz-paper);
+}
+
+body {
+  background-color: var(--rz-paper);
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .11 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
+    radial-gradient(circle at 92% 8%, color-mix(in srgb, var(--rz-b) 28%, transparent) 0 18%, transparent 18.2%),
+    radial-gradient(circle at 4% 70%, color-mix(in srgb, var(--rz-a) 22%, transparent) 0 14%, transparent 14.2%),
+    radial-gradient(circle at 60% 98%, color-mix(in srgb, var(--rz-c) 30%, transparent) 0 12%, transparent 12.2%);
+}
+
+.sb-name { gap: 0.05em 0.35em; }
+.sb-name .sb-cut {
+  background: none; border: 0; box-shadow: none; padding: 0; min-width: 0;
+  font: 400 1.05em/1 "Archivo Black", sans-serif;
+  color: var(--rz-text);
+  text-shadow: 0.06em 0.04em 0 var(--rz-misprint);
+  transform: translateY(calc(var(--y) * 0.6)) rotate(calc(var(--r) * 0.5));
+}
+
+.sb-page .sb-stamp {
+  --tint: var(--rz-hi);
+  background: var(--rz-hi); border: 0; border-radius: 0;
+  box-shadow: 4px 4px 0 var(--rz-b);
+  color: var(--rz-on);
+  font: 700 0.85rem "Space Grotesk", sans-serif; text-transform: uppercase; letter-spacing: 0.08em;
+}
+.sb-page .sb-stamp:nth-child(2) { --tint: var(--rz-c); background: var(--rz-c); box-shadow: 4px 4px 0 var(--rz-a); }
+.sb-page .sb-stamp:hover { box-shadow: 6px 6px 0 var(--rz-a); }
+
+.sb-flower { display: none; }
+
+.sb-h {
+  width: fit-content; padding: 0 6px;
+  font: 400 clamp(1.4rem, 2vw, 1.9rem)/1.1 "Archivo Black", sans-serif;
+  text-transform: uppercase; letter-spacing: 0.02em;
+  color: var(--rz-text);
+  text-shadow: 2px 2px 0 var(--rz-misprint);
+  background: linear-gradient(transparent 58%, var(--rz-band) 58% 92%, transparent 92%);
+}
+
+.sb-step { border: 0; border-radius: 0; background: var(--rz-a); color: var(--rz-on); box-shadow: 3px 3px 0 var(--rz-b); }
+
+.gm-card { border: 0; border-radius: 0; box-shadow: 6px 6px 0 var(--rz-b); }
+.gm-postcard:nth-child(even) .gm-card { box-shadow: 6px 6px 0 var(--rz-a); }
+
+.sb-play, .sb-photo, .sb-today { background: var(--rz-card); border-radius: 0; box-shadow: 5px 5px 0 var(--rz-a); }
+.sb-photo:nth-child(odd) { box-shadow: 5px 5px 0 var(--rz-b); }
+.sb-photo:nth-child(3n) { box-shadow: 5px 5px 0 var(--rz-c); }
+
+/* no tape or paper clips: the offset shadows hold the cards */
+.sb-today::before, .sb-play::before, .sb-tape::before, .sb-clip::before,
+.pd-pic-wrap::before, .pd-pic-wrap::after { display: none; }
+
+.sb-foot { font-family: "Space Grotesk", sans-serif; color: var(--rz-text); }
+.sb-page .sb-foot a { color: var(--rz-text); border-bottom-color: var(--rz-b); }
+@media (max-width: 719px) {
+  .sb-page .sb-stamp { font-size: 0.74rem; letter-spacing: 0.05em; }
 }

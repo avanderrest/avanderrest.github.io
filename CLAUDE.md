@@ -154,8 +154,10 @@ Either way:
 
 ## The front page
 
-Since 2026-12-04 the front page is a scrapbook in pastels (it replaced the framed tile
-wall): the ransom-note name and the links, then two headings, **Games** and **Photos**,
+Since 2026-12-04 the front page is a scrapbook (it replaced the framed tile wall), printed
+riso-style on a heather page: cream letters with a berry misprint, peach and pink offset
+shadows, no tape or clips. That look is the last section of `style.css`, all variables,
+over the original pastel scrapbook. The name and the links, then two headings, **Games** and **Photos**,
 over rows that scroll sideways with an arrow either side; on the right, the paper-doll
 forecast with "Make plans" (the notebook planner) and Sad Flower's clip under them. The
 cards carry no words beyond a poster's own title: a game is a postcard of the top of its
