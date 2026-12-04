@@ -246,4 +246,21 @@ module.exports = {
       return L.text();`,
     wait: 400,
   },
+  'the-garden-shed': {
+    canvas: '#scene',
+    // inside the shed: a full urn of roses, tulips and sweet peas on the bench, the shelves
+    // stocked behind it, the garden through the window, the cat asleep on the stool
+    before: `const G = window.__gardenShed;
+      const S = G.fresh();
+      S.bucket = ['rose-red', 'rose-pink', 'tulip-yellow', 'daisy-white', 'sweetpea-pink', 'sunflower-yellow', 'lavender-purple', 'hyacinth-blue', 'iris-purple', 'dahlia-orange']
+        .map((k) => ({ k, n: 3, age: 0 }));
+      S.bench = { vase: 'urn', stems: ['rose-red', 'rose-pink', 'sweetpea-pink', 'tulip-yellow', 'daisy-white', 'dahlia-pink', 'rose-red'], ribbon: 'pink' };
+      S.shop.paused = true;
+      S.flags.goalsDone = true;
+      G.render();`,
+    drive: `const G = window.__gardenShed;
+      G.aim([64, 162, 470], [8, 98, -28]); ${tick(900)}
+      return G.text();`,
+    wait: 600,
+  },
 };

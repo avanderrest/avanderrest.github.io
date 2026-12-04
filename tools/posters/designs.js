@@ -387,4 +387,34 @@ export default {
       line(host, 'row out, tidy up, bring the little ones home', 'top:236px;font:30px "Patrick Hand";color:#24485a;letter-spacing:.02em');
     },
   },
+
+  // ---------- The Garden Shed ("The Florist's Shed", the title on her own painted poster):
+  // a pale wooden sign over the bench, roses at its corners ----------
+  'the-garden-shed': {
+    fonts: ['600 100px "Fraunces Variable"'],
+    async draw(host, { plate }) {
+      img(host, plate(), 'left:0;top:0;width:100%;height:100%;object-fit:cover;filter:saturate(1.06) brightness(1.03)');
+      box(host, 'inset:0;background:radial-gradient(ellipse at 50% 45%,transparent 55%,rgba(40,22,8,.4) 100%)');
+      // the sign: boards of pale wood, nailed, hung a little crooked
+      const sign = box(host, `left:92px;top:14px;width:536px;height:168px;border-radius:14px;transform:rotate(-1.2deg);
+        background:repeating-linear-gradient(180deg,rgba(90,55,25,.16) 0 2px,transparent 2px 68px),
+          repeating-linear-gradient(90deg,rgba(120,80,40,.06) 0 3px,transparent 3px 23px),
+          linear-gradient(180deg,#f2dcb4,#e3c08c);
+        border:6px solid #8a5a32;box-shadow:0 0 0 3px #4a2e16,0 14px 24px rgba(30,16,6,.5),inset 0 2px 0 rgba(255,255,255,.5)`);
+      for (const [x, y] of [[14, 12], [502, 12], [14, 136], [502, 136]]) box(sign, `left:${x}px;top:${y}px;width:9px;height:9px;border-radius:50%;background:#5a3a1e;box-shadow:inset 1px 1px 0 rgba(255,255,255,.35)`);
+      const svg = sheet(host);
+      // roses and leaves at the sign's corners, as on her poster
+      const rose = (x, y, r, c, d) => `<g transform="translate(${x} ${y})"><circle r="${r}" fill="${c}" stroke="${d}" stroke-width="2"/>`
+        + `<path d="M ${-r * 0.5} ${r * 0.1} q 0 ${-r * 0.6} ${r * 0.5} ${-r * 0.5} q ${r * 0.5} ${r * 0.1} ${r * 0.3} ${r * 0.55} q ${-r * 0.3} ${r * 0.3} ${-r * 0.55} 0" fill="none" stroke="${d}" stroke-width="2.4" stroke-linecap="round"/>`
+        + `<path d="M ${-r * 0.85} ${r * 0.2} q ${r * 0.85} ${r * 0.9} ${r * 1.7} 0" fill="none" stroke="${d}" stroke-width="2" opacity=".7"/></g>`;
+      const leaf = (x, y, a) => `<path transform="translate(${x} ${y}) rotate(${a})" d="M0 0 q 14 -12 30 0 q -16 12 -30 0z" fill="#5f8f3e" stroke="#3a5a24" stroke-width="1.6"/>`;
+      const corner = (x, y, flip) => [leaf(x + flip * 22, y + 12, flip > 0 ? 20 : 160), leaf(x - flip * 6, y + 30, flip > 0 ? 70 : 110), leaf(x + flip * 30, y - 10, flip > 0 ? -30 : 210),
+        rose(x, y, 22, '#c9374f', '#7e1e31'), rose(x + flip * 34, y + 18, 15, '#ec9cc0', '#b9579a'), rose(x + flip * 8, y + 36, 11, '#f7f2e6', '#a99f88')].join('');
+      svg.insertAdjacentHTML('beforeend', corner(112, 38, 1) + corner(608, 38, -1));
+      const soft = "'SOFT' 100, 'WONK' 1, 'opsz' 144";
+      const ink = { font: 'Fraunces Variable', weight: 700, variation: soft, fill: ['#6a3a1c', '#4a2410'], outline: [[10, '#f8ead0']], shadow: { dy: 3, blur: 4, color: 'rgba(60,30,10,.3)' } };
+      lettering(svg, { ...ink, text: 'The', x: 360, y: 70, size: 38, weight: 600 });
+      lettering(svg, { ...ink, text: 'Florist’s Shed', x: 360, y: 146, width: 400 });
+    },
+  },
 };

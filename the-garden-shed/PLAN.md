@@ -32,22 +32,30 @@ a customer's reply that shows the bunch said the right thing.
 
 ## Art bible
 
-- **Projection:** front elevation. The shed is Amber's painted plate (1376 x 768; the
-  scene's logical pixels are the plate's). The garden and stall are CSS stand-ins with her
-  props, waiting on plates of their own.
-- **Light:** warm afternoon, fairy lights, a sleeping cat; the weather shows through the
-  door.
-- **Flowers and vases:** her painted stems (`assets/flowers/<flower>-<colour>.png`, one
-  120x240 canvas each with the cut end at bottom-centre) and painted vases, bows and reels
-  (`assets/art/`). Drawn SVG heads remain in `view.js` for anything wanting a head alone.
-- **People:** painted from the waist up (`assets/people/`), one per regular and per kind of
-  walk-in.
-- **After her mock-up of 2026-10-14** (`images/minigames/new/Gemini_..._qhhch4qhhch4qhhc.jpg`;
-  she liked the shed as it was): the take-it-out button is a brass plaque, a brown speech
-  bubble says "Ready for delivery!" once the bunch on the table would earn two stars, the line
-  along the bottom is a parchment scroll, and a few rose petals lie on the table.
-- **A new sheet:** front elevation, solid mid-grey background, pieces in a grid. Stems as
-  single upright flowers on their own canvas.
+- **Since 2026-12-04 it is 3D** (three.js, vendored in `vendor/three/`; Willow Mere's techniques:
+  models from primitives, `bake()` into one vertex-coloured mesh, a shadow map redrawn only
+  when something changes, resolution stepped down while frames run slow). The garden, the
+  shed and the stall stand left to right along one lane and the camera glides between them.
+  One unit is about a centimetre; every place is seen from +z, looking a little down.
+- **Projection:** perspective, FOV 36. Each place has a box that must stay in view
+  (`PLACE_BOX` in `models.js`); on a screen narrower than about 1.7px a unit the camera comes
+  in closer and you drag the scenery sideways.
+- **Light:** warm afternoon sun that crosses the sky with the day's customers, a warm lamp
+  in the shed, fairy lights along the beam; the weather tints the sky, rain and sleet fall,
+  frost whitens the lawn, the lawn and hedge take the season's colour.
+- **Flowers:** a head per kind built in code, in the colours in `COLOURS` (`m`, `l`, `d`),
+  a little larger than life so they read across the shed; one stem template per variety,
+  cloned. **Vases** are lathed. Her painted stems (`assets/flowers/`) are still the pictures
+  in the sheets and on the seed packets' fronts; her painted people are the portraits in the
+  speech bubble, while the customer at the counter is built in code from who they are.
+- **Picking:** everything clickable carries an invisible pick box (a ball for each flower in
+  the bench vase). Keep the boxes tight (`arrangementProxy`, `boxProxy`): an arrangement's
+  fanned stems must not steal the clicks of whatever is beside or behind it.
+- **The page over it:** the card by the vase (left of it, under the vase shelf), the price
+  board, the speech bubble by the customer's head, tags pinned to pots, buckets and prices.
+  On a narrow screen the card and the bubble dock along the bottom.
+- The old painted plates (`assets/room.jpg`, `garden.jpg`, `stall.jpg`) and most of
+  `assets/art/` are no longer shown; `ASSETS.md` says where they came from.
 
 ## Open questions
 
@@ -57,7 +65,11 @@ a customer's reply that shows the bunch said the right thing.
 
 - `sim.js`: the shop (`createShed({ saved, rnd, on })`), no page access. The lane's timing
   is wall-clock and lives in the view; the sim says when it wants a customer soon.
-- `view.js`: the three places, drawing, dragging, the dialogue bubble.
-- Debug handle `window.__gardenShed` (also `window.__game`).
+- `models.js`: every model, the world (`buildWorld`), where things stand (`AT`), pick boxes.
+- `view.js`: the scene kept in step with the shop, picking and dragging on the canvas, the
+  sheets, the speech bubble and the card.
+- Debug handle `window.__gardenShed` (also `window.__game`): `where(kind, key)` and
+  `clickables()` say where things are on screen, `settle()` lands the camera at once.
 - Tests: `bot.node.js` (a fortnight of careful floristry), `save.node.js` in Node;
-  `plate.js`, `shop.js` in the page.
+  `scene.js` (every clickable thing clear and picking itself, full), `shop.js` (an order
+  played with real drags on the scene) in the page.

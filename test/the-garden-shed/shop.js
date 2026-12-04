@@ -11,7 +11,9 @@
 
    Then play one through as a player would: open up, take the order off the screen,
    drag a jug onto the table and the flowers and a ribbon into it, drag one back
-   out, hand it over — and check the stems, the vase and the money all moved. */
+   out, hand it over — and check the stems, the vase and the money all moved. The
+   drags are real pointer events on the 3D scene, at the points G.where() says each
+   thing is on screen. */
 return (async () => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const G = window.__gardenShed;
@@ -113,51 +115,45 @@ return (async () => {
     document.getElementById('dialog').click();
     if (bubble() !== asked) problems.push(`going back to the stall showed ${bubble()}, not what they asked`);
     G.goTo(1);
-    await sleep(300);
+    G.settle();
+    await sleep(100);
     // drag a jug off the shelf onto the table, two red roses and a red tulip into it, and a red ribbon
-    const at = (el) => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+    const canvas = document.getElementById('scene');
+    const ev = (type, x, y) => canvas.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, button: 0, bubbles: true, pointerId: 1, pointerType: 'mouse' }));
     const dragTo = async (from, to) => {
-      if (!from || !to) return false;
-      const [x0, y0] = at(from);
-      const [x1, y1] = at(to);
-      from.dispatchEvent(new PointerEvent('pointerdown', { clientX: x0, clientY: y0, button: 0, bubbles: true, pointerId: 1 }));
-      for (let i = 1; i <= 6; i++) document.dispatchEvent(new PointerEvent('pointermove', { clientX: x0 + ((x1 - x0) * i) / 6, clientY: y0 + ((y1 - y0) * i) / 6, bubbles: true, pointerId: 1 }));
-      document.dispatchEvent(new PointerEvent('pointerup', { clientX: x1, clientY: y1, bubbles: true, pointerId: 1 }));
+      if (!from || !to) { problems.push(`nothing on screen to drag ${from ? 'onto' : 'from'}`); return false; }
+      const [x0, y0] = from, [x1, y1] = to;
+      ev('pointerdown', x0, y0);
+      for (let i = 1; i <= 6; i++) ev('pointermove', x0 + ((x1 - x0) * i) / 6, y0 + ((y1 - y0) * i) / 6);
+      ev('pointerup', x1, y1);
       await sleep(40);
       return true;
     };
-    await dragTo(document.querySelector('[data-vase="jug"]'), document.getElementById('bench'));
+    const click = async (pt) => { if (!pt) return; ev('pointerdown', pt[0], pt[1]); ev('pointerup', pt[0], pt[1]); await sleep(30); };
+    await dragTo(G.where('vase', 'jug'), G.where('bench'));
     if (!S.bench || S.bench.vase !== 'jug') problems.push('dragging the jug onto the table did not put it there');
     for (const k of ['rose-red', 'rose-red', 'tulip-red']) {
-      await dragTo(document.querySelector(`[data-stems="${k}"]`), document.querySelector('.bench-vase'));
+      await dragTo(G.where('bucket', k), G.where('benchvase'));
     }
-    await dragTo(document.querySelector('[data-ribbon="red"]'), document.querySelector('.bench-vase'));
+    await dragTo(G.where('reel', 'red'), G.where('benchvase'));
     const inVase = S.bench ? `${S.bench.stems.join('+')}${S.bench.ribbon ? ` with ${S.bench.ribbon} ribbon` : ''}` : 'no vase';
     if (!S.bench || S.bench.stems.length !== 3 || S.bench.ribbon !== 'red') problems.push(`dragging into the vase gave ${inVase}`);
     // and a stem dragged back out comes out
-    await dragTo(document.querySelector('.bench-vase [data-stem="2"]'), document.querySelector('[data-stems="daisy-white"]') || document.getElementById('btn-cook'));
+    await dragTo(G.where('stem', 2), G.where('book'));
     if (S.bench && S.bench.stems.length !== 2) problems.push(`dragging a stem out left ${S.bench.stems.length} in the vase`);
-    await dragTo(document.querySelector('[data-stems="tulip-red"]'), document.querySelector('.bench-vase'));
+    await dragTo(G.where('bucket', 'tulip-red'), G.where('benchvase'));
     // a flower dragged onto another in the vase changes places with it
     {
       const before = S.bench ? S.bench.stems.join(',') : '';
-      const from = document.querySelector('.bench-vase [data-stem="2"]');
-      const onto = document.querySelector('.bench-vase [data-stem="0"]');
+      const from = G.where('stem', 2), onto = G.where('stem', 0);
       if (from && onto && S.bench.stems[0] !== S.bench.stems[2]) {
-        const [x0, y0] = at(from);
-        const b = onto.getBoundingClientRect();
-        const x1 = b.left + b.width / 2, y1 = b.top + Math.min(b.height * 0.25, 30);
-        from.dispatchEvent(new PointerEvent('pointerdown', { clientX: x0, clientY: y0, button: 0, bubbles: true, pointerId: 1 }));
-        for (let i = 1; i <= 6; i++) document.dispatchEvent(new PointerEvent('pointermove', { clientX: x0 + ((x1 - x0) * i) / 6, clientY: y0 + ((y1 - y0) * i) / 6, bubbles: true, pointerId: 1 }));
-        document.dispatchEvent(new PointerEvent('pointerup', { clientX: x1, clientY: y1, bubbles: true, pointerId: 1 }));
-        await sleep(40);
+        await dragTo(from, onto);
         const st = before.split(',');
         const want = [st[2], st[1], st[0]].join(',');
         if (S.bench.stems.join(',') !== want) problems.push(`dragging one flower onto another in the vase left ${S.bench.stems.join(',')}, not ${want}`);
         else var swapped = `swapped ${st[2]} and ${st[0]} in the vase`;
       }
     }
-    await sleep(350); // the click that follows a drag is swallowed for a moment
     document.getElementById('bench-give')?.click();
     await sleep(400);
     const last = S.shop.last;
@@ -165,7 +161,7 @@ return (async () => {
     if (!last) problems.push('handing it over left no result at the counter');
     if (G.place !== 'view-stall') problems.push(`handing it over left you in ${G.place}, not at the stall`);
     if (S.coins <= coins0) problems.push(`handing over paid nothing (${coins0} -> ${S.coins})`);
-    if (!document.querySelector('[data-vase="jug"]')) problems.push('the jug went from the shelf; vases never run out');
+    if (!G.where('vase', 'jug')) problems.push('the jug went from the shelf; vases never run out');
     if (roses1 !== roses0 - 2) problems.push(`two roses went in but the shelf went ${roses0} -> ${roses1}`);
     if (last && last.stars !== 3) problems.push(`two red roses, a red tulip and a red ribbon for love scored ${last.stars}`);
     const shown = document.querySelector('#dialog .stars')?.getAttribute('aria-label') || 'nothing on screen';
@@ -184,17 +180,17 @@ return (async () => {
     G.addStem(S.bucket.map((b) => b.k)[1] || k);
     const label = document.getElementById('bench-give')?.textContent || '';
     if (!/out on the stall/i.test(label)) problems.push(`with nobody waiting the table button says "${label}"`);
-    await sleep(350);
     document.getElementById('bench-give')?.click();
     if (S.made.length !== 1) problems.push(`putting it out left ${S.made.length} on the stall`);
     if (S.bench) problems.push('the vase was still on the table after putting it out');
     G.nextCustomer(false); // the next one comes up the lane with an order of their own
     G.goTo(2);
-    await sleep(100);
-    if (!document.querySelector('#stall-made .made-item .price-tag')) problems.push('no price tag on the arrangement out on the stall');
-    await sleep(400);
+    G.settle();
+    await sleep(1800); // they walk up the lane to the counter first
+    const tag = document.querySelector('#labels .tag.price');
+    if (!tag || tag.style.display === 'none') problems.push('no price tag on the arrangement out on the stall');
     const coins1 = S.coins;
-    await dragTo(document.querySelector('#stall-made .made-item'), document.getElementById('customer'));
+    await dragTo(G.where('made', S.made[0] && S.made[0].id), G.where('customer'));
     await sleep(100);
     if (S.made.length) problems.push('dragging the set-aside vase onto the customer did not give it to them');
     if (!S.shop.last) problems.push('no reaction after giving them the set-aside vase');
@@ -212,7 +208,7 @@ return (async () => {
     G.nextCustomer(true);
     const br = S.shop.cust;
     G.goTo(2);
-    await sleep(350); // the click that follows a drag is swallowed for a moment, and .click() has no fresh press to end that
+    await sleep(100);
     document.getElementById('dialog').click();
     const pitch = document.querySelector('#dialog .dlg-text')?.textContent || '';
     if (!br || !br.browse) problems.push('no browser for the arrangement on the stall');
@@ -223,6 +219,18 @@ return (async () => {
     var browsed = `${br ? br.who : 'nobody'} asked ${pitch} and it sold for ${S.shop.last ? S.shop.last.pay : 0} at ${S.shop.last ? S.shop.last.stars : 0}★`;
     G.nextPlease();
     G.boardMarkup(1); // back to fair
+
+    // ---- clicked, not dragged: a bucket adds a stem, the sign closes the stall ----
+    G.goTo(1); G.settle();
+    G.vaseDown('jar');
+    const kc = S.bucket.find((b) => b.n > 0)?.k;
+    await click(G.where('bucket', kc));
+    if (!S.bench || S.bench.stems.length !== 1) problems.push(`clicking the ${kc} bucket put ${S.bench ? S.bench.stems.length : 'no vase,'} stems in the jar`);
+    G.vaseUp();
+    G.goTo(2); G.settle();
+    await click(G.where('sign'));
+    if (!S.shop.paused) problems.push('clicking the open sign did not close the stall');
+    G.togglePause();
 
     // ---- closed: nobody new comes up the lane ----
     G.togglePause();

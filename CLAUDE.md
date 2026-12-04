@@ -95,6 +95,9 @@ not in `notes/`, once it is general enough to use twice.
   warm storybook look and its save key `wax-and-wane-save-v2` was carried to `glowbound-save-v2`) adds `levels.js` (the six caves as
   strings; the sim melts their blocky rock into organic shapes) and `solve.js` (the solver and
   plan-follower that prove every cave, three stars included; Node only, the page never loads it).
+  `the-garden-shed/` is 3D since 2026-12-04 (the garden, shed and stall one three.js scene along a lane):
+  it adds `models.js` (every model in code; her painted stems are only on the packets and in the sheets)
+  and vendors its own three.js in `vendor/three/`, the same files as Hearthvale's.
   `reedwater/` (a one-person cosy life sim, tent to cabin, on a Willow Mere-sized lake rowed one oar
   at a time, with its litter, lost young and tangled birds, 2026-12-04; it replaced Driftwood Lake
   outright the same day, folder deleted, its saves not carried) adds `content.js` (items, recipes,
