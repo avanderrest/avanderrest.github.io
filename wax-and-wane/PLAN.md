@@ -59,6 +59,12 @@ at the end.
   normal to where the starting size fits. The goo stays on the wall.
 - Caves are fixed, so there is no seed. The save is progress only (`wax-and-wane-save-v2`;
   v1 was the old lamps and is not carried over).
+- **Controls**: arrows/WASD, or a drag anywhere on the cave (finger, pen or mouse) as a
+  floating stick: 56 px of drag is a full push, and past that rim the stick's centre trails
+  the finger, so easing back answers at once (`test/wax-and-wane/drag.js`). R, Enter/Space
+  and Esc all have buttons (Restart, the card's buttons, Close). A phone on its side keeps
+  the topbar to one line (How to play becomes "?", the pips give way first), and the
+  topbar, minimap and hint keep clear of a notch.
 
 ## The caves (bot numbers: best size / need, other endings)
 

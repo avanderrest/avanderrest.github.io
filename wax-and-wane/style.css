@@ -217,3 +217,40 @@ kbd { font: inherit; font-size: 0.85em; padding: 0 5px; border: 1px solid var(--
 .ww-lamp .st { color: var(--glow); letter-spacing: 0.1em; }
 .ww-lamp .st .off { color: rgba(255, 241, 184, 0.2); }
 
+
+/* ---------- phones on their side, notches (appended 2026-12-04) ----------
+   A phone held sideways is short of height, not width: the topbar keeps to one line
+   (How to play becomes "?", the title shrinks), and anything pinned to an edge keeps
+   clear of a notch or the home bar. */
+@media (max-height: 500px) {
+  .long { display: none; }
+  .short { display: inline; }
+  .topbar { flex-wrap: nowrap; padding: 4px 10px; gap: 8px; }
+  .topbar h1 { font-size: 1rem; }
+  .ww-hud { gap: 6px; font-size: 0.8rem; }
+  .ww-mini { width: 120px; top: 6px; }
+  .ww-hint { font-size: 0.8rem; padding: 4px 12px; }
+  .ww-card { padding: 12px 16px; }
+  .ww-card h2 { font-size: 1.3rem; margin: 2px 0 4px; }
+  .ww-card .stars { font-size: 1.5rem; }
+  .ww-card .blurb { margin: 4px 0 8px; }
+}
+@media (max-height: 500px) and (max-width: 700px) {
+  .ww-level { display: none; }
+}
+.topbar {
+  padding-left: max(12px, env(safe-area-inset-left));
+  padding-right: max(12px, env(safe-area-inset-right));
+}
+.ww-mini { right: max(10px, env(safe-area-inset-right)); }
+.ww-hint { bottom: max(8px, env(safe-area-inset-bottom)); }
+@media (max-width: 640px) {
+  .ww-mini { right: max(6px, env(safe-area-inset-right)); }
+  /* the hint sits under the thumb that drags, so it gives way to the cave */
+  .ww-hint { font-size: 0.82rem; }
+}
+@media (max-height: 500px) {
+  /* on a narrow phone the pips give way before the buttons do */
+  .ww-hud { min-width: 0; overflow: hidden; }
+  .topbar .tiny { white-space: nowrap; padding: 4px 10px; }
+}

@@ -100,7 +100,9 @@ function onLoad() {
   fx.parts.length = 0; fx.texts.length = 0; fx.doors = {}; fx.valves = {}; fx.cardAt = -1;
   fx.vr = radius(S.size) * 0.4; fx.hintT = 0;
   $('card').hidden = true;
-  $('hint').textContent = S.map.hint;
+  // the first cave's hint names keys; on a touch screen the drag is the way to float
+  $('hint').textContent = matchMedia('(any-pointer: coarse)').matches
+    ? S.map.hint.replace('the arrows, WASD or a drag', 'a drag of your finger') : S.map.hint;
   $('hint').classList.remove('faded');
   rockFor = ''; miniTex = null;
   fx.snow = [];
@@ -751,13 +753,18 @@ const stick = { on: false, id: null, ox: 0, oy: 0, x: 0, y: 0 };
 stage.addEventListener('pointerdown', (e) => {
   if (e.target.closest('.ww-card') || e.button > 0) return;
   stick.on = true; stick.id = e.pointerId; stick.ox = e.clientX; stick.oy = e.clientY; stick.x = 0; stick.y = 0;
-  stage.setPointerCapture(e.pointerId);
+  try { stage.setPointerCapture(e.pointerId); } catch (err) { /* a pointer the browser no longer knows */ }
 });
 stage.addEventListener('pointermove', (e) => {
   if (!stick.on || e.pointerId !== stick.id) return;
   let x = (e.clientX - stick.ox) / STICK_RANGE, y = (e.clientY - stick.oy) / STICK_RANGE;
   const m = Math.hypot(x, y);
-  if (m > 1) { x /= m; y /= m; }
+  // past the rim the stick's centre trails the finger, so turning back after a long drag
+  // answers at once instead of first having to cross all the way back to where it began
+  if (m > 1) {
+    x /= m; y /= m;
+    stick.ox = e.clientX - x * STICK_RANGE; stick.oy = e.clientY - y * STICK_RANGE;
+  }
   stick.x = x; stick.y = y;
 });
 const endStick = (e) => { if (e.pointerId === stick.id) { stick.on = false; stick.x = 0; stick.y = 0; } };
@@ -793,7 +800,7 @@ onLoad();
 loop.start();
 
 expose('__wax', {
-  sim, S, LEVELS, cam,
+  sim, S, LEVELS, cam, stick, readInput: () => readInput(),
   get state() { return S; },
   load: (i) => sim.load(i),
   // drive it by hand: input held for n frames
