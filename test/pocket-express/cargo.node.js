@@ -6,7 +6,7 @@
    stopped at the first loads the forest's logs; at the second it sets them down at the
    sawmill. A cargo station with nothing in reach serves nothing. It all saves, and a cargo
    station can be picked, moved and removed like anything else. */
-import { createTrain, poseOn, along, COUPLING, CARGO_REACH } from '../../toy-train/sim.js';
+import { createTrain, poseOn, along, COUPLING, CARGO_REACH } from '../../pocket-express/sim.js';
 
 const DT = 1 / 60;
 const run = (tt, secs) => { for (let i = 0; i < secs * 60; i++) tt.step(DT); };

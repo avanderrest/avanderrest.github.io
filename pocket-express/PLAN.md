@@ -1,4 +1,4 @@
-# Toy Train: plan
+# Pocket Express: plan
 
 A cosy 3D toy train to drive round a layout on a green grass plane under a pale blue sky.
 three.js, every model built in code. The seeded loop can be edited with sidings, switches,
@@ -17,9 +17,9 @@ sixpence when you want to.
 ## Rules that are deliberate
 
 - **One home railway.** There is one railway that is yours and keeps everything built on it
-  (`toy-train-home-v1`). Its seed only says which loop it began as, and the address shows that
+  (`pocket-express-home-v1`, carrying `toy-train-home-v1` across). Its seed only says which loop it began as, and the address shows that
   seed. A link with any other seed opens a **visit**: a fresh copy of that layout with a banner,
-  kept in its own slot (`toy-train-visit-v1`), which never touches the home save unless *Make
+  kept in its own slot (`pocket-express-visit-v1`), which never touches the home save unless *Make
   this my home* is chosen (it asks). New layout replaces the home railway, and asks first.
   The track has its own dice (`streamFor(seed, 'track')`) and the scenery its own, so one can
   change without reshuffling the other.
@@ -180,12 +180,12 @@ sixpence when you want to.
   `makeScenery`, `makeStation`, `makePuff`, `roll`). Imports three.js, so the page only.
 - `view.js`: the scene, lights and camera, steam, boarding/alighting walkers, sound, the
   controls and keys, the save.
-- `vendor/three/`: Toy Train's own copy of three.js r186 and `OrbitControls`.
+- `vendor/three/`: Pocket Express's own copy of three.js r186 and `OrbitControls`.
 - Debug handle `window.__train`: `sim`, `S`, `trains`, `layout`, `cars`, `three`, `view`,
   `mode` (home or visit), `stations`, `setView(name)`, `setThrottle`, `brake`, `setReverser`,
   `build(seed)` (a fresh home railway, without asking), `goHome()`, `setBuildTool(name)`,
   `chosen` (each tray's choice), `note(text)`, `unlockAll`, `draw()`, `text()`.
-- Tests in `test/toy-train/`: `layout.node.js` (400 seeds all close into a loop),
+- Tests in `test/pocket-express/`: `layout.node.js` (400 seeds all close into a loop),
   `bot.node.js` (two laps and a stop on five seeds), `builder.node.js` (editing, switches,
   end-of-track stopping and save round-trips), `route.node.js` (cars through a rejoined track),
   `reverse.node.js` (reversing at speed, backing over a merge, backing off a buffer),

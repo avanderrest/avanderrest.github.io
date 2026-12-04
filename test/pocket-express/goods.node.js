@@ -7,7 +7,7 @@
    turns them into planks. Uncoupling at a stand leaves the wagon behind; reversing gently into
    it couples it at the other end. Enough planks delivered unlock the cottage, which can then
    be built; with unlockAll everything can be built from the start. All of it saves. */
-import { createTrain, poseOn, along, COUPLING } from '../../toy-train/sim.js';
+import { createTrain, poseOn, along, COUPLING } from '../../pocket-express/sim.js';
 
 const DT = 1 / 60;
 const run = (tt, secs) => { for (let i = 0; i < secs * 60; i++) tt.step(DT); };

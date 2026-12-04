@@ -186,15 +186,15 @@ the forecast, planner and toys mount and the arrows move; `test/wall/activities.
 the planner.
 
 Every folder is named after its game's display name, so the slug and the tile's `title`
-agree: `backing-band`, `blackout`, `donut-works`, `hearthvale`, `hollowmarch`, `image-studio`, `lantern-deep`, `letters-to-ashfield`, `machine-imaginaire`, `marble-run`, `my-little-kitchen`, `neon-roll`, `physics-playground`, `pocket-pal`, `route-builder`,
-`the-wizards-muddle`, `tithe`, `toy-racers`, `toy-train`, `wax-and-wane`, `willow-mere`, `wizz-delivery`. Name a new folder the same way.
+agree: `backing-band`, `blackout`, `donut-works`, `hearthvale`, `hollowmarch`, `image-studio`, `lantern-deep`, `letters-to-ashfield`, `machine-imaginaire`, `marble-run`, `my-little-kitchen`, `neon-roll`, `physics-playground`, `pocket-express`, `pocket-pal`, `route-builder`,
+`the-wizards-muddle`, `tithe`, `toy-racers`, `wax-and-wane`, `willow-mere`, `wizz-delivery`. Name a new folder the same way.
 
 If a game is renamed, rename its folder, thumbnail and `test/` folder with it, and carry its
 `localStorage` keys across once on load (`store(newKey, { was: [oldKey] })`). The eight
 renamed on 2026-09-24 do this; their old slugs were `spy-assassin` (since replaced outright:
 the side-on Blackout was scrapped for the isometric one on 2026-10-01, which starts fresh on
 `blackout-save-v3`), `cafe-rush`, `crossroads-inn`, `image-filters`, `ashfield`,
-`cottage-diary` and `paddock`. Old URLs are not redirected.
+`cottage-diary` and `paddock`. Toy Train became Pocket Express (`pocket-express`) on 2026-12-04, carrying `toy-train-home-v1` and `toy-train-visit-v1` across. Old URLs are not redirected.
 
 Thumbnails are **760x475 JPEG**; the postcards crop them to 3:2.
 

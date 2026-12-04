@@ -1,10 +1,10 @@
 {
-  "_": "The front page. Edit this, then run: node tools/build-wall.js  (it writes the page into index.html between the wall:begin / wall:end markers). Four parts, each drawn as a row you swipe or step through: games (postcards of images/thumbs/<game>.jpg; {game, title}), toys (the toys-and-tools row under the Games heading: a toy is drawn live on the page {toy, title, line}, an app links to its folder {app, title, line, moving?, live?}), side (the clip under the forecast) and photos (rows under the Photos heading, each {row, tiles: [{photo, img, alt, title}]}). Titles and lines are accessible names and tooltips; nothing is written on the cards.",
+  "_": "The front page. Edit this, then run: node tools/build-wall.js  (it writes the page into index.html between the wall:begin / wall:end markers). Four parts, each drawn as a row you swipe or step through: games (postcards of images/thumbs/<game>.jpg; {game, title}), toys (the toys-and-tools row under the Games heading: a toy is drawn live on the page {toy, title, line}, an app links to its folder {app, title, line, moving?, live?, img?}), side (the clip under the forecast) and photos (rows under the Photos heading, each {row, tiles: [{photo, img, alt, title}]}). Titles and lines are accessible names and tooltips; nothing is written on the cards.",
   "games": [
     {"game": "hearthvale", "title": "Hearthvale"},
     {"game": "neon-roll", "title": "Neon Roll"},
     {"game": "wizz-delivery", "title": "Wizz Delivery"},
-    {"game": "toy-train", "title": "Toy Train"},
+    {"game": "pocket-express", "title": "Pocket Express"},
     {"game": "willow-mere", "title": "Willowmere"},
     {"game": "donut-works", "title": "Donut Works"},
     {"game": "wax-and-wane", "title": "Wax & Wane"},
@@ -15,7 +15,7 @@
     {"toy": "pond", "title": "Pond Light", "line": "fireflies follow you"},
     {"app": "photo-splats", "title": "Photo Splats", "line": "photos you can turn round in 3D", "moving": true},
     {"app": "machine-imaginaire", "title": "Machine Imaginaire", "line": "pictures drawn by rules", "live": true},
-    {"app": "image-studio", "title": "Image Studio", "line": "restyle a photo in one click"}
+    {"app": "image-studio", "title": "Image Studio", "line": "restyle a photo in one click", "img": "images/posters/image-studio.jpg"}
   ],
   "side": {"clip": "images/journal/sad-flower.mp4", "img": "images/journal/sad-flower.jpg", "photo": "https://ambervanderrest.wordpress.com/2014/01/16/sad-flower/", "title": "Sad Flower", "line": "a little film from the journal"},
   "photos": [

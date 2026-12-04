@@ -234,6 +234,7 @@ a.sb-play:focus-visible { transform: rotate(0deg) translateY(-3px); }
 .sb-toybox img,
 .sb-toybox video { display: block; width: 100%; height: 100%; object-fit: cover; }
 .sb-toybox picture { display: contents; }
+.sb-toybox img.sb-poster { object-position: 50% 0; }
 
 /* photographs: taped or clipped prints, all the same height */
 .sb-photo {

@@ -1,7 +1,7 @@
 /* Stations are placed beside an existing track by clicking near it.
 
    Place one, save/restore, delete. */
-import { createTrain, poseOn } from '../../toy-train/sim.js';
+import { createTrain, poseOn } from '../../pocket-express/sim.js';
 
 export default function () {
   const problems = [], check = (ok, message) => { if (!ok) problems.push(message); };

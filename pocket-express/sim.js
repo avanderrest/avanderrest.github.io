@@ -1,4 +1,4 @@
-/* Toy Train: the rules.
+/* Pocket Express: the rules.
 
      const tt = createTrain({ seed, saved, on });
      tt.setThrottle(0..1); tt.setBrake(0..1); tt.setReverser(1 | -1); tt.whistle(); tt.step(dt);

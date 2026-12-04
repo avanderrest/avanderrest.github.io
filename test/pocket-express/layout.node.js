@@ -7,7 +7,7 @@
    the first again; the loop's length is the sum of its pieces; the track stays on the
    table; scenery keeps its distance from the rails; and one seed is one layout while the
    seeds between them give a spread of shapes. */
-import { buildLayout, poseOn, along, GAUGE } from '../../toy-train/sim.js';
+import { buildLayout, poseOn, along, GAUGE } from '../../pocket-express/sim.js';
 
 const SEEDS = 400;
 const turnsOf = (L) => L.pieces.filter((p) => p.kind === 'curve').map((p) => (p.turn > 0 ? 'L' : 'R')).join('');

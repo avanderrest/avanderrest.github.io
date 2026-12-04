@@ -6,7 +6,7 @@
    lit while they ride. If their station is pulled down while they ride, they get off at the
    next stop instead of riding for ever. With a single station nobody gets on. A v6 save, which
    kept one shared destination, carries its passengers across into the coaches. */
-import { createTrain, poseOn, along, COUPLING } from '../../toy-train/sim.js';
+import { createTrain, poseOn, along, COUPLING } from '../../pocket-express/sim.js';
 
 const DT = 1 / 60;
 

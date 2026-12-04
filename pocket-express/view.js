@@ -1,4 +1,4 @@
-/* Toy Train: the screen.
+/* Pocket Express: the screen.
 
    A three.js scene of the layout on grass (models.js builds every mesh), an orbiting camera, the
    throttle, brake and whistle, steam and sound, and the save. The rules are sim.js; this
@@ -46,12 +46,12 @@ const canvas = $('screen'), stage = $('stage'), slider = $('throttle');
 /* One home railway that keeps growing, whatever seed it began from. A link with another
    seed in it opens a visit: a fresh copy of that layout, kept in its own slot, which never
    touches the home one unless it is made home. The old per-seed save becomes the home. */
-const homeSave = store('toy-train-home-v1', {
-  was: ['toy-train-save-v5', 'toy-train-save-v4', 'toy-train-save-v3', 'toy-train-save-v2', 'toy-train-save-v1'],
+const homeSave = store('pocket-express-home-v1', {
+  was: ['toy-train-home-v1', 'toy-train-save-v5', 'toy-train-save-v4', 'toy-train-save-v3', 'toy-train-save-v2', 'toy-train-save-v1'],
 });
-const visitSave = store('toy-train-visit-v1');
+const visitSave = store('pocket-express-visit-v1', { was: ['toy-train-visit-v1'] });
 let mode = 'home', seedNow = null;
-const audio = createAudio('toy-train-sound');
+const audio = createAudio('toy-train-sound'); // its Toy Train key, kept so the sound setting survives the rename
 
 // ---------- the scene ----------
 let renderer = null;

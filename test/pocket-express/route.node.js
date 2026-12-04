@@ -4,7 +4,7 @@
    from the nose along `prev[0]` puts the carriages on the other line, several units away.
    Drive across such a join and check every vehicle still sits on the route the nose took,
    both live and after the position has been saved and restored. */
-import { createTrain, poseOn, along, CARS, COUPLING } from '../../toy-train/sim.js';
+import { createTrain, poseOn, along, CARS, COUPLING } from '../../pocket-express/sim.js';
 
 const SEED = 111;
 const BRANCH = { id: 1, baseId: 0, d: 24, side: 1, length: 32, path: [{ length: 16, turn: 1 }, { length: 16, turn: 0 }], active: false };

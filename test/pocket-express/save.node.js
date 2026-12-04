@@ -4,7 +4,7 @@
    saves back identical, at rest with the throttle shut, and the two then run on alike under
    the same driving. The same save offered to another seed's table is ignored (its position
    would mean nothing there), and so is a damaged one. */
-import { createTrain } from '../../toy-train/sim.js';
+import { createTrain } from '../../pocket-express/sim.js';
 
 const DT = 1 / 60;
 const run = (tt, secs, throttle) => { tt.setThrottle(throttle); for (let i = 0; i < secs * 60; i++) tt.step(DT); };

@@ -56,7 +56,7 @@ module.exports = {
     canvas: 'canvas.gl',
     settle: 4000,
   },
-  'toy-train': {
+  'pocket-express': {
     canvas: '#screen',
     drive: `const T = window.__train, { camera, controls } = T.three;
       const c = T.cars[0].position;

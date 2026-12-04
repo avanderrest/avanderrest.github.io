@@ -1,4 +1,4 @@
-/* Toy Train: every model, built in code.
+/* Pocket Express: every model, built in code.
 
    Nothing here is loaded from a file. Each model is a THREE.Group of boxes and cylinders
    with flat shading and a colour from PAL, like painted wooden toys. Sizes are in the

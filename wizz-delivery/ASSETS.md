@@ -146,6 +146,6 @@ samples), so it travels with the models. The ground is not a model: `bakeGround(
 `view.js` paints the town's streets, gardens and courts from her sheets into one picture
 that is laid flat. Signal heads, benches, round trees and bushes are boxes and balls.
 
-`vendor/three/` is three.js r186 (MIT): `three.module.min.js` as in Toy Train, plus
+`vendor/three/` is three.js r186 (MIT): `three.module.min.js` as in Pocket Express, plus
 `addons/loaders/GLTFLoader.js` and the two `addons/utils/` files it imports, unmodified
 from `examples/jsm/` of `three@0.186.1`.

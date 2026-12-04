@@ -8,7 +8,7 @@
    cannot be moved or removed. Couple, with the van standing a few units behind the train,
    slides the van up and joins it; Uncouple at that coupling leaves it standing again.
    Reversing into a wagon couples it at any speed. Remove takes things away. */
-import { createTrain, poseOn, along } from '../../toy-train/sim.js';
+import { createTrain, poseOn, along } from '../../pocket-express/sim.js';
 
 const DT = 1 / 60;
 

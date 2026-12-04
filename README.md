@@ -48,8 +48,8 @@ front page agree. The game folders:
 
 `backing-band`, `blackout`, `donut-works`, `hearthvale`, `hollowmarch`,
 `image-studio`, `lantern-deep`, `letters-to-ashfield`, `machine-imaginaire`, `marble-run`,
-`my-little-kitchen`, `neon-roll`, `physics-playground`, `pocket-pal`, `route-builder`,
-`the-wizards-muddle`, `tithe`, `toy-racers`, `toy-train`, `wax-and-wane`,
+`my-little-kitchen`, `neon-roll`, `physics-playground`, `pocket-express`, `pocket-pal`, `route-builder`,
+`the-wizards-muddle`, `tithe`, `toy-racers`, `wax-and-wane`,
 `willow-mere`, `wizz-delivery`
 
 Plus `photo-splats/`, the photo gallery.

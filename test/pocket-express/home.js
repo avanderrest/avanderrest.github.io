@@ -8,7 +8,7 @@ const T = window.__train;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const problems = [], check = (ok, message) => { if (!ok) problems.push(message); };
 const $ = (id) => document.getElementById(id);
-const homeKey = 'toy-train-home-v1';
+const homeKey = 'pocket-express-home-v1';
 const readHome = () => JSON.parse(localStorage.getItem(homeKey) || 'null');
 
 try {

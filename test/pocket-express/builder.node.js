@@ -2,7 +2,7 @@
 
    Exercise the editor verbs directly so the track graph and save data are checked without
    depending on camera position or pointer coordinates. */
-import { createTrain, poseOn, along } from '../../toy-train/sim.js';
+import { createTrain, poseOn, along } from '../../pocket-express/sim.js';
 
 export default function () {
   const problems = [], events = [];

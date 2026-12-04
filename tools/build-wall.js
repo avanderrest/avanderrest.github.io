@@ -104,6 +104,7 @@ function check(tiles) {
         if (exists(thumbOf(slug)) && !imageSize(path.join(ROOT, thumbOf(slug)))) problems.push(`cannot read the size of ${thumbOf(slug)}`);
       }
       if (t.moving) need(`images/thumbs/${slug}.webp`, 'moving thumbnail');
+      if (t.app && t.img) need(t.img, 'picture');
       const poster = t.game && posterOf(slug);
       if (poster && !imageSize(path.join(ROOT, poster))) problems.push(`cannot read the size of ${poster}`);
     } else if (t.toy) {
@@ -170,6 +171,8 @@ function playCard(t, extra = '') {
   if (t.clip) inner = `<video src="${esc(t.clip)}" poster="${esc(t.img)}" autoplay muted loop playsinline preload="metadata" aria-hidden="true"></video>`;
   else if (t.live) inner = `<canvas class="mi-tile-canvas" id="mi-tile-canvas" width="760" height="475" aria-hidden="true"></canvas>`;
   else if (t.moving) inner = `<picture><source srcset="images/thumbs/${t.app}.webp" type="image/webp" media="(prefers-reduced-motion: no-preference)"><img src="${thumbOf(t.app)}" alt="" loading="lazy"></picture>`;
+  // an app may name its own picture: a 3:4 poster shows from its top, where its title is
+  else if (t.img) inner = `<img class="sb-poster" src="${esc(t.img)}" alt="" loading="lazy">`;
   else inner = `<img src="${thumbOf(t.app)}" alt="" loading="lazy">`;
   const href = t.clip ? t.photo : `${t.app}/index.html`;
   return `<a class="sb-play${extra}" href="${esc(href)}" aria-label="${label}" title="${label}" style="${style}"><span class="sb-toybox">${inner}</span></a>`;

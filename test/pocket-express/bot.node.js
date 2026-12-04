@@ -11,7 +11,7 @@
    one step and the next. That is what breaks if a piece joins badly or the walk back along
    the track from the nose goes wrong. (This will become the delivery round once there are
    stations and cargo.) */
-import { createTrain, TOP_SPEED, CARS, COUPLING } from '../../toy-train/sim.js';
+import { createTrain, TOP_SPEED, CARS, COUPLING } from '../../pocket-express/sim.js';
 
 const DT = 1 / 60, LIMIT = 180;
 

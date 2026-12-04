@@ -99,12 +99,12 @@ export default {
     },
   },
 
-  // ---------- Toy Train: painted wooden letters, each a different toy colour ----------
-  'toy-train': {
+  // ---------- Pocket Express: painted wooden letters, each a different toy colour ----------
+  'pocket-express': {
     fonts: ['100px "Titan One"', '600 30px Fredoka'],
     async draw(host, { plate }) {
-      img(host, plate(), 'left:0;top:0;width:100%;height:100%;object-fit:cover;object-position:50% 100%');
-      box(host, 'inset:0;background:linear-gradient(180deg,#bfe3f2 0%,rgba(205,234,245,.9) 24%,rgba(220,240,248,0) 44%)');
+      img(host, plate(), 'left:0;top:-240px;width:100%;height:calc(100% + 240px);object-fit:cover;object-position:50% 100%');
+      box(host, 'inset:0;background:linear-gradient(180deg,#bfe3f2 0%,rgba(205,234,245,.9) 16%,rgba(220,240,248,0) 30%)');
       const svg = sheet(host);
       const toy = ['#e63b2e', '#f6b51e', '#2f7fd8', '#3aa65a', '#e63b2e', '#f6b51e'];
       const common = {
@@ -112,8 +112,8 @@ export default {
         extrude: { depth: 10, dx: 0.6, dy: 1, from: '#1f2a44', to: '#0d1426' },
         shadow: { dy: 8, blur: 8, color: 'rgba(20,30,60,.35)' }, sheen: 0.45,
       };
-      lettering(svg, { ...common, text: 'Toy', x: 360, y: 158, size: 150, letters: toy, rotate: [-7, 4, -3], bounce: [0, -8, 2] });
-      lettering(svg, { ...common, text: 'Train', x: 360, y: 300, width: 540, letters: toy.slice(2).concat(toy), rotate: [5, -4, 6, -5, 4], bounce: [0, 6, -4, 5, -2] });
+      lettering(svg, { ...common, text: 'Pocket', x: 360, y: 104, size: 104, letters: toy, rotate: [-7, 4, -3], bounce: [0, -8, 2] });
+      lettering(svg, { ...common, text: 'Express', x: 360, y: 200, width: 400, letters: toy.slice(2).concat(toy), rotate: [5, -4, 6, -5, 4], bounce: [0, 6, -4, 5, -2] });
       line(host, 'lay the track &middot; run the line', 'bottom:40px;font:600 32px Fredoka;color:#fff;text-shadow:0 3px 0 #1f2a44,0 0 14px rgba(0,0,0,.4)');
     },
   },
@@ -122,8 +122,8 @@ export default {
   'willow-mere': {
     fonts: ['italic 800 100px "Fraunces Variable"', '30px "Patrick Hand"'],
     async draw(host, { plate }) {
-      img(host, plate(), 'left:0;top:0;width:100%;height:100%;object-fit:cover;object-position:50% 80%');
-      box(host, 'inset:0;background:linear-gradient(180deg,rgba(246,241,226,.96) 0%,rgba(246,241,226,.82) 25%,rgba(246,241,226,0) 44%)');
+      img(host, plate(), 'left:0;top:-240px;width:100%;height:calc(100% + 240px);object-fit:cover;object-position:50% 80%');
+      box(host, 'inset:0;background:linear-gradient(180deg,rgba(246,241,226,.96) 0%,rgba(246,241,226,.82) 17%,rgba(246,241,226,0) 30%)');
       box(host, 'inset:0;background:radial-gradient(ellipse at 50% 55%,transparent 60%,rgba(20,40,38,.35) 100%)');
       const svg = sheet(host);
       const common = {
@@ -131,11 +131,11 @@ export default {
         fill: ['#2f6f66', '#1d4a44'], outline: [[14, '#f6f1e2']],
         shadow: { dy: 5, blur: 7, color: 'rgba(20,50,45,.35)' },
       };
-      lettering(svg, { ...common, text: 'Waterway', x: 350, y: 132, width: 560 });
-      lettering(svg, { ...common, text: 'Wanderer', x: 380, y: 236, width: 560 });
+      lettering(svg, { ...common, text: 'Waterway', x: 345, y: 88, width: 400 });
+      lettering(svg, { ...common, text: 'Wanderer', x: 375, y: 162, width: 400 });
       // a ripple under the title
-      svg.insertAdjacentHTML('beforeend', `<path d="M180 272 q22 -12 44 0 t44 0 t44 0 t44 0 t44 0 t44 0 t44 0 t44 0" fill="none" stroke="#2f6f66" stroke-width="4" stroke-linecap="round" opacity=".7"/>`);
-      line(host, 'row the mere &middot; bring the ducklings home', 'top:290px;font:31px "Patrick Hand";color:#1d4a44');
+      svg.insertAdjacentHTML('beforeend', `<path d="M236 188 q22 -12 44 0 t44 0 t44 0 t44 0 t44 0 t44 0" fill="none" stroke="#2f6f66" stroke-width="4" stroke-linecap="round" opacity=".7"/>`);
+      line(host, 'row the mere &middot; bring the ducklings home', 'top:198px;font:26px "Patrick Hand";color:#1d4a44');
     },
   },
 
@@ -146,14 +146,14 @@ export default {
       box(host, 'inset:0;background:#fbe3ea url(/donut-works/images/paper-grain.jpg);background-size:360px;background-blend-mode:multiply');
       box(host, 'inset:0;background:repeating-linear-gradient(90deg,rgba(244,143,177,.22) 0 40px,transparent 40px 80px)');
       // the factory, in a window
-      const win = box(host, 'left:70px;top:350px;width:580px;height:550px;border-radius:34px;overflow:hidden;border:10px solid #fff;box-shadow:0 0 0 6px #5b3a1e,0 18px 30px rgba(91,58,30,.4);transform:rotate(-2deg)');
-      img(win, plate(), 'width:100%;height:100%;object-fit:cover;object-position:50% 60%');
+      const win = box(host, 'left:70px;top:252px;width:580px;height:660px;border-radius:34px;overflow:hidden;border:10px solid #fff;box-shadow:0 0 0 6px #5b3a1e,0 18px 30px rgba(91,58,30,.4);transform:rotate(-2deg)');
+      img(win, plate(), 'width:112%;height:112%;margin:-9% 0 0 -6%;object-fit:cover;object-position:50% 60%');
       const svg = sheet(host);
       const r = rand(11);
       const cols = ['#ffffff', '#5fb8e8', '#f2dd63', '#a7ddb8', '#ff7aa8', '#c8323c'];
       const sprinkles = (id, size) => {
         let s = '';
-        for (let i = 0; i < 160; i++) s += `<rect x="${(r() * 720).toFixed(0)}" y="${(40 + r() * 300).toFixed(0)}" width="${(size * 0.09).toFixed(1)}" height="${(size * 0.032).toFixed(1)}" rx="${(size * 0.016).toFixed(1)}" fill="${cols[i % cols.length]}" transform="rotate(${(r() * 180).toFixed(0)} ${(r() * 720).toFixed(0)} ${(40 + r() * 300).toFixed(0)})"/>`;
+        for (let i = 0; i < 160; i++) s += `<rect x="${(r() * 720).toFixed(0)}" y="${(30 + r() * 200).toFixed(0)}" width="${(size * 0.09).toFixed(1)}" height="${(size * 0.032).toFixed(1)}" rx="${(size * 0.016).toFixed(1)}" fill="${cols[i % cols.length]}" transform="rotate(${(r() * 180).toFixed(0)} ${(r() * 720).toFixed(0)} ${(30 + r() * 200).toFixed(0)})"/>`;
         return s;
       };
       const common = {
@@ -162,11 +162,11 @@ export default {
         extrude: { depth: 9, dx: 0, dy: 1, from: '#c8843a', to: '#8a5124' },
         shadow: { dy: 8, blur: 8, color: 'rgba(91,58,30,.35)' }, sheen: 0.5, inside: sprinkles,
       };
-      lettering(svg, { ...common, text: 'Donut', x: 360, y: 150, width: 470, arc: 700 });
-      lettering(svg, { ...common, text: 'Works', x: 360, y: 272, width: 450 });
-      const donuts = [['pink', 6, 330, -14, 160], ['choc', 560, 300, 18, 150], ['lemon', -6, 770, 10, 150], ['blue', 572, 800, -16, 160], ['raspberry', 580, 560, 8, 120], ['mint', 8, 560, -6, 118]];
+      lettering(svg, { ...common, text: 'Donut', x: 360, y: 104, width: 340, arc: 600 });
+      lettering(svg, { ...common, text: 'Works', x: 360, y: 192, width: 330 });
+      const donuts = [['pink', 4, 40, -14, 140], ['choc', 576, 30, 18, 130], ['lemon', -6, 770, 10, 150], ['blue', 572, 800, -16, 160], ['raspberry', 590, 520, 8, 120], ['mint', 8, 500, -6, 118]];
       for (const [k, x, y, rot, s] of donuts) img(host, plate('donut-' + k), `left:${x}px;top:${y}px;width:${s}px;height:${s}px;transform:rotate(${rot}deg);filter:drop-shadow(0 6px 6px rgba(91,58,30,.35))`);
-      line(host, 'belts, fryers &amp; very silly orders', 'top:298px;font:30px "Patrick Hand";color:#5b3a1e');
+      line(host, 'belts, fryers &amp; very silly orders', 'top:212px;font:26px "Patrick Hand";color:#5b3a1e');
     },
   },
 

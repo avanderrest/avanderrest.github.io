@@ -6,7 +6,7 @@
    the piece's first predecessor: drive off a rejoining siding onto the main line, reverse,
    and every vehicle must be back on the siding. And a train stopped at a buffer stays there
    going forward but backs out when reversed. */
-import { createTrain, poseOn, CARS, COUPLING } from '../../toy-train/sim.js';
+import { createTrain, poseOn, CARS, COUPLING } from '../../pocket-express/sim.js';
 
 const DT = 1 / 60;
 const BRANCH = { id: 1, baseId: 0, d: 24, side: 1, length: 32, path: [{ length: 16, turn: 1 }, { length: 16, turn: 0 }], active: false };
