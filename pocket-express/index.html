@@ -43,13 +43,18 @@
 
     <aside class="tt-builder" id="tt-builder" aria-label="Layout tools">
       <h2>Build</h2>
+      <!-- the keys R (with Track) and Esc (while moving), as buttons, shown only when they apply -->
+      <button class="tt-extra" type="button" id="tt-flip" title="Flip which way a new siding curves (R)" hidden>Flip curve</button>
+      <button class="tt-extra" type="button" id="tt-move-back" title="Put it back where it was (Esc)" hidden>Put it back</button>
+      <div class="tt-tools">
       <button class="tt-tool" type="button" data-tool="track" aria-pressed="false">Track</button>
       <button class="tt-tool" type="button" data-tool="station" aria-pressed="false">Station</button>
-      <button class="tt-tool" type="button" data-tool="cargo" aria-pressed="false">Cargo station</button>
+      <button class="tt-tool" type="button" data-tool="cargo" aria-pressed="false" aria-label="Cargo station">Cargo<span class="tt-long"> station</span></button>
       <button class="tt-tool" type="button" data-tool="business" aria-pressed="false">Business</button>
       <button class="tt-tool" type="button" data-tool="building" aria-pressed="false">Building</button>
       <button class="tt-tool" type="button" data-tool="wagon" aria-pressed="false">Wagon</button>
       <button class="tt-tool" type="button" data-tool="delete" aria-pressed="false">Delete</button>
+      </div>
       <p id="tt-builder-status" role="status" aria-live="polite">Choose a tool, or click a switch lever to change its route.</p>
     </aside>
 
@@ -97,10 +102,11 @@
           Throw it while running and the train slows to a stand, then sets off the other way, back along the route it came by.
           It is how you back out of a siding's dead end.</li>
         <li><b>Whistle.</b> The button, or <kbd>H</kbd>.</li>
-        <li><b>Look around (Table).</b> Drag to turn the view, pinch or scroll to zoom. Use <kbd>W</kbd>/<kbd>A</kbd>/<kbd>S</kbd>/<kbd>D</kbd> or arrow keys to slide the camera while building too. In <b>Driver</b>/<b>Passenger</b>, <kbd>W</kbd>/<kbd>S</kbd> (or arrows) control the throttle and <kbd>A</kbd>/<kbd>D</kbd> are free for looking around by drag.</li>
+        <li><b>Look around (Table).</b> Drag to turn the view, pinch or scroll to zoom. Slide two fingers, or drag with the
+          right mouse button (or the pen's barrel button), to move across the table. Use <kbd>W</kbd>/<kbd>A</kbd>/<kbd>S</kbd>/<kbd>D</kbd> or arrow keys to slide the camera while building too. In <b>Driver</b>/<b>Passenger</b>, <kbd>W</kbd>/<kbd>S</kbd> (or arrows) control the throttle and <kbd>A</kbd>/<kbd>D</kbd> are free for looking around by drag.</li>
         <li><b>Build.</b> Choose <b>Add track</b> and drag from any point along a straight to lay a siding, or from a siding's end to
           extend it. Move left or right as you drag to turn the track. Pull back to remove pieces and release to keep them.
-          The train pauses while placing track. Press <kbd>R</kbd> to flip which way a new siding curves. Click a switch lever to change the route.
+          The train pauses while placing track. <b>Flip curve</b> (or <kbd>R</kbd>) flips which way a new siding curves. Click a switch lever to change the route.
           <b>Add tree</b> plants on clear grass. <b>Add station</b> shows a ghost platform beside the nearest track, on whichever side
           of it you point; click to place it. A train that stops beside it picks up and sets down passengers.
           <b>Delete</b> removes a branch, station or scenery.</li>
@@ -116,7 +122,11 @@
           will not fit) until you click. Click anything you have put down, with no tool chosen, to select it: <b>Move</b>
           (<kbd>M</kbd>) lifts it to put down somewhere else, <b>Rotate</b> (<kbd>R</kbd>) gives a building a quarter
           turn or moves a station or business to the other side of the track, and <b>Delete</b> takes it away.
-          <kbd>Esc</kbd> lets go.</li>
+          <kbd>Esc</kbd> lets go, and <b>Put it back</b> (or <kbd>Esc</kbd>) leaves a moved thing where it was.</li>
+        <li><b>On a touch screen.</b> A finger acts on a tap, so a drag always turns the view and two fingers always
+          pinch and slide it. With a tool chosen, tap once to see where the thing will go, and tap its ghost to put it
+          down. Lay track by dragging from the track; while moving something, drag it with a finger and let go to put
+          it down. A pen hovers like a mouse and puts things down at once.</li>
         <li><b>Couple and uncouple.</b> Click your train or a wagon: <b>Couple</b> joins it to a train or wagon standing
           within a few units of either end, and <b>Uncouple</b> splits it at the coupling you clicked nearest.</li>
         <li><b>Passengers.</b> Stop a coach beside a <b>Station</b> and people board, each for another station; the lamp

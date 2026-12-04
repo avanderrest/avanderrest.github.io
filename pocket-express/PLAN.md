@@ -125,13 +125,27 @@ sixpence when you want to.
   looks round from the seat and the driving controls work as ever. Table comes back to where
   the camera was left.
 
+- **Fingers act on a tap** (2026-12-04). A mouse or pen presses at once, but a finger's press
+  may start a drag that turns the table or a two-finger pinch, so it only acts when lifted where
+  it landed, quickly, with no second finger down (`fingerDown` / `fingerTap` in `view.js`). With
+  a placing tool the first tap shows the ghost there and a tap on the ghost puts it down (a pen
+  hovers, so it needs one). Laying track starts as the finger lands on the track; anywhere else
+  the drag turns the view, and a second finger cancels the track. A moved thing follows the
+  finger and lands where it lifts. Every key has a button: *Flip curve* (R) shows with Track
+  and *Put it back* (Esc) while moving; the help line reads "Tap" after a finger. On an
+  upright phone the tools are one sliding row under the readout; on a phone on its side they
+  are two to a row down the right (Delete in reach, "Cargo station" shortened to "Cargo"),
+  with everything else beside them, and the table is framed tighter there (`SHORT_STAGE`):
+  fitted to the band left of the tools, its near edge allowed to run behind the driving card. `test/pocket-express/touch.js`.
+
 ## Art bible
 
 - **Projection:** a real 3D scene, perspective camera at 38 degrees, orbiting the middle
   of what is built (`layout.box`). The table view is fitted into the clear band between the
   readouts and the controls card, both measured, and the picture is shifted to sit in the
-  middle of that band (`setViewOffset`), so a short, wide window still shows everything. Drag turns it, pinch or wheel zooms, `W`/`A`/`S`/`D` or arrow keys pan; it
-  cannot go under the layout. The two riding views are 62 degrees, from a point fixed in the
+  middle of that band (`setViewOffset`), so a short, wide window still shows everything. Drag turns it, pinch or wheel zooms; two fingers, a right-button drag (the pen's barrel
+  button) or `W`/`A`/`S`/`D` and the arrow keys slide it along the grass, never more than 10
+  past what is built (`keepTableNear`); it cannot go under the layout. The two riding views are 62 degrees, from a point fixed in the
   vehicle (`POV` in `view.js`), with a slight bob at speed.
 - **Carriage interiors & windows:** Carriages are built with open window cutouts along the
   sides and wooden bench seats inside so passengers are visible from outside and from the

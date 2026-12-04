@@ -471,3 +471,106 @@ kbd {
   border-radius: 6px;
   background: #fff;
 }
+
+/* ---------- fingers and small screens ---------- */
+/* The page runs under a notch (viewport-fit=cover), so the bar keeps clear of one. */
+.topbar {
+  padding-top: max(8px, env(safe-area-inset-top));
+  padding-left: max(12px, env(safe-area-inset-left));
+  padding-right: max(12px, env(safe-area-inset-right));
+}
+
+/* Flip curve (Track's R) and Put it back (Esc while moving): shown only when they apply,
+   under the tools. */
+.tt-tools { display: grid; gap: inherit; }
+.tt-extra {
+  order: 1;
+  min-height: 44px;
+  padding: 6px 8px;
+  border: 1px dashed var(--green);
+  border-radius: 10px;
+  background: #eef5ef;
+  color: var(--green);
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+#tt-builder-status { order: 2; }
+#tt-builder-status:empty { display: none; }
+
+/* An upright phone: the tools are one row along the top, sliding sideways, with the line of
+   help under them, so the middle of the table is left clear. */
+@media (max-width: 520px) {
+  .tt-builder {
+    top: 62px;
+    left: 8px;
+    right: 8px;
+    width: auto;
+    transform: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 6px;
+  }
+  .tt-builder h2 { display: none; }
+  .tt-extra { order: 0; flex: 0 0 auto; padding-inline: 10px; }
+  .tt-tools {
+    display: flex;
+    flex: 1 1 0;
+    min-width: 0;
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .tt-tools::-webkit-scrollbar { display: none; }
+  .tt-tool { flex: 0 0 auto; padding-inline: 12px; }
+  #tt-builder-status { flex: 1 1 100%; margin: 0 4px 2px; }
+  .tt-note, .tt-visit { top: 166px; }
+}
+
+/* A phone on its side (and any short, wide window): one slim bar, and the tools a column
+   down the right that scrolls, with the readout, views, tray and driving card beside it
+   rather than under it. */
+@media (max-height: 500px) and (min-width: 521px) {
+  .topbar { padding-top: max(4px, env(safe-area-inset-top)); padding-bottom: 4px; }
+  .topbar h1 { font-size: 1.05rem; }
+  .tiny .long { display: none; }
+  .tiny .short { display: inline; }
+  .tt-builder {
+    top: 8px;
+    max-height: calc(100% - 16px);
+    right: max(8px, env(safe-area-inset-right));
+    transform: none;
+    overflow-y: auto;
+    align-content: start;
+    gap: 4px;
+    padding: 6px;
+  }
+  .tt-builder h2 { display: none; }
+  /* two to a row, so every tool, Delete included, is in reach without scrolling */
+  .tt-builder { width: 176px; }
+  .tt-tools { grid-template-columns: 1fr 1fr; gap: 4px; }
+  .tt-tool { padding-inline: 4px; font-size: 0.82rem; }
+  .tt-tool .tt-long { display: none; }
+  .tt-pax-word { display: none; }
+  .tt-hud { top: 8px; left: max(8px, env(safe-area-inset-left)); max-width: calc(100% - 470px); }
+  .tt-views { top: 8px; right: calc(max(8px, env(safe-area-inset-right)) + 184px); }
+  .tt-controls, .tt-tray {
+    left: max(8px, env(safe-area-inset-left));
+    right: calc(max(8px, env(safe-area-inset-right)) + 184px);
+    width: auto;
+    transform: none;
+  }
+  .tt-controls { bottom: max(8px, env(safe-area-inset-bottom)); padding: 6px; }
+  .tt-btn { min-height: 46px; }
+  .tt-tray { bottom: calc(max(8px, env(safe-area-inset-bottom)) + 66px); }
+  .tt-note { top: 60px; }
+  .tt-visit { top: 60px; }
+}
+
+/* on any touch screen a tool stays a finger's size, even where a short window slims them */
+@media (any-pointer: coarse) {
+  .tt-tool, .tt-extra { min-height: 44px; }
+}

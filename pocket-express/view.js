@@ -40,9 +40,36 @@ const TESTING_UNLOCK_ALL = true;
 const UNLOCK_ALL = TESTING_UNLOCK_ALL && !/[?&#]earn\b/.test(location.search + location.hash);
 const NOTE_TIME = 4500;                         // ms a note stays up
 const LEVER = 0.45;                             // how far the reverser lever leans, radians
+const TAP_SLOP = 10;                            // css px a finger may wander and still be a tap
+const TAP_TIME = 600;                           // ms a tap may last
+const ARM_REACH = 40;                           // css px from the ghost that a second tap puts it down
+const SHORT_STAGE = 420;                        // css px: a table this short is framed tighter (a phone on its side)
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('screen'), stage = $('stage'), slider = $('throttle');
+/* The builder's line of help is written for a mouse ("Click beside the track…"). On a touch
+   screen, or after the last press was a finger, it reads "Tap" instead, and the few lines that
+   name a key name the button. Every line goes through this one setter, so none is missed. */
+const anyCoarse = matchMedia('(any-pointer: coarse)');
+let lastPointer = '';                           // the pointerType of the last press anywhere
+const touchWords = () => (lastPointer ? lastPointer === 'touch' : anyCoarse.matches);
+window.addEventListener('pointerdown', (e) => { if (e.pointerType) lastPointer = e.pointerType; }, true);
+function forFingers(text) {
+  if (!touchWords()) return text;
+  return String(text)
+    .replace('Press R to flip sides.', 'Flip curve turns it the other way.')
+    .replace('Move the pointer to where it should go, and click to put it down. Esc puts it back.',
+      'Drag it with a finger to where it should go and let go to put it down, or Put it back.')
+    .replace(/\bClick\b/g, 'Tap').replace(/\bclick\b/g, 'tap').replace(/\bclicked\b/g, 'tapped');
+}
+{
+  const el = $('tt-builder-status'), text = Object.getOwnPropertyDescriptor(Node.prototype, 'textContent');
+  Object.defineProperty(el, 'textContent', {
+    get() { return text.get.call(this); },
+    set(v) { text.set.call(this, forFingers(v)); },
+  });
+  el.textContent = el.textContent;              // the opening line, in the right words
+}
 /* One home railway that keeps growing, whatever seed it began from. A link with another
    seed in it opens a visit: a fresh copy of that layout, kept in its own slot, which never
    touches the home one unless it is made home. The old per-seed save becomes the home. */
@@ -74,7 +101,11 @@ if (renderer) {
 }
 
 const controls = new OrbitControls(camera, canvas);
-controls.enablePan = false;
+// Two fingers slide the table about as they pinch, and so does a right-button (or pen barrel
+// button) drag: the only other way to move across it was W/A/S/D. It slides along the grass,
+// never up into the sky, and never so far that the layout is lost (keepTableNear below).
+controls.enablePan = true;
+controls.screenSpacePanning = false;
 controls.mouseButtons.MIDDLE = THREE.MOUSE.ROTATE;
 controls.enableDamping = true;
 controls.minPolarAngle = 0.15;
@@ -84,6 +115,14 @@ let zoomed = false;                             // once she has zoomed, a resize
 let view = 'table';
 canvas.addEventListener('wheel', () => { if (view === 'table') zoomed = true; }, { passive: true });
 canvas.addEventListener('touchstart', (e) => { if (view === 'table' && e.touches.length > 1) zoomed = true; }, { passive: true });
+// a slide may wander off, but the point looked at stays within a short walk of what is built
+function keepTableNear() {
+  if (!sim || view !== 'table') return;
+  const { x0, x1, z0, z1 } = sim.layout.box, m = 10, t = controls.target;
+  const dx = Math.min(x1 + m, Math.max(x0 - m, t.x)) - t.x, dz = Math.min(z1 + m, Math.max(z0 - m, t.z)) - t.z;
+  if (dx || dz) { t.x += dx; t.z += dz; camera.position.x += dx; camera.position.z += dz; }
+}
+controls.addEventListener('change', keepTableNear);
 
 // ---------- one layout ----------
 let sim = null, world = null, cars = [], fit = 60;
@@ -327,22 +366,33 @@ function frame(reset, refitCamera = true) {
   const box = stage.getBoundingClientRect();
   const ndcY = (px) => 1 - 2 * (px - box.top) / (box.height || 1);
   const card = $('tt-controls').getBoundingClientRect(), readout = document.querySelector('.tt-hud').getBoundingClientRect();
-  const top = readout.height ? Math.min(0.92, ndcY(readout.bottom) - 0.03) : 0.86;
-  const bottom = card.height ? Math.min(top - 0.6, ndcY(card.top) + 0.04) : -0.7;
+  // on an upright phone the tools are a row across the top, so the band starts under them
+  const tools = $('tt-builder').getBoundingClientRect();
+  const under = tools.width > box.width * 0.6 ? Math.max(readout.bottom, tools.bottom) : readout.bottom;
+  const top = readout.height ? Math.min(0.92, ndcY(under) - 0.03) : 0.86;
+  /* A short window (a phone on its side) has too little height between the readout and the
+     card to show the layout at any size, so there the near edge may run down behind the card
+     (zooming in), and the band stops short of the tool column down the right. */
+  const short = box.height < SHORT_STAGE;
+  const bottom = short ? -0.9 : card.height ? Math.min(top - 0.6, ndcY(card.top) + 0.04) : -0.7;
+  const ndcX = (px) => 2 * (px - box.left) / (box.width || 1) - 1;
+  const right = short && tools.width && tools.height > box.height * 0.5 ? Math.max(0, ndcX(tools.left) - 0.03) : 0.95;
+  const left = -0.95;
   camera.clearViewOffset();
   let span = null;
   const fits = (dist) => {
     camera.position.copy(controls.target).addScaledVector(off.normalize(), dist);
     camera.lookAt(controls.target);
     camera.updateMatrixWorld();
-    let lowY = Infinity, highY = -Infinity;
+    let lowX = Infinity, highX = -Infinity, lowY = Infinity, highY = -Infinity;
     for (const x of [x0 - 1.5, x1 + 1.5]) for (const z of [z0 - 1.5, z1 + 1.5]) {
       corner.set(x, 0, z).project(camera);
-      if (Math.abs(corner.x) > 0.95) return false;
+      if (!short && Math.abs(corner.x) > 0.95) return false;
+      lowX = Math.min(lowX, corner.x); highX = Math.max(highX, corner.x);
       lowY = Math.min(lowY, corner.y); highY = Math.max(highY, corner.y);
     }
-    span = { lowY, highY };
-    return highY - lowY <= top - bottom;
+    span = { lowX, highX, lowY, highY };
+    return highX - lowX <= right - left && highY - lowY <= top - bottom;
   };
   const here = off.length();
   let lo = 5, hi = 500;
@@ -350,6 +400,7 @@ function frame(reset, refitCamera = true) {
   fit = hi;
   fits(fit);
   pictureShift = ((top + bottom) - (span.lowY + span.highY)) / 2;   // in NDC, + moves the picture up
+  pictureShiftX = short ? ((left + right) - (span.lowX + span.highX)) / 2 : 0;   // in NDC, + moves it right
   controls.minDistance = 7;
   controls.maxDistance = fit * 1.35;
   scene.fog.near = fit * 1.8; scene.fog.far = fit * 4.5;     // blend the grass plane into the background
@@ -357,10 +408,10 @@ function frame(reset, refitCamera = true) {
   shiftPicture(w, h);
   controls.update();
 }
-let pictureShift = 0;
+let pictureShift = 0, pictureShiftX = 0;
 function shiftPicture(w, h) {
-  if (Math.abs(pictureShift) < 1e-4) camera.clearViewOffset();
-  else camera.setViewOffset(w, h, 0, pictureShift * h / 2, w, h);
+  if (Math.abs(pictureShift) < 1e-4 && Math.abs(pictureShiftX) < 1e-4) camera.clearViewOffset();
+  else camera.setViewOffset(w, h, -pictureShiftX * w / 2, pictureShift * h / 2, w, h);
 }
 const corner = new THREE.Vector3();
 new ResizeObserver(() => frame(false)).observe(stage);
@@ -569,6 +620,7 @@ for (const b of document.querySelectorAll('.tt-view')) b.addEventListener('click
 /* A ghost is a see-through copy of what is about to be put down, following the pointer:
    its own copies of the materials, so it can be faded and turned red where it will not fit. */
 let ghost = null;                                // { key, obj, mats }
+let armed = null;                                // { x, z }: where a finger's first tap showed the ghost
 const BLOCKED = new THREE.Color('#e0412f');
 function makeGhost(key, make) {
   if (ghost && ghost.key === key) return ghost.obj;
@@ -616,6 +668,7 @@ function showTrainGhost(key, kinds, preview) {
   tintGhost(!!preview.blocked);
 }
 function clearGhost() {
+  armed = null;
   if (!ghost) return;
   world.remove(ghost.obj);
   disposeTree(ghost.obj);
@@ -759,6 +812,7 @@ function startMove() {
   ring.visible = false;
   stage.classList.add('is-moving');
   hideMoving(true);
+  $('tt-move-back').hidden = false;
   $('tt-builder-status').textContent = 'Move the pointer to where it should go, and click to put it down. Esc puts it back.';
 }
 function hideMoving(hide) {
@@ -797,6 +851,7 @@ function putDown(e) {
   }
   const sel = moving;
   moving = null;
+  $('tt-move-back').hidden = true;
   reach.visible = false;
   stage.classList.remove('is-moving');
   clearGhost();
@@ -810,6 +865,7 @@ function cancelMove() {
   if (!moving) return;
   hideMoving(false);
   moving = null;
+  $('tt-move-back').hidden = true;
   stage.classList.remove('is-moving');
   clearGhost();
 }
@@ -953,9 +1009,17 @@ function setBuildTool(tool) {
     b.classList.toggle('on', active);
     b.setAttribute('aria-pressed', String(active));
   }
+  $('tt-flip').hidden = buildTool !== 'track';
   showTray();
   showToolHelp();
 }
+
+function flipCurve() {
+  branchSide *= -1;
+  $('tt-builder-status').textContent = `New siding curves ${branchSide > 0 ? 'left' : 'right'} from the track.`;
+}
+$('tt-flip').addEventListener('click', flipCurve);
+$('tt-move-back').addEventListener('click', () => { if (!moving) return; const was = moving; cancelMove(); select(was); });
 
 for (const b of document.querySelectorAll('.tt-tool')) {
   b.addEventListener('click', () => setBuildTool(buildTool === b.dataset.tool ? null : b.dataset.tool));
@@ -1061,7 +1125,9 @@ function finishTrackDrag(e, canceled = false) {
         : 'Siding added. Click its switch lever to change the route.';
 }
 
-canvas.addEventListener('pointerdown', (e) => {
+// A press on the table: put down what is being moved, throw a switch, or use the build tool.
+// A mouse or pen presses at once; a finger goes through fingerDown and fingerTap below.
+function pressTable(e) {
   if (view !== 'table' || e.button !== 0) return;
   if (moving) { e.preventDefault(); e.stopImmediatePropagation(); putDown(e); return; }
   rayFromPointer(e);
@@ -1072,9 +1138,8 @@ canvas.addEventListener('pointerdown', (e) => {
     return;
   }
   if (!buildTool) return;
-  e.preventDefault();
-  e.stopImmediatePropagation();
   if (buildTool === 'track') {
+    // a drag that does not start on the track turns the view instead
     const point = trackFromPointer(e);
     if (!point) return;
     const result = sim.beginTrackDrag(point.x, point.z);
@@ -1084,12 +1149,16 @@ canvas.addEventListener('pointerdown', (e) => {
         : 'Start the drag on a straight or at the end of a siding.';
       return;
     }
+    e.preventDefault();
+    e.stopImmediatePropagation();
     trackDrag = { pointerId: e.pointerId, start: point };
     if (e.isTrusted) canvas.setPointerCapture(e.pointerId);
     stage.classList.add('is-dragging-track');
     $('tt-builder-status').textContent = 'Drag to lay track. Pull back to remove pieces; release to keep it.';
     return;
   }
+  e.preventDefault();
+  e.stopImmediatePropagation();
   const point = groundFromPointer(e);
   if (!point) return;
 
@@ -1155,10 +1224,80 @@ canvas.addEventListener('pointerdown', (e) => {
       : result.type === 'business' ? `${BUSINESSES[result.kind].label} removed.`
         : result.type === 'wagons' ? 'Wagon taken off the track.' : 'Scenery removed.');
   }
-}, true);
+}
+
+/* Fingers. A finger's press may be the start of a drag to turn the table or of a two-finger
+   pinch and slide, so it only acts on a tap: lifted where it landed, quickly, with no second
+   finger down meanwhile. Where something is put down, the first tap shows its ghost there
+   and a second tap on the ghost puts it down (a tap anywhere else moves the ghost). Laying
+   track and moving a thing are drags already, so they start as the finger lands; a second
+   finger arriving cancels the track. A pen hovers like a mouse and presses at once. */
+const fingers = new Set();
+let tap = null;                                  // { id, x, y, t, multi }: the finger that may be a tap
+let movingFinger = null;                         // the finger dragging a moved thing about
+const isFinger = (e) => e.pointerType === 'touch';
+function fingerDown(e) {
+  if (e.isPrimary) fingers.clear();              // a first finger: forget any lift that was missed
+  fingers.add(e.pointerId);
+  if (fingers.size > 1) {
+    if (tap) tap.multi = true;
+    movingFinger = null;                         // the ghost waits where it is while the view moves
+    if (trackDrag) { cancelTrackDrag(); $('tt-builder-status').textContent = 'Track placement canceled.'; }
+    return;
+  }
+  if (view !== 'table') return;
+  if (moving) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    movingFinger = e.pointerId;
+    followPointer(e);
+    return;
+  }
+  if (buildTool === 'track') { pressTable(e); if (trackDrag) return; }
+  tap = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), multi: false };
+}
+function fingerUp(e, cancelled) {
+  if (!fingers.delete(e.pointerId)) return;
+  if (movingFinger === e.pointerId) {
+    movingFinger = null;
+    if (!cancelled && moving) putDown(e);
+    return;
+  }
+  const t = tap;
+  if (!t || t.id !== e.pointerId) return;
+  tap = null;
+  if (cancelled || t.multi || view !== 'table' || performance.now() - t.t > TAP_TIME ||
+    Math.hypot(e.clientX - t.x, e.clientY - t.y) > TAP_SLOP) return;
+  fingerTap(e);
+}
+function fingerTap(e) {
+  rayFromPointer(e);
+  const lever = buildTool !== 'delete' && buildRay.intersectObjects(switchTargets, false)[0];
+  if (lever) { pressAt = null; toggleSwitch(lever.object.userData.switchId); return; }
+  if (!buildTool || buildTool === 'track') return;   // with no tool, the tap selects (below)
+  pressAt = null;
+  if (buildTool === 'delete') { pressTable(e); return; }
+  if (armed && ghost) {
+    const p = new THREE.Vector3(armed.x, 0, armed.z).project(camera), r = canvas.getBoundingClientRect();
+    const sx = r.left + (p.x + 1) / 2 * r.width, sy = r.top + (1 - p.y) / 2 * r.height;
+    if (Math.hypot(e.clientX - sx, e.clientY - sy) < ARM_REACH) { armed = null; pressTable(e); return; }
+  }
+  hoverTable(e);
+  const at = ghost && groundFromPointer(e);
+  armed = at ? { x: at.x, z: at.z } : null;
+}
+canvas.addEventListener('pointerdown', (e) => { if (isFinger(e)) fingerDown(e); else pressTable(e); }, true);
+window.addEventListener('pointerup', (e) => { if (isFinger(e)) fingerUp(e, false); }, true);
+window.addEventListener('pointercancel', (e) => { if (isFinger(e)) fingerUp(e, true); }, true);
 
 window.addEventListener('pointermove', (e) => {
   if (placeTrackDrag(e)) return;
+  // a finger shows a ghost by tapping, not by passing over (its drags turn the view)
+  if (isFinger(e) && !(moving && e.pointerId === movingFinger)) return;
+  hoverTable(e);
+});
+// What the pointer is over: the ghost of what the tool would put down, or a switch lever.
+function hoverTable(e) {
   if (view !== 'table') { stage.classList.remove('is-switch-hover'); clearGhost(); return; }
   if (moving) { stage.classList.remove('is-switch-hover'); followPointer(e); return; }
   if (buildTool === 'station' || buildTool === 'cargo' || buildTool === 'business' || buildTool === 'building' || buildTool === 'wagon') {
@@ -1221,7 +1360,7 @@ window.addEventListener('pointermove', (e) => {
   } else {
     stage.classList.remove('is-switch-hover');
   }
-});
+}
 window.addEventListener('pointerup', (e) => finishTrackDrag(e));
 window.addEventListener('pointercancel', (e) => finishTrackDrag(e, true));
 canvas.addEventListener('pointerleave', () => {
@@ -1329,8 +1468,7 @@ window.addEventListener('keydown', (e) => {
     if (k === 'r' && buildTool !== 'track' && !e.repeat) { act('rotate'); e.preventDefault(); return; }
   }
   if (k === 'r' && view === 'table' && buildTool === 'track') {
-    branchSide *= -1;
-    $('tt-builder-status').textContent = `New siding curves ${branchSide > 0 ? 'left' : 'right'} from the track.`;
+    flipCurve();
     e.preventDefault();
     return;
   }
