@@ -10,7 +10,7 @@ R.pick('corridor'); R.tapCell(5, 10, true);
 R.pick('hall'); R.tapCell(3, 9, true);
 
 const people = [...document.querySelectorAll('.lr-person')].map((b) => b.dataset.npc);
-if (people.join(',') !== 'guard,royal,merchant,chef,librarian,blacksmith,maid')
+if (people.join(',') !== 'guard,royal,merchant,chef,librarian,blacksmith,maid,baker,farmer,innkeeper,tailor,bard,toymaker,child,gardener,painter,builder,stablehand')
   problems.push(`the People tab changed: ${people.join(',')}`);
 for (const role of ['king', 'queen', 'duke', 'baron'])
   if (people.includes(role)) problems.push(`${role} got its own button`);
@@ -53,7 +53,8 @@ for (const t of ['king', 'queen', 'duke', 'baron'])
 const figure = R.castle.group.getObjectByName('npc-royal');
 if (figure && figure.userData.variant !== royal.v) problems.push('the royal mesh wears a different crown');
 
-const floor = R.three.world.children[0] && R.three.world.children[0].children[0];
+const plate = R.three.world.getObjectByName('baseplate') || R.three.world.children[0];   // rebuilt when the land grows
+const floor = plate && plate.children[0];
 if (!floor || !(floor.scale.x > 1000)) problems.push('the green floor still has an edge');
 
 return JSON.stringify({

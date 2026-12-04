@@ -9,7 +9,7 @@
 
 import * as THREE from 'three';
 import { GRID, CELL, STOREY, UPPER, WALL, DOOR, PILLAR, STAIR_STEPS, STAIR_RUN, STAIR_WIDTH, STAIR_FOOT, STAIR_TURN, STAIR_TOP, STAIR_RAIL, LANDING_RISE } from './sim.js';
-import { PIECES, NPCS, ROYALS, footprint, DIRS, edgeInfo, secretInfo, seats, turn } from './pieces.js';
+import { PIECES, NPCS, ROYALS, HATS, footprint, DIRS, edgeInfo, secretInfo, seats, turn, townLayout } from './pieces.js';
 
 // ---------- constants ----------
 export const PAL = {
@@ -139,13 +139,14 @@ function vary(hex, k) { const c = new THREE.Color(hex); c.multiplyScalar(k); ret
 export const WALL_STYLE = {
   plaster: { body: '#e9e0ca', trim: PAL.wood, plate: true },
   paint: { body: '#b3c1a4', trim: PAL.wood, plate: false },
+  timber: { body: '#a8794e', trim: '#4a3324', plate: true },   // the tavern's dark oak boards
 };
 const wallStyle = (e) => (e.look && e.look !== 'brick' ? WALL_STYLE[e.look] : null);
 
 // ---------- the baseplate ----------
-export function baseplate() {
+export function baseplate(land = GRID) {
   const g = new THREE.Group();
-  const size = GRID * CELL;
+  const size = land * CELL;
   // The green ground runs on past the fog; only the castle is snapped to the grid.
   const plate = new THREE.Mesh(BOX, mat(PAL.plate));
   plate.scale.set(2000, 0.4, 2000);
@@ -479,6 +480,7 @@ export function buildCastle(L, pieces, npcs = [], floor = 0, idPrefix = '', abov
     person.position.set((n.x + 0.5) * CELL, FLOOR_T, (n.z + 0.5) * CELL);
     person.rotation.y = -(n.r & 3) * Math.PI / 2;
     person.userData.npc = n;              // the view keeps each person's behaviour by identity
+    if (n.hat != null) { setHatColour(person.userData.hat, n.hat); person.userData.hat.visible = true; }
     group.add(person);
   });
   for (const e of L.edges) if (!e.virtual) { cutState.set(edgeId(e), true); cut(edgeId(e), false); }
@@ -530,7 +532,7 @@ function furnishDeco(p, batch) {
 // What stands inside a piece. Kept low so the cutaway view still shows the room.
 function furnish(p, batch, L, top) {
   const cells = footprint(p.t, p.x, p.z, p.r);
-  if (PIECES[p.t].deco) { furnishDeco(p, batch); return; }
+  if (PIECES[p.t].deco) { if (p.t === 'field') furnishTown(p, batch); else furnishDeco(p, batch); return; }
   if (p.t === 'stairs') {
     // Everything from the corner winder up belongs to the storey above: it only appears
     // once that storey is revealed, so the deck cannot loom over a downstairs figure.
@@ -790,10 +792,244 @@ function furnish(p, batch, L, top) {
       }
     }
   }
+  if (townLayout(p.t, p.x, p.z, p.r, CELL)) furnishTown(p, batch);
   if (p.t === 'gate') {
     const c = cells[0], x = (c.x + 0.5) * CELL, z = (c.z + 0.5) * CELL;
     batch.add('g', boxAt(x, FLOOR_T + 0.01, z, 1.6, 0.02, 2.6), PAL.cloth);     // a red carpet in
   }
+}
+
+// The town's workshops. Only what never changes is drawn here; the loaves, mugs, hats,
+// flour sacks and crops come and go, so the view draws those (trades.js).
+function furnishTown(p, batch) {
+  const L = townLayout(p.t, p.x, p.z, p.r, CELL), n = L.n, a = L.along;
+  // a box `w` along the room's width, `d` deep towards the back wall
+  const box = (at, y, w, h, d, colour, owner = 'h') => {
+    const sx = Math.abs(a[0]) * w + Math.abs(n[0]) * d, sz = Math.abs(a[1]) * w + Math.abs(n[1]) * d;
+    batch.add(owner, boxAt(at.x, y, at.z, sx, h, sz), colour);
+  };
+  const off = (at, dn, da = 0) => ({ x: at.x + n[0] * dn + a[0] * da, z: at.z + n[1] * dn + a[1] * da });
+  if (p.t === 'bakery') {
+    // A domed brick oven with a glowing mouth, its chimney up the back wall.
+    box(L.oven, 0.55, 1.7, 1.1, 1.0, '#b5654a');
+    box(L.oven, 1.2, 1.3, 0.3, 0.8, '#a4553c');
+    box(off(L.oven, -0.51), 0.55, 0.7, 0.45, 0.04, '#2a1a12');
+    box(off(L.oven, -0.5), 0.45, 0.5, 0.18, 0.05, PAL.flame);
+    box(off(L.oven, 0.3), 2.0, 0.5, 1.6, 0.4, '#8f4a35');
+    // The counter with its striped cloth front, and a bread board on top.
+    box(L.counter, 0.5, 2.7, 1.0, 0.7, PAL.wood);
+    box(L.counter, 1.04, 2.8, 0.08, 0.82, '#c9a46a');
+    box(off(L.counter, -0.37), 0.6, 2.6, 0.5, 0.03, PAL.linen);
+    // A kneading table under the window side.
+    const t = off(L.oven, -1.75, 1.25);
+    box(t, 0.78, 0.9, 0.08, 0.9, '#c9a46a');
+    for (const [dn, da] of [[-0.35, -0.35], [0.35, -0.35], [-0.35, 0.35], [0.35, 0.35]])
+      box(off(t, dn, da), 0.37, 0.08, 0.74, 0.08, PAL.wood);
+  } else if (p.t === 'tavern') {
+    for (const b of L.barrels) {
+      box(b, 0.55, 0.75, 1.1, 0.75, '#8a5a3b');
+      box(b, 0.75, 0.8, 0.07, 0.8, PAL.iron);
+      box(b, 0.3, 0.8, 0.07, 0.8, PAL.iron);
+      box(off(b, -0.4), 0.4, 0.08, 0.12, 0.08, '#c9a46a');            // the tap
+    }
+    box(L.bar, 0.55, 3.0, 1.1, 0.7, '#6b3a26');
+    box(L.bar, 1.13, 3.1, 0.08, 0.85, '#c9a46a');
+    // a little stage for the bard: a raised board and a hanging banner
+    box(L.stage, 0.08, 2.2, 0.16, 1.6, '#8a5a3b');
+    box(off(L.stage, 0.75), 2.0, 1.4, 1.0, 0.04, PAL.cloth);
+    for (const tb of L.tables) {
+      batch.add('h', boxAt(tb.x, 0.74, tb.z, 1.1, 0.1, 1.1), '#8a5a3b');
+      batch.add('h', boxAt(tb.x, 0.37, tb.z, 0.16, 0.7, 0.16), PAL.wood);
+      batch.add('h', boxAt(tb.x, 0.06, tb.z, 0.6, 0.06, 0.6), PAL.wood);
+    }
+    // a hearth rug between the tables
+    const mid = { x: (L.tables[0].x + L.tables[1].x) / 2, z: (L.tables[0].z + L.tables[1].z) / 2 };
+    batch.add('h', boxAt(mid.x, FLOOR_T + 0.012, mid.z, 2.2, 0.02, 2.2), '#9b4a3a');
+  } else if (p.t === 'tailor_shop') {
+    box(L.table, 0.76, 2.2, 0.1, 0.9, '#c9a46a');
+    for (const da of [-0.95, 0.95]) box(off(L.table, 0, da), 0.36, 0.1, 0.72, 0.7, PAL.wood);
+    // bolts of cloth on the table, a pincushion and a pair of shears
+    ['#2e86c1', '#c0392b', '#f1c40f'].forEach((c, i) => box(off(L.table, 0.15, -0.6 + i * 0.4), 0.9, 0.3, 0.18, 0.5, c));
+    box(off(L.table, -0.15, 0.7), 0.86, 0.16, 0.1, 0.16, '#e17fb0');
+    // the dressmaker's dummy, wearing a half-made coat
+    batch.add('h', boxAt(L.dummy.x, 0.5, L.dummy.z, 0.08, 1.0, 0.08), PAL.wood);
+    batch.add('h', boxAt(L.dummy.x, 1.25, L.dummy.z, 0.5, 0.6, 0.34), '#2e86c1');
+    batch.add('h', boxAt(L.dummy.x, 1.62, L.dummy.z, 0.14, 0.16, 0.14), PAL.wood);
+    batch.add('h', boxAt(L.dummy.x, 0.04, L.dummy.z, 0.5, 0.08, 0.5), PAL.wood);
+    // the hat stand: a pole with a crossbar; the hats on its pegs are the view's
+    batch.add('h', boxAt(L.rack.x, 0.85, L.rack.z, 0.1, 1.7, 0.1), PAL.wood);
+    box(off(L.rack, 0, 0), 1.45, 2.4, 0.08, 0.08, PAL.wood);
+    batch.add('h', boxAt(L.rack.x, 0.04, L.rack.z, 0.6, 0.08, 0.6), PAL.wood);
+    // a long mirror on the side wall, where a new hat is admired
+    box(L.mirror, 1.15, 0.06, 1.8, 0.9, PAL.wood);
+    const glassAt = { x: L.mirror.x - a[0] * 0.04, z: L.mirror.z - a[1] * 0.04 };
+    box(glassAt, 1.15, 0.03, 1.6, 0.75, '#bfe0ee');
+  } else if (p.t === 'toyshop') {
+    // A workbench with a vice and shavings; a rocking horse by the door; the shelf frame.
+    box(L.bench, 0.78, 2.4, 0.1, 0.85, '#c9a46a');
+    for (const da of [-1.05, 1.05]) box(off(L.bench, 0, da), 0.37, 0.1, 0.74, 0.75, PAL.wood);
+    box(off(L.bench, 0.1, 0.8), 0.9, 0.2, 0.16, 0.24, PAL.iron);
+    box(off(L.bench, -0.1, -0.5), 0.85, 0.5, 0.03, 0.3, '#e8cf98');
+    const h = L.horse;
+    box(h, 0.12, 1.1, 0.08, 0.16, PAL.wood);
+    box(h, 0.55, 0.8, 0.32, 0.26, '#d9a066');
+    box(off(h, 0, 0.45), 0.82, 0.22, 0.4, 0.22, '#d9a066');
+    for (const da of [-0.25, 0.25]) box(off(h, 0, da), 0.3, 0.08, 0.36, 0.2, '#d9a066');
+    box(off(h, 0, 0.55), 1.0, 0.08, 0.1, 0.24, PAL.cloth);
+    box(L.shelf, 0.95, 2.6, 1.8, 0.45, PAL.wood);
+    for (const y of [0.55, 1.15]) box(off(L.shelf, -0.25, 0), y, 2.6, 0.06, 0.5, '#c9a46a');
+  } else if (p.t === 'studio') {
+    // An easel facing the painter, a table of paint pots, and the hanging rail on the back
+    // wall of the other cell; the paintings themselves are the view's.
+    const e = L.easel;
+    for (const da of [-0.35, 0.35]) box(off(e, 0.1, da), 0.85, 0.06, 1.7, 0.06, PAL.wood);
+    box(off(e, -0.25), 0.8, 0.06, 1.6, 0.06, PAL.wood);
+    box(off(e, 0.05), 1.3, 0.95, 0.75, 0.05, '#fbf7ec');
+    box(off(e, 0.08), 0.93, 0.9, 0.05, 0.12, PAL.wood);
+    box(L.pots, 0.7, 1.0, 0.08, 0.6, PAL.wood);
+    for (const da of [-0.35, 0.35]) box(off(L.pots, 0, da), 0.33, 0.08, 0.66, 0.5, PAL.wood);
+    ['#c0392b', '#2e86c1', '#f1c40f', '#27ae60'].forEach((c, i) =>
+      box(off(L.pots, (i % 2 - 0.5) * 0.25, (i < 2 ? -0.2 : 0.2)), 0.83, 0.16, 0.18, 0.16, c));
+    box(off(L.wall, 0.05), 2.45, 3.2, 0.06, 0.08, PAL.wood);
+    batch.add('h', boxAt((L.cells[1].x + 0.5) * CELL, FLOOR_T + 0.012, (L.cells[1].z + 0.5) * CELL, 2.4, 0.02, 1.6), '#5a7a9a');
+  } else if (p.t === 'stable') {
+    // A stall rail round the horse, the trough before it, a saddle on its rack, and straw
+    // on the floor; the horse and the hay pile are the view's (they move and change).
+    const c0 = { x: (L.cells[0].x + 0.5) * CELL, z: (L.cells[0].z + 0.5) * CELL };
+    batch.add('h', boxAt(c0.x, FLOOR_T + 0.012, c0.z, 3.4, 0.02, 3.4), '#d9c27a');
+    for (const da of [-0.75, 0.75]) box(off(L.horse, -0.2, da), 0.8, 0.08, 0.08, 2.2, PAL.wood);
+    for (const da of [-0.75, 0.75]) for (const dn of [-1.2, 0.9]) box(off(L.horse, dn, da), 0.45, 0.1, 0.9, 0.1, PAL.wood);
+    box(L.trough, 0.35, 1.3, 0.4, 0.5, PAL.wood);
+    box(L.trough, 0.56, 1.1, 0.04, 0.32, '#3f5d6a');
+    box(L.saddle, 0.6, 0.6, 0.08, 0.5, PAL.wood);
+    box(L.saddle, 0.32, 0.08, 0.56, 0.08, PAL.wood);
+    box(L.saddle, 0.74, 0.5, 0.2, 0.42, PAL.cloth);
+  } else if (p.t === 'field') {
+    // Tilled soil in furrows; the crops on it are drawn by the view as they grow.
+    const c = L.cells[0], cx = (c.x + 0.5) * CELL, cz = (c.z + 0.5) * CELL;
+    batch.add('deco', boxAt(cx, 0.05, cz, CELL - 0.1, 0.1, CELL - 0.1), PAL.soil);
+    for (const k of [-1.2, -0.4, 0.4, 1.2]) {
+      const sx = Math.abs(a[0]) * (CELL - 0.5) + Math.abs(n[0]) * 0.32;
+      const sz = Math.abs(a[1]) * (CELL - 0.5) + Math.abs(n[1]) * 0.32;
+      batch.add('deco', boxAt(cx + n[0] * k, 0.13, cz + n[1] * k, sx, 0.08, sz), '#7a573b');
+    }
+    // a little fence post at each corner
+    for (const [ox, oz] of [[-1.85, -1.85], [1.85, -1.85], [-1.85, 1.85], [1.85, 1.85]])
+      batch.add('deco', boxAt(cx + ox, 0.35, cz + oz, 0.14, 0.7, 0.14), PAL.wood);
+  }
+}
+
+// ---------- held things ----------
+// What a worker or a customer carries: built once per person, shown by the view while it is
+// in hand. Each is small and sits in the palm of `arms[0]`.
+export function heldThing(kind) {
+  const g = new THREE.Group();
+  const add = (geo, color, x, y, z) => { const m = new THREE.Mesh(geo, mat(color)); m.position.set(x, y, z); m.castShadow = true; g.add(m); return m; };
+  if (kind === 'loaf') {
+    add(BOX, '#c98a4b', 0, 0, 0).scale.set(0.3, 0.14, 0.18);
+    add(BOX, '#e0b07a', 0, 0.07, 0).scale.set(0.24, 0.04, 0.12);
+  } else if (kind === 'flour' || kind === 'sheaf') {
+    if (kind === 'sheaf') {
+      add(BOX, '#e0c060', 0, 0.1, 0).scale.set(0.16, 0.5, 0.16);
+      add(BOX, '#c9a046', 0, 0.38, 0).scale.set(0.26, 0.14, 0.26);
+      add(BOX, PAL.leather, 0, 0.08, 0).scale.set(0.18, 0.05, 0.18);
+    } else add(BOX, '#efe6cf', 0, 0, 0).scale.set(0.34, 0.4, 0.26);
+  } else if (kind === 'mug' || kind === 'empty') {
+    add(new THREE.CylinderGeometry(0.08, 0.08, 0.18, 10), '#b9a27a', 0, 0, 0);
+    if (kind === 'mug') add(new THREE.CylinderGeometry(0.075, 0.075, 0.04, 10), '#fff6dc', 0, 0.09, 0);
+    add(BOX, '#8a7350', 0.1, 0, 0).scale.set(0.04, 0.12, 0.04);
+  } else if (kind === 'hat') {
+    add(new THREE.CylinderGeometry(0.2, 0.22, 0.05, 12), '#ffffff', 0, 0, 0).name = 'tint';
+    add(new THREE.CylinderGeometry(0.12, 0.15, 0.14, 12), '#ffffff', 0, 0.09, 0).name = 'tint';
+  } else if (kind === 'can') {
+    add(new THREE.CylinderGeometry(0.11, 0.12, 0.22, 10), '#7fa0b0', 0, 0, 0);
+    add(BOX, '#7fa0b0', 0, 0.04, -0.17).scale.set(0.04, 0.04, 0.2);
+  } else if (kind === 'ball') {
+    add(new THREE.SphereGeometry(0.13, 12, 8), '#e2544a', 0, 0, 0);
+    add(BOX, '#fffaf0', 0, 0, 0).scale.set(0.27, 0.05, 0.27);
+  } else if (kind === 'horse') {
+    add(BOX, '#d9a066', 0, 0, 0).scale.set(0.12, 0.14, 0.3);
+    add(BOX, '#d9a066', 0, 0.12, -0.15).scale.set(0.1, 0.16, 0.1);
+    add(BOX, '#7c3f2b', 0, -0.1, 0).scale.set(0.3, 0.04, 0.4);
+  } else if (kind === 'posy') {
+    add(BOX, '#4a7a36', 0, -0.05, 0).scale.set(0.05, 0.22, 0.05);
+    ['#e2544a', '#f0c23a', '#e17fb0', '#f2f0e6'].forEach((c, i) =>
+      add(new THREE.SphereGeometry(0.06, 8, 6), c, Math.cos(i * 1.6) * 0.06, 0.08, Math.sin(i * 1.6) * 0.06));
+  } else if (kind === 'painting') {
+    add(BOX, PAL.wood, 0, 0, 0).scale.set(0.5, 0.4, 0.04);
+    add(BOX, '#7fb7d9', 0, 0.05, -0.025).scale.set(0.42, 0.18, 0.01);
+    add(BOX, '#57a253', 0, -0.09, -0.025).scale.set(0.42, 0.12, 0.01);
+  } else if (kind === 'blade') {
+    add(BOX, '#d8dde3', 0, -0.32, 0).scale.set(0.06, 0.55, 0.02);
+    add(BOX, '#e1b440', 0, -0.04, 0).scale.set(0.2, 0.04, 0.05);
+    add(BOX, PAL.leather, 0, 0.06, 0).scale.set(0.05, 0.14, 0.05);
+  } else if (kind === 'fork') {
+    add(BOX, PAL.wood, 0, -0.1, 0).scale.set(0.05, 0.9, 0.05);
+    add(BOX, PAL.iron, 0, -0.58, 0).scale.set(0.22, 0.05, 0.04);
+    add(BOX, '#e0c060', 0, -0.68, -0.02).scale.set(0.26, 0.14, 0.18);    // a forkful of hay
+  } else if (kind === 'currycomb') {
+    add(BOX, PAL.wood, 0, 0, 0).scale.set(0.2, 0.08, 0.12);
+    add(BOX, '#3a3d42', 0, -0.05, 0).scale.set(0.18, 0.03, 0.1);
+  } else if (kind === 'parcel') {
+    add(BOX, '#c9a46a', 0, 0, 0).scale.set(0.3, 0.2, 0.24);
+    add(BOX, PAL.cloth, 0, 0, 0).scale.set(0.32, 0.22, 0.05);
+    add(BOX, PAL.cloth, 0, 0, 0).scale.set(0.05, 0.22, 0.26);
+  } else if (kind === 'brush') {
+    add(BOX, PAL.wood, 0, 0, 0).scale.set(0.04, 0.3, 0.04);
+    add(BOX, '#c0392b', 0, -0.17, 0).scale.set(0.05, 0.07, 0.05);
+  } else if (kind === 'lute') {
+    add(new THREE.SphereGeometry(0.17, 10, 8), '#b0773a', 0, 0, 0).scale.set(1, 1.2, 0.5);
+    add(BOX, '#6b3a26', 0, 0.3, 0).scale.set(0.06, 0.36, 0.04);
+  }
+  g.visible = false;
+  return g;
+}
+// The stable's horse, facing -z like the people: body, legs, a neck and head on a pivot so the
+// view can bow it to the trough, and a tail to swish.
+export function horse() {
+  const g = new THREE.Group();
+  const add = (color, x, y, z, sx, sy, sz, parent = g) => {
+    const m = new THREE.Mesh(BOX, mat(color)); m.position.set(x, y, z); m.scale.set(sx, sy, sz);
+    m.castShadow = true; parent.add(m); return m;
+  };
+  const coat = '#8a5a3b', dark = '#4a3324';
+  add(coat, 0, 1.0, 0, 0.62, 0.62, 1.5);
+  for (const [x, z] of [[-0.2, -0.55], [0.2, -0.55], [-0.2, 0.55], [0.2, 0.55]]) {
+    add(coat, x, 0.38, z, 0.16, 0.76, 0.16);
+    add(dark, x, 0.04, z, 0.18, 0.08, 0.18);
+  }
+  const neck = new THREE.Group(); neck.position.set(0, 1.25, -0.65); g.add(neck);
+  add(coat, 0, 0.3, -0.1, 0.32, 0.7, 0.34, neck).rotation.x = -0.45;
+  add(coat, 0, 0.62, -0.42, 0.3, 0.3, 0.62, neck);
+  add(dark, 0, 0.62, -0.74, 0.26, 0.24, 0.06, neck);                    // the nose
+  add(dark, 0, 0.5, 0.0, 0.08, 0.5, 0.3, neck).rotation.x = -0.45;      // the mane
+  for (const x of [-0.1, 0.1]) add(coat, x, 0.82, -0.25, 0.07, 0.14, 0.07, neck);   // ears
+  for (const x of [-0.155, 0.155]) add('#1d1d1d', x, 0.68, -0.5, 0.02, 0.06, 0.06, neck);
+  const tail = new THREE.Group(); tail.position.set(0, 1.2, 0.76); g.add(tail);
+  add(dark, 0, -0.3, 0.06, 0.12, 0.6, 0.1, tail);
+  g.userData = { neck, tail };
+  return g;
+}
+
+// The hat a tailor made, worn on the head over (or instead of) a person's own cap.
+export function wornHat() {
+  const g = new THREE.Group();
+  g.name = 'npc-worn-hat';
+  const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.31, 0.33, 0.05, 14), mat('#ffffff'));
+  const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.22, 0.24, 14), mat('#ffffff'));
+  const feather = new THREE.Mesh(BOX, mat('#fffaf0'));
+  brim.position.y = 0; crown.position.y = 0.14; feather.position.set(0.18, 0.24, 0.05);
+  feather.scale.set(0.05, 0.3, 0.08); feather.rotation.z = -0.5;
+  for (const m of [brim, crown, feather]) { m.castShadow = true; g.add(m); }
+  g.userData.tint = [brim, crown];
+  g.position.y = 1.97;
+  g.visible = false;
+  return g;
+}
+export function setHatColour(g, hat) {
+  if (!g) return;
+  const c = HATS[hat] || HATS[0];
+  for (const m of g.userData.tint || g.children.filter((o) => o.name === 'tint')) m.material.color.set(c);
 }
 
 // ---------- the ghost piece ----------
@@ -1031,6 +1267,58 @@ export function npc(kind, variant) {
     add(new THREE.CylinderGeometry(0.15, 0.21, 0.13, 12), spec.hat, 0, 1.88, 0); // cap top
     add(BOX, PAL.apron, 0, 0.96, -0.18).scale.set(0.48, 0.62, 0.04);            // apron
     add(BOX, PAL.apron, 0, 1.28, -0.15).scale.set(0.22, 0.12, 0.04);            // its bib
+  } else if (spec.mark === 'baker') {
+    // a floppy white cap and a flour-dusted apron
+    add(new THREE.CylinderGeometry(0.22, 0.2, 0.12, 12), spec.hat, 0, 1.78, 0);
+    add(new THREE.SphereGeometry(0.2, 10, 6), spec.hat, 0.05, 1.88, 0).scale.set(1.1, 0.6, 1);
+    add(BOX, PAL.apron, 0, 0.96, -0.18).scale.set(0.5, 0.66, 0.04);
+  } else if (spec.mark === 'farmer') {
+    // a wide straw hat and a pitchfork
+    add(new THREE.CylinderGeometry(0.4, 0.42, 0.04, 14), spec.hat, 0, 1.76, 0);
+    add(new THREE.CylinderGeometry(0.16, 0.2, 0.16, 12), spec.hat, 0, 1.85, 0);
+    add(BOX, PAL.wood, 0.5, 1.05, 0).scale.set(0.05, 1.5, 0.05);
+    add(BOX, PAL.iron, 0.5, 1.82, 0).scale.set(0.22, 0.05, 0.05);
+  } else if (spec.mark === 'innkeeper') {
+    add(new THREE.CylinderGeometry(0.22, 0.22, 0.08, 12), spec.hat, 0, 1.76, 0);
+    add(BOX, PAL.linen, 0, 0.9, -0.18).scale.set(0.52, 0.5, 0.04);      // a bar apron
+    add(BOX, PAL.linen, 0.4, 0.9, -0.05).scale.set(0.06, 0.3, 0.2);     // a cloth at the belt
+  } else if (spec.mark === 'tailor') {
+    add(new THREE.CylinderGeometry(0.26, 0.26, 0.06, 12), spec.hat, 0, 1.76, 0);
+    add(new THREE.CylinderGeometry(0.17, 0.2, 0.16, 12), spec.hat, 0, 1.85, 0);
+    add(BOX, '#f1c40f', 0, 1.2, -0.17).scale.set(0.5, 0.05, 0.04);      // a tape measure
+    add(BOX, '#f1c40f', 0.14, 1.0, -0.17).scale.set(0.05, 0.4, 0.04);
+  } else if (spec.mark === 'toymaker') {
+    add(new THREE.CylinderGeometry(0.23, 0.23, 0.12, 12), spec.hat, 0, 1.78, 0);
+    add(BOX, PAL.leather, 0, 0.94, -0.18).scale.set(0.48, 0.66, 0.04);
+    add(BOX, '#e8cf98', -0.12, 1.05, -0.2).scale.set(0.12, 0.08, 0.02);   // a pocket of shavings
+  } else if (spec.mark === 'child') {
+    add(new THREE.CylinderGeometry(0.2, 0.21, 0.08, 12), spec.hat, 0, 1.76, 0);   // a little cap
+    add(BOX, spec.hat, 0, 1.76, -0.22).scale.set(0.26, 0.03, 0.16);              // its peak
+  } else if (spec.mark === 'gardener') {
+    add(new THREE.CylinderGeometry(0.34, 0.36, 0.04, 14), spec.hat, 0, 1.76, 0);
+    add(new THREE.CylinderGeometry(0.17, 0.2, 0.14, 12), spec.hat, 0, 1.84, 0);
+    add(BOX, '#6b8f4a', 0, 0.94, -0.18).scale.set(0.48, 0.64, 0.04);
+    add(BOX, PAL.iron, -0.46, 0.9, -0.05).scale.set(0.06, 0.3, 0.12);   // a trowel at the belt
+  } else if (spec.mark === 'painter') {
+    // a floppy beret and a paint-spotted smock
+    add(new THREE.SphereGeometry(0.24, 12, 6), spec.hat, 0.04, 1.8, 0).scale.set(1.1, 0.4, 1.1);
+    ['#c0392b', '#2e86c1', '#f1c40f'].forEach((c, i) => add(BOX, c, -0.12 + i * 0.12, 1.0 - i * 0.1, -0.19).scale.set(0.07, 0.07, 0.02));
+  } else if (spec.mark === 'builder') {
+    add(new THREE.CylinderGeometry(0.23, 0.24, 0.12, 12), spec.hat, 0, 1.78, 0);
+    add(BOX, PAL.leather, 0, 0.78, -0.02).scale.set(0.62, 0.1, 0.38);       // a tool belt
+    add(BOX, PAL.wood, 0.36, 0.7, -0.1).scale.set(0.05, 0.3, 0.05);         // a mallet in it
+    add(BOX, PAL.wood, 0.36, 0.86, -0.1).scale.set(0.16, 0.1, 0.1);
+    add(BOX, '#c9a46a', 0, 1.15, 0.28).scale.set(0.2, 0.7, 0.12);          // planks on the back
+  } else if (spec.mark === 'stablehand') {
+    add(new THREE.CylinderGeometry(0.25, 0.26, 0.1, 12), spec.hat, 0, 1.78, 0);
+    add(BOX, PAL.leather, 0, 0.94, -0.18).scale.set(0.48, 0.66, 0.04);
+    add(BOX, '#e0c060', 0.12, 1.25, -0.18).scale.set(0.05, 0.14, 0.02);   // a straw in the pocket
+  } else if (spec.mark === 'bard') {
+    // a feathered cap and the lute slung on the back
+    add(new THREE.CylinderGeometry(0.22, 0.24, 0.12, 12), spec.hat, 0, 1.78, 0);
+    add(BOX, PAL.cloth, 0.16, 1.92, 0.05).scale.set(0.05, 0.3, 0.08);      // a feather
+    add(new THREE.SphereGeometry(0.2, 10, 8), '#b0773a', 0, 0.95, 0.28).scale.set(1, 1.2, 0.45);
+    add(BOX, '#6b3a26', 0.12, 1.35, 0.28).scale.set(0.06, 0.6, 0.05);
   } else {
     add(new THREE.CylinderGeometry(0.25, 0.25, 0.08, 10), spec.hat, 0, 1.79, 0);
     add(BOX, PAL.wood, 0, 1.1, 0.3).scale.set(0.46, 0.56, 0.3);         // a pack on the back
@@ -1072,6 +1360,22 @@ export function npc(kind, variant) {
   add(BOX, PAL.wood, 0, 0, 0, crate).scale.set(0.48, 0.4, 0.48);
   add(BOX, PAL.trim, 0, 0.14, 0, crate).scale.set(0.5, 0.05, 0.5);
   arms[0].add(crate);
-  g.userData = { body, legs, arms, head, book, broom, plate, crate, variant: kind === 'royal' ? variant : null };
+  // The town's goods, one of which may be in hand at a time (the view picks by name).
+  const held = {};
+  for (const k of ['loaf', 'flour', 'sheaf', 'mug', 'empty', 'hat', 'can', 'lute', 'ball', 'horse', 'posy', 'painting', 'brush', 'parcel', 'blade', 'fork', 'currycomb']) {
+    held[k] = heldThing(k);
+    held[k].position.set(0, -0.5, -0.12);
+    arms[0].add(held[k]);
+  }
+  // A hat from the tailor sits on top of the person's own, a little larger.
+  const hat = wornHat();
+  body.add(hat);
+  // A posy someone was given rides in the other hand, whatever the first one holds.
+  const posy = heldThing('posy');
+  posy.position.set(0, -0.48, -0.1);
+  arms[1].add(posy);
+  // A child is the same peg person, smaller.
+  if (kind === 'child') g.scale.setScalar(0.72);
+  g.userData = { body, legs, arms, head, book, broom, plate, crate, held, hat, posy, variant: kind === 'royal' ? variant : null };
   return g;
 }

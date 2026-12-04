@@ -7,11 +7,14 @@
    get to each one, and must never cross from one cell to the next except through an opening
    or inside one piece. Last, it walks straight into a wall and must stay put. */
 import { createCastle, GRID, CELL } from '../../creator-rooms/sim.js';
-import { PALETTE, PIECES, DIRS, footprint, secretInfo } from '../../creator-rooms/pieces.js';
+import { PALETTE, PIECES, DIRS, footprint, secretInfo, BUILD_TABS } from '../../creator-rooms/pieces.js';
 import { mulberry32 } from '../../lib/rng.js';
 
 const DT = 1 / 60;
-const ROOMS = PALETTE.filter((t) => !PIECES[t].edge);
+// Not the town's workshops nor a tree: their ovens, tables and trunks stand on cell middles,
+// where this bot aims (it passed with trees only by luck while the land was 12 across).
+const TOWN = BUILD_TABS.find((b) => b.id === 'town').pieces;
+const ROOMS = PALETTE.filter((t) => !PIECES[t].edge && !TOWN.includes(t) && t !== 'tree');
 
 function build(seed, want) {
   const rnd = mulberry32(seed);

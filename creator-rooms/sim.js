@@ -13,10 +13,12 @@
      castle.enter() / walk(dx, dz, dt) / player
      castle.save() / castle.link() and decode(str) */
 
-import { PIECES, TYPES, NPCS, NPC_LINK_TYPES, ROYALS, ROYAL_VARIANTS, DIRS, footprint, edgeInfo, secretInfo, turn } from './pieces.js';
+import { PIECES, TYPES, NPCS, NPC_LINK_TYPES, ROYALS, ROYAL_VARIANTS, DIRS, footprint, edgeInfo, secretInfo, turn,
+  UNLOCKS, LAND, HATS, unlockFor, landFor } from './pieces.js';
 
 // ---------- constants ----------
-export const GRID = 12;            // cells across the plate, each way
+export const GRID = 64;            // cells across the plate at its largest; the land grows towards it as you build
+export const MARGIN = 6;           // the land always runs this many cells past the furthest piece
 export const CELL = 4;             // world units a cell
 export const STOREY = 3;           // world units from one floor to the next
 export const FLOORS = 3;           // ground plus two buildable storeys
@@ -38,7 +40,6 @@ export const UPPER = STOREY + LANDING_RISE;  // height from one floor to the nex
 const SUBSTEP = 0.1;               // longest single move before walls are checked
 export const SPAWN_AT = { x: 5, z: 10 };   // where the figure stands before a room is built
 
-const inPlate = (x, z) => x >= 0 && z >= 0 && x < GRID && z < GRID;
 const isInt = (v) => Number.isInteger(v);
 const clearCache = () => Array.from({ length: FLOORS }, () => null);
 const validFloor = (f) => isInt(f) && f >= 0 && f < FLOORS;
@@ -49,11 +50,36 @@ export function createCastle({ saved = null, on = () => {} } = {}) {
     npcs: [],                      // people standing in rooms: [{ t, x, z, r }]
     player: { x: 0, z: 0, yaw: 0, walked: 0, level: 0 },   // level counts floors above the plate
     version: 0,
+    cheer: 0,                      // hearts the town has earned (a count; nothing is locked)
+    land: landFor(),               // cells of buildable land each way: the whole plate
     // Kept as an index array so a save can carry it; the flag lives on the piece so
     // placing or taking pieces away cannot leave a found index pointing at another room.
     get found() { return S.pieces.reduce((a, p, i) => (p.found ? (a.push(i), a) : a), []); },
   };
   const history = [];              // [{ do: 'place' | 'remove', piece, index }]
+  const inPlate = (x, z) => x >= 0 && z >= 0 && x < S.land && z < S.land;
+
+  // ---------- cheer ----------
+  // A heart each time someone enjoys what another person made. UNLOCKS is empty now, so
+  // everything is open and no 'unlock' is ever sent.
+  const isOpen = (kind, id) => { const u = unlockFor(kind, id); return !u || S.cheer >= u.at; };
+  function addCheer(n = 1, why = '') {
+    const was = S.cheer;
+    S.cheer = Math.max(0, was + n);
+    on('cheer', { cheer: S.cheer, why });
+    for (const u of UNLOCKS) if (was < u.at && S.cheer >= u.at) {
+      const land = landFor(S.cheer);
+      if (land > S.land) { S.land = land; changed(); }
+      on('unlock', { ...u, cheer: S.cheer });
+    }
+  }
+  const nextUnlock = () => UNLOCKS.find((u) => S.cheer < u.at) || null;
+  // A person keeps a hat a tailor made: its index in HATS, saved with them.
+  function wearHat(npc, hat) {
+    if (!S.npcs.includes(npc) || !Number.isInteger(hat) || hat < 0 || hat >= HATS.length) return false;
+    npc.hat = hat;
+    return true;
+  }
   let cache = clearCache();        // one wall map per storey
 
   // ---------- the grid ----------
@@ -272,14 +298,22 @@ export function createCastle({ saved = null, on = () => {} } = {}) {
     return c ? c.doors : [];
   }
 
+  // The land grows as the town does: always MARGIN cells past the furthest piece, east and south.
+  const reachOf = (p) => footprint(p.t, p.x, p.z, pieceTurn(p)).reduce((k, c) => Math.max(k, c.x + 1, c.z + 1), p.x + 1);
+  const grow = (reach) => {
+    const land = Math.min(GRID, Math.max(S.land, reach + MARGIN));
+    if (land !== S.land) S.land = land;
+  };
   function put(piece, index = S.pieces.length) {
     S.pieces.splice(index, 0, piece);
+    grow(reachOf(piece));
     changed();
     return index;
   }
 
   function place(t, x, z, r = 0, floor = 0) {
     if (!PIECES[t]) { on('blocked', { why: 'not a piece you can place' }); return -1; }
+    if (!isOpen('piece', t)) { on('blocked', { why: `the town needs ${unlockFor('piece', t).at} cheer for that` }); return -1; }
     const f = fits(t, x, z, r & 7, floor);
     if (!f.ok) { on('blocked', { why: f.why }); return -1; }
     const piece = { t, x, z, y: floor, r: r & 7, found: false, secretProgress: 0 };
@@ -574,6 +608,7 @@ export function createCastle({ saved = null, on = () => {} } = {}) {
   }
 
   function placeNpc(t, x, z, r = 0, floor = 0) {
+    if (!isOpen('npc', t)) { on('blocked', { why: `the town needs ${unlockFor('npc', t).at} cheer for them` }); return -1; }
     const f = fitsNpc(t, x, z, floor);
     if (!f.ok) { on('blocked', { why: f.why }); return -1; }
     const npc = { t, x, z, y: floor, r: r & 3 };
@@ -705,7 +740,7 @@ export function createCastle({ saved = null, on = () => {} } = {}) {
     // castle's stone and only its own walls are painted or plastered. A stair has no material
     // of its own: it borrows the look of the rooms it stands among, on its own floor, so the
     // flight and the landing above it match the building they climb in.
-    const LOOK_RANK = { plaster: 0, paint: 1, brick: 2 };
+    const LOOK_RANK = { plaster: 0, paint: 1, timber: 1.5, brick: 2 };
     const roomOn = (nx, nz, f) => S.pieces.find((q) => {
       const spec = PIECES[q.t];
       return (q.y || 0) === f && !spec.edge && !spec.deco && !spec.stairs &&
@@ -1046,8 +1081,17 @@ export function createCastle({ saved = null, on = () => {} } = {}) {
   // Takes either a save object ({ pieces, npcs, found, player }) or just a pieces array.
   function load(pieces, found) {
     let npcs = [];
-    if (pieces && !Array.isArray(pieces)) { found = pieces.found; npcs = pieces.npcs || []; pieces = pieces.pieces; }
+    let town = null;
+    if (pieces && !Array.isArray(pieces)) { found = pieces.found; npcs = pieces.npcs || []; town = pieces; pieces = pieces.pieces; }
     const list = Array.isArray(pieces) ? pieces : [];
+    // The town's cheer comes with a save; a link or a bare list keeps the cheer already
+    // earned. Land is what the cheer has opened, and never less than the pieces need.
+    if (town && Number.isFinite(town.cheer)) S.cheer = Math.max(0, Math.floor(town.cheer));
+    const reach = list.reduce((m, p) => {
+      if (!p || !PIECES[p.t] || !isInt(p.x) || !isInt(p.z) || !isInt(p.r)) return m;
+      return footprint(p.t, p.x, p.z, p.r & 3).reduce((k, c) => Math.max(k, c.x + 1, c.z + 1), m);
+    }, 0);
+    S.land = Math.min(GRID, Math.max(landFor(), reach + MARGIN));
     S.pieces = [];
     S.npcs = [];
     history.length = 0;
@@ -1081,6 +1125,7 @@ export function createCastle({ saved = null, on = () => {} } = {}) {
       if (!fitsNpc(n.t, n.x, n.z, floor).ok) continue;
       const person = { t: n.t, x: n.x, z: n.z, y: floor, r: n.r };
       if (n.t === 'royal') person.v = royalVariant(n.v);
+      if (isInt(n.hat) && n.hat >= 0 && n.hat < HATS.length) person.hat = n.hat;
       S.npcs.push(person);
     }
     changed();
@@ -1089,9 +1134,14 @@ export function createCastle({ saved = null, on = () => {} } = {}) {
   function save() {
     return {
       pieces: S.pieces.map(({ t, x, z, y, r }) => ({ t, x, z, y, r })),
-      npcs: S.npcs.map((n) => n.t === 'royal'
-        ? { t: n.t, x: n.x, z: n.z, y: n.y, r: n.r, v: n.v }
-        : { t: n.t, x: n.x, z: n.z, y: n.y, r: n.r }),
+      npcs: S.npcs.map((n) => {
+        const out = n.t === 'royal'
+          ? { t: n.t, x: n.x, z: n.z, y: n.y, r: n.r, v: n.v }
+          : { t: n.t, x: n.x, z: n.z, y: n.y, r: n.r };
+        if (n.hat != null) out.hat = n.hat;
+        return out;
+      }),
+      cheer: S.cheer,
       found: S.found,
       player: { x: +P.x.toFixed(3), z: +P.z.toFixed(3), yaw: +P.yaw.toFixed(3), level: P.level },
     };
@@ -1110,6 +1160,8 @@ export function createCastle({ saved = null, on = () => {} } = {}) {
   return {
     S, get player() { return P; }, get pieces() { return S.pieces; }, get npcs() { return S.npcs; },
     get found() { return S.found; },
+    get cheer() { return S.cheer; }, get land() { return S.land; },
+    addCheer, isOpen, nextUnlock, wearHat, inPlate,
     fits: (t, x, z, r, floor = 0) => fits(t, x, z, r & 7, floor), place, removeAt, removeEdge, pieceAt, undo,
     buildingAt, buildingNear, shift,
     fitsNpc, placeNpc, removeNpc, npcAt,
@@ -1128,39 +1180,50 @@ export function createCastle({ saved = null, on = () => {} } = {}) {
 // 0-3 are old links with no variant, 4+ say which crown (and keep the turn in the low bits).
 // A third dot-separated part gives each person's storey, but only when somebody is upstairs;
 // old links have no dot (or no third part) and still decode.
+// Once the land grew past 36 cells a coordinate no longer fits one character: such a link
+// starts with an underscore and gives every x and z two characters (pieces 7, people 6).
+const c36 = (n, w) => n.toString(36).padStart(w, '0');
 export function encode(pieces, npcs = []) {
-  const rooms = pieces.map((p) => [TYPES.indexOf(p.t), p.x, p.z, p.y || 0, p.r].map((n) => n.toString(36)).join('')).join('');
-  if (!npcs.length) return rooms;
+  const wide = [...pieces, ...npcs].some((p) => p.x > 35 || p.z > 35), w = wide ? 2 : 1;
+  const rooms = pieces.map((p) => c36(TYPES.indexOf(p.t), 1) + c36(p.x, w) + c36(p.z, w) + c36(p.y || 0, 1) + c36(p.r, 1)).join('');
+  const head = wide ? '_' : '';
+  if (!npcs.length) return head + rooms;
   const people = npcs.map((n) => {
     const turn = (n.r & 3) + (n.t === 'royal' ? 4 * (ROYAL_VARIANTS.indexOf(n.v) + 1) : 0);
-    return [NPC_LINK_TYPES.indexOf(n.t), n.x, n.z, turn].map((v) => v.toString(36)).join('');
+    return c36(NPC_LINK_TYPES.indexOf(n.t), 1) + c36(n.x, w) + c36(n.z, w) + c36(turn, 1);
   }).join('');
   const floors = npcs.some((n) => n.y) ? '.' + npcs.map((n) => (n.y || 0).toString(36)).join('') : '';
-  return rooms + '.' + people + floors;
+  return head + rooms + '.' + people + floors;
 }
+// Splits one record into numbers: one character each, but two for x and z in a wide link.
+const fields = (rec, wide) => (wide
+  ? [rec[0], rec.slice(1, 3), rec.slice(3, 5), ...rec.slice(5)]
+  : [...rec]).map((c) => parseInt(c, 36));
 export function decode(str) {
   if (typeof str !== 'string') return null;
-  const [rooms, people] = str.split('.');
-  if (!/^[0-9a-z]*$/.test(rooms) || rooms.length % 5 ||
-      (people !== undefined && (!/^[0-9a-z]*$/.test(people) || people.length % 4))) return null;
+  const wide = str[0] === '_', R = wide ? 7 : 5, P = wide ? 6 : 4;
+  const [rooms, people] = (wide ? str.slice(1) : str).split('.');
+  if (!/^[0-9a-z]*$/.test(rooms) || rooms.length % R ||
+      (people !== undefined && (!/^[0-9a-z]*$/.test(people) || people.length % P))) return null;
   const out = [];
-  for (let i = 0; i < rooms.length; i += 5) {
-    const [t, x, z, y, r] = [...rooms.slice(i, i + 5)].map((c) => parseInt(c, 36));
+  for (let i = 0; i < rooms.length; i += R) {
+    const [t, x, z, y, r] = fields(rooms.slice(i, i + R), wide);
     if (!TYPES[t]) return null;
     out.push({ t: TYPES[t], x, z, y, r });
   }
   return out;
 }
 export function decodeNpcs(str) {
-  const parts = typeof str === 'string' ? str.split('.') : [];
+  const wide = typeof str === 'string' && str[0] === '_', P = wide ? 6 : 4;
+  const parts = typeof str === 'string' ? (wide ? str.slice(1) : str).split('.') : [];
   const people = parts[1], floors = parts[2];
   if (!people) return [];
-  if (floors !== undefined && (!/^[0-9a-z]*$/.test(floors) || floors.length * 4 !== people.length)) return null;
+  if (floors !== undefined && (!/^[0-9a-z]*$/.test(floors) || floors.length * P !== people.length)) return null;
   const out = [];
-  for (let i = 0; i < people.length; i += 4) {
-    const [t, x, z, code] = [...people.slice(i, i + 4)].map((c) => parseInt(c, 36));
+  for (let i = 0; i < people.length; i += P) {
+    const [t, x, z, code] = fields(people.slice(i, i + P), wide);
     if (!NPC_LINK_TYPES[t]) return null;
-    const y = floors ? parseInt(floors[i / 4], 36) : 0;
+    const y = floors ? parseInt(floors[i / P], 36) : 0;
     if (!validFloor(y)) return null;
     const person = { t: NPC_LINK_TYPES[t], x, z, y, r: code & 3 };
     if (person.t === 'royal' && code >= 4) {

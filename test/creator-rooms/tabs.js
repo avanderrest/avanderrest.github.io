@@ -7,7 +7,7 @@ R.setMode('build');
 R.setTool('place'); R.pick('corridor');   // start from a known armed room, not another case's tool
 
 const tabs = [...document.querySelectorAll('.lr-tab')].map((b) => b.dataset.tab);
-if (tabs.join(',') !== 'castle,home,store,deco,people') problems.push(`tabs: ${tabs.join(',')}`);
+if (tabs.join(',') !== 'castle,home,store,town,deco,people') problems.push(`tabs: ${tabs.join(',')}`);
 const tab = (id) => document.querySelector(`.lr-tab[data-tab="${id}"]`);
 const tools = ['arch', 'hidden_door', 'window', 'torch'];
 const shownPieces = () => [...document.querySelectorAll('.lr-piece')]
@@ -36,6 +36,14 @@ tab('store').click();
 expect('store', ['shop', 'storage', 'shop_window']);
 if (R.ui.piece !== 'shop') problems.push(`the Store tab left ${R.ui.piece} armed`);
 // Deco is decoration only: no wall tools in its panel, and its pieces are paths and plants.
+// The Town tab opens even while its workshops are locked, and shows them with their price.
+tab('town').click();
+if (R.ui.tab !== 'town') problems.push('the Town tab did not open');
+const townShown = shownPieces();
+for (const t of ['bakery', 'tavern', 'tailor_shop', 'field', 'toyshop', 'studio', 'stable'])
+  if (!townShown.includes(t)) problems.push(`the Town tab is missing ${t}`);
+if (R.sim.cheer < 3 && !document.querySelector('.lr-piece[data-piece="bakery"]').classList.contains('locked'))
+  problems.push('the bakery is not shown locked with no cheer');
 tab('deco').click();
 expect('deco', ['path', 'tree', 'shrub', 'flowers'], false);
 if (R.ui.piece !== 'path') problems.push(`the Deco tab left ${R.ui.piece} armed`);
@@ -45,7 +53,7 @@ expect('people', [], false);
 if (!document.getElementById('lr-walltools').hidden)
   problems.push('the shared wall tools stayed on the People tab');
 const people = [...document.querySelectorAll('.lr-person')];
-if (people.length !== 7) problems.push(`${people.length} people buttons, wanted 7`);
+if (people.length !== 18) problems.push(`${people.length} people buttons, wanted 18`);
 if (document.getElementById('lr-people').hidden) problems.push('the People buttons stayed hidden');
 if (people.some((b) => !b.offsetWidth)) problems.push('a person button has no size on screen');
 const merchantBtn = document.querySelector('.lr-person[data-npc="merchant"]');

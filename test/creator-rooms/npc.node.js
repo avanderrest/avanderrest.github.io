@@ -14,7 +14,7 @@ export default function () {
   for (const [x, z] of [[5, 9], [5, 8], [4, 8], [3, 8]]) c.place('corridor', x, z, 0);
 
   // NPC_TYPES order is packed into share links; a new kind appends at the end, never reorders.
-  if (NPC_TYPES.join(',') !== 'guard,royal,merchant,chef,librarian,blacksmith,maid')
+  if (NPC_TYPES.join(',') !== 'guard,royal,merchant,chef,librarian,blacksmith,maid,baker,farmer,innkeeper,tailor,bard,toymaker,child,gardener,painter,builder,stablehand')
     problems.push(`the people in a link changed: ${NPC_TYPES.join(',')}`);
   if (ROYAL_VARIANTS.join(',') !== 'king,queen,duke,baron')
     problems.push(`royal looks changed: ${ROYAL_VARIANTS.join(',')}`);

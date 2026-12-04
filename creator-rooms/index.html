@@ -5,7 +5,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="description"
-    content="Creator Rooms — snap toy-brick castle rooms together on a baseplate, then walk round inside what you built." />
+    content="Creator Rooms — snap toy-brick rooms into a little medieval town that grows as its people make things for each other." />
   <meta name="theme-color" content="#cfe3ef" />
   <title>Creator Rooms</title>
   <link rel="icon"
@@ -24,6 +24,7 @@
   <header class="topbar">
     <a class="home" href="../index.html" title="Back to the wall" aria-label="Back to the wall">&larr;</a>
     <h1>Creator Rooms</h1>
+    <span class="lr-cheer" id="lr-cheer" aria-live="polite"><span aria-hidden="true">&#9829;</span> <span id="cheer-n">0</span><span class="long" id="cheer-next"></span></span>
     <div class="spacer"></div>
     <button class="tiny" id="btn-time" aria-pressed="false" title="Skip to day or night (T); the clock also turns by itself"><span class="long">Time: </span><span id="time-state">Day</span></button>
     <button class="tiny" id="btn-save" title="Save this castle now">Save</button>
@@ -88,7 +89,7 @@
       <h2 id="help-title">How to play</h2>
       <ul>
         <li><b>Build.</b> The plate starts empty. The strip is split into <b>Castle</b>, <b>Home</b>,
-          <b>Store</b> and <b>Deco</b> tabs, with a <b>People</b> tab for the townsfolk. Castle holds the
+          <b>Store</b>, <b>Town</b> and <b>Deco</b> tabs, with a <b>People</b> tab for the townsfolk. Castle holds the
           plain <b>Room</b>, hall, dormitory, barracks, throne room, kitchen, library and armoury;
           Home holds a bedroom, kitchen and dining room; Store holds a shop and a stock room; Deco holds
           paths, trees, shrubs and flowers for the plate outside. Pick a room, then click a square to put
@@ -131,6 +132,33 @@
           People can live on any storey you are building and will climb the stairs to reach
           work or a bed. With
           <b>Remove</b>, click a person to take them away before taking the room.</li>
+        <li><b>The town grows.</b> Everything is open from the start: the <b>Town</b> tab has a Bakery,
+          Tavern, Tailor, Field, Toymaker, Studio and Stable, and the People tab everyone who works them.
+          The land grows as you build: put something down near its edge and the plate reaches further
+          east and south. Every time somebody enjoys what another person made &mdash; a chef's meal, a
+          good book, a loaf, a mug of ale, a new hat, a dance, a toy, a posy or a painting &mdash; a heart
+          floats up over them and the town's cheer (&hearts; in the top bar) goes up.</li>
+        <li><b>Streets.</b> Paths, fields and flowerbeds side by side make streets, and an <b>Arch</b> in a
+          building's outside wall opens it onto the street, so townsfolk can walk from one building to
+          the next. Lay a path along the fronts of your workshops and give each an Arch onto it.</li>
+        <li><b>The trades.</b> The farmer waters the wheat and, once it is gold, carries a sheaf to a
+          bakery's flour sacks. The baker bakes at the oven and sets each loaf on the counter, where
+          someone buys it and sits down to eat it. The innkeeper pours mugs onto the bar; townsfolk take
+          one to a tavern table and drink, and the innkeeper collects the empties. The tailor sews hats
+          and hangs them on the stand; a passer-by tries one on at the mirror and keeps it for good. The
+          bard plays on the tavern's stage and people nearby come and dance. The toymaker carves balls and
+          wooden horses for the shelf, and a child takes one out to play in the street. The gardener picks
+          a posy from a flowerbed and walks over to give it to someone. The painter hangs pictures in the
+          studio, and people drop by to admire them; after three admirers a picture is sold. The stablehand
+          forks hay into the trough and brushes the horse, the horse eats contentedly, and children
+          come to pet it; a farmer brings hay when the bales run low. A <b>builder</b>
+          puts up cottages by themselves on free land beside your paths, behind a rising scaffold, and
+          someone new moves into each: the worker a workshop is missing if there is one. Where you lay
+          paths is where the town grows; with no builder, nothing builds itself. The old trades
+          join in too: townsfolk come into a merchant's shop to buy something and carry the parcel off,
+          and every spell at the anvil puts a new sword on the armoury rack for a guard to take. When you
+          play one of them, <kbd>E</kbd> does the job by hand, and anyone can buy a loaf, have a mug, try
+          on a hat or admire a painting the same way.</li>
         <li><b>Time.</b> Five minutes of day follow three minutes of night, over and over. The <b>Time</b>
           button (or <kbd>T</kbd>) skips to the other phase, and dusk or dawn fades the sky, lamps and
           torches in over half a minute. At night merchants head out through
@@ -162,6 +190,15 @@
           <b>Down</b> (or <kbd>PageUp</kbd>/<kbd>PageDown</kbd>) choose which storey you are building on,
           lifting the tabletop view with you; the storey being built is cut away, the ones below stay solid,
           and upper storeys stay out of sight until you choose them or the figure climbs towards them.</li>
+        <li><b>On a touch screen.</b> Drag one finger to turn the plate round and tip it up or down;
+          pinch to come closer, and slide two fingers to move it. Tap a square to see the piece there,
+          and tap it again to put it down; <b>Move</b> works the same way, tap a room to lift its
+          building, then tap where it goes twice. A pen hovering over the screen shows the piece
+          before it touches, so one tap puts it down; drag with the pen to turn the plate, or hold its
+          side button to slide it. Every key has a button: <b>Turn</b>, <b>Remove</b>, <b>Undo</b>,
+          the <b>People</b> tab, <b>Walls</b>, <b>Up</b> and <b>Down</b>. While walking, the stick
+          moves you, a drag looks round, and a tap (or the pill at the bottom) does what <kbd>E</kbd>
+          would.</li>
         <li><b>Walk in</b> asks you to pick one of the people on the plate: click them (use <b>Up</b> and
           <b>Down</b> to reach another storey) and you play as them, wearing their look. Walk with
           <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or the arrows, or the stick on a touch screen, and drag

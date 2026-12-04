@@ -40,7 +40,7 @@ R.setTool('npc'); R.ui.npc = 'guard'; R.tapCell(3, 4, true); R.draw();
 const hall2 = hallOf(), dining2 = () => R.diningState(hall2);
 dining2().clean = 3;                          // pretend a chef has set plates out
 let sawSit = false, sawEat = false, sawDirty = false, sawConserve = true;
-for (let i = 0; i < 1200; i++) {
+for (let i = 0; i < 3600; i++) {         // up to 3 minutes: a guard may patrol a while before sitting down
   R.animateNpcs(0.05);
   const g = R.npcStates().find((s) => s.t === 'guard'), d = dining2();
   if (g && g.mode === 'sit' && g.seat && g.seat.key.startsWith('hall:')) sawSit = true;

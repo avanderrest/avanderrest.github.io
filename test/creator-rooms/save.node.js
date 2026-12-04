@@ -39,7 +39,7 @@ export default function () {
     problems.push('the share link leaked an open secret');
   for (const bad of ['zz', 'abc!d', 'z0000']) if (decode(bad) !== null) problems.push(`decoded junk "${bad}"`);
 
-  const broken = { pieces: [...kept.pieces, { t: 'hall', x: 3, z: 8, y: 0, r: 0 }, { t: 'corridor', x: 12, z: 0, y: 0, r: 0 }, { t: 'moat', x: 0, z: 0, y: 0, r: 0 }, { t: 'hidden_door', x: 4, z: 4, y: 0, r: 0 }, { t: 'corridor', x: 0, z: 0, y: 0, r: 9 }], player: { x: 1, z: 1, yaw: 0 } };
+  const broken = { pieces: [...kept.pieces, { t: 'hall', x: 3, z: 8, y: 0, r: 0 }, { t: "corridor", x: 70, z: 0, y: 0, r: 0 }, { t: 'moat', x: 0, z: 0, y: 0, r: 0 }, { t: 'hidden_door', x: 4, z: 4, y: 0, r: 0 }, { t: 'corridor', x: 0, z: 0, y: 0, r: 9 }], player: { x: 1, z: 1, yaw: 0 } };
   const c = createCastle({ saved: broken });
   if (!same(c.save().pieces, kept.pieces)) problems.push(`damaged save kept ${c.pieces.length} pieces: ${JSON.stringify(c.save().pieces)}`);
   if (!c.onPiece()) problems.push('figure left standing on bare plate');

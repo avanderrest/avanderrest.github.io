@@ -11,7 +11,9 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
 import { createCastle, decodeAll, GRID, CELL, STOREY, FLOORS, UPPER, STAIR_FOOT, STAIR_TURN, STAIR_TOP } from './sim.js';
-import { PIECES, PALETTE, BUILD_TABS, NPCS, NPC_TYPES, ROYALS, footprint, DIRS, edgeInfo, seats, workspots, turn, secretInfo } from './pieces.js';
+import { PIECES, PALETTE, BUILD_TABS, NPCS, NPC_TYPES, ROYALS, footprint, DIRS, edgeInfo, seats, workspots, turn, secretInfo,
+  STREET, LAND, UNLOCKS, unlockFor } from './pieces.js';
+import { createTrades, TRADE_ROLES } from './trades.js';
 import * as models from './models.js';
 import { store, setting } from '../lib/save.js';
 import { createAudio } from '../lib/audio.js';
@@ -20,7 +22,7 @@ import { expose } from '../lib/debug.js';
 
 // ---------- constants ----------
 const FOV_BUILD = 40, FOV_WALK = 65;
-const HALF = GRID * CELL / 2;                  // the plate is drawn centred on the origin
+const HALF = LAND[0] * CELL / 2;               // the first 12 x 12 of land is centred on the origin
 const TAP_PX = 8, TAP_MS = 450;                // a press that moves less than this is a tap
 const LOOK = 0.005;                            // radians per pixel dragged
 const BOOM = 3.4, BOOM_UP = 1.1;               // third-person camera: behind and above the head
@@ -57,10 +59,12 @@ const root = document.documentElement;
 if (window.matchMedia && matchMedia('(any-pointer: coarse)').matches) root.classList.add('has-touch');
 addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse') root.classList.add('has-touch'); }, true);
 const touchy = () => root.classList.contains('has-touch');
+// Hints name the mouse and the keys on a desk, and the finger on a touch screen.
+const say = (mouse, finger) => (touchy() ? finger : mouse);
 
 // ---------- the castle: from a link, or the save ----------
 function linkBuild() {
-  const m = /(?:^|[#&])build=([0-9a-z]*)/.exec(location.hash);
+  const m = /(?:^|[#&])build=([0-9a-z._]*)/.exec(location.hash);
   return m ? decodeAll(m[1]) : null;
 }
 let shared = linkBuild();
@@ -100,7 +104,31 @@ canvas.addEventListener('webglcontextrestored', () => { $('lr-oops').hidden = tr
 const world = new THREE.Group();                // sim coordinates: 0..48 on x and z
 world.position.set(-HALF, 0, -HALF);
 scene.add(world);
-world.add(models.baseplate());
+// The land grows east and south as the town is built; its plate is rebuilt to match
+// whenever sim.land changes.
+let plateMesh = null, plateLand = 0;
+function syncLand() {
+  if (plateLand === sim.land) return;
+  if (plateMesh) { world.remove(plateMesh); disposeObject(plateMesh); }
+  plateMesh = models.baseplate(sim.land); plateLand = sim.land; plateMesh.name = 'baseplate';
+  world.add(plateMesh);
+}
+// The land can grow far past what one shadow map covers sharply, so the sun's shadow box
+// follows what you look at (the walker in walk mode), sized to how far the camera is.
+let sunAt = null;
+function syncSun() {
+  const P = sim.player;
+  const fx = ui.mode === 'walk' ? P.x - HALF : controls.target.x, fz = ui.mode === 'walk' ? P.z - HALF : controls.target.z;
+  const r = Math.round(Math.max(40, Math.min(100, camera.position.distanceTo(controls.target) * 0.9)) / 4) * 4;
+  const key = `${Math.round(fx / 4)},${Math.round(fz / 4)},${r}`;
+  if (key === sunAt) return;
+  sunAt = key;
+  sun.target.position.set(fx, 0, fz);
+  sun.position.set(fx + 30, 60, fz + 20);
+  Object.assign(sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r, far: 160 });
+  sun.shadow.camera.updateProjectionMatrix();
+}
+syncLand();
 let castle = null, upperCastle = null, builtVersion = -1;
 const hero = models.figure();                  // the plain peg, used when no one is chosen
 let heroNpc = null, heroNpcObj = null;         // the townsperson being played, and their own mesh
@@ -128,6 +156,12 @@ camera.position.set(18, 30, 42);
 // Left click places pieces. Hold the mouse wheel (middle button) and drag to orbit;
 // right-drag still slides, and WASD slides without a button at all.
 controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.PAN };
+// OrbitControls treats a pen as a mouse, and a pen has no wheel to hold: let its tip turn
+// the plate as a finger does (a tap still places; a drag turns), and its barrel button slide.
+// This runs before OrbitControls' own pointerdown, which reads mouseButtons as it starts.
+addEventListener('pointerdown', (e) => {
+  if (e.target === canvas) controls.mouseButtons.LEFT = e.pointerType === 'pen' ? THREE.MOUSE.ROTATE : null;
+}, true);
 controls.update();
 
 // Build mode: a camera-relative slide, so both the camera and what it looks at move.
@@ -144,9 +178,9 @@ function panBuild(dt) {
   const right = new THREE.Vector3(-forward.z, 0, forward.x);   // capture before scaling forward
   const move = forward.multiplyScalar(fwd).addScaledVector(right, side).normalize();
   const speed = PAN_SPEED * Math.max(0.5, camera.position.distanceTo(controls.target) / 48);
-  const lim = HALF + 8;
-  const dx = Math.max(-lim, Math.min(lim, controls.target.x + move.x * speed * dt)) - controls.target.x;
-  const dz = Math.max(-lim, Math.min(lim, controls.target.z + move.z * speed * dt)) - controls.target.z;
+  const lo = -HALF - 8, hi = sim.land * CELL - HALF + 8;
+  const dx = Math.max(lo, Math.min(hi, controls.target.x + move.x * speed * dt)) - controls.target.x;
+  const dz = Math.max(lo, Math.min(hi, controls.target.z + move.z * speed * dt)) - controls.target.z;
   controls.target.x += dx; controls.target.z += dz;
   camera.position.x += dx; camera.position.z += dz;
 }
@@ -217,11 +251,11 @@ function buildShiftGhost() {
 // Pick up the building around a cell, or put the one in hand down there.
 function pickShift(x, z) {
   const sel = sim.buildingNear(x, z, ui.floor);
-  if (!sel) { toast('Click a room to pick its building up'); return; }
+  if (!sel) { toast(say('Click a room to pick its building up', 'Tap a room to pick its building up')); return; }
   ui.shift = { sel, anchor: { x, z }, turns: 0 };
   buildShiftGhost();
   placeGhost();
-  toast('Move it and click to put it down; Turn or R spins it');
+  toast(say('Move it and click to put it down; Turn or R spins it', 'Tap where it goes, then tap there again; Turn spins it'));
 }
 function putShift(x, z) {
   const held = ui.shift;
@@ -444,7 +478,9 @@ function tickShops(dt) {
     const st = storageState(stores[Math.floor(Math.random() * stores.length)]);
     if (st.crates < STORAGE_CAP) st.crates++;
   }
-  if (shops.length) {
+  // Townsfolk walk in and buy things themselves now (trades.js); a merchant alone on the
+  // plate still sells to passers-by from beyond it, so the round keeps going.
+  if (shops.length && !npcActors().some((a) => a.npc.t !== 'merchant')) {
     const sh = shopState(shops[Math.floor(Math.random() * shops.length)]);
     if (sh.display > 0) sh.display--;          // a customer bought something
   }
@@ -528,7 +564,7 @@ function endNpcEating(s, eaten = false) {
   if (!table || !sim.pieces.includes(table)) return;
   const d = diningState(table);
   if (d.eating > 0) d.eating--;
-  if (eaten) d.dirty++; else d.clean++;
+  if (eaten) { d.dirty++; trades.heartAt(s.x, s.z, s.floor, 'a good meal'); } else d.clean++;
 }
 
 const PLATE_SPOTS = 6;   // how many plates fit spread along a table before sharing a slot
@@ -752,10 +788,12 @@ function poseNpc(a) {
   }
   // Carrying a plate keeps the other hand steady.
   if (s.hasPlate && job !== 'chef') u.arms[0].rotation.x = Math.max(u.arms[0].rotation.x, 0.5);
+  trades.pose(a);                     // loaves, mugs, hats, the lute, dancing
 }
 // The played figure uses the same role gestures as the townsfolk, on the task's own clock.
 function posePlayerTask(u, t) {
   if (!u || !u.arms) return;
+  if (t.kind === 'trade') { if (u.legs) u.legs.forEach((leg) => { leg.rotation.x = 0; }); trades.posePlayer(u, t); return; }
   if (u.legs) u.legs.forEach((leg) => { leg.rotation.x = 0; });
   const time = t.time;
   // Task arms reach FORWARD towards the work, as with the townsfolk above.
@@ -819,7 +857,7 @@ function npcNeighbours(floor, x, z) {
     const nx = x + dx, nz = z + dz;
     if (!inGrid(nx, nz) || L.owner[nz * GRID + nx] < 0) continue;
     const k = sim.between(x, z, nx, nz, floor);
-    if (k === 'open' || k === 'door') out.push([floor, nx, nz]);
+    if (k === 'open' || k === 'door' || (floor === 0 && onStreet(L, x, z) && onStreet(L, nx, nz))) out.push([floor, nx, nz]);
   }
   const wx = (x + 0.5) * CELL, wz = (z + 0.5) * CELL;
   if (floor + 1 < FLOORS && sim.stairsAt(wx, wz, floor) >= 0) out.push([floor + 1, x, z]);
@@ -831,6 +869,12 @@ function npcNeighbours(floor, x, z) {
   return out;
 }
 const inGrid = (x, z) => x >= 0 && z >= 0 && x < GRID && z < GRID;
+// Paths and fields are the town's streets: side by side they join, so townsfolk can walk
+// from one building's Arch to another's.
+function onStreet(L, x, z) {
+  const i = L.owner[z * GRID + x], p = i >= 0 ? sim.pieces[i] : null;
+  return !!p && STREET.has(p.t);
+}
 // The nodes a person can actually walk through to reach another cell. A route is found
 // before anyone sets off, so a chair, a chat or a bed on another floor is still reachable.
 function npcCells(from, to) {
@@ -1035,6 +1079,10 @@ function royalOnThrone(actors) {
 
 function startNpcJob(a, actors) {
   const kind = a.npc.t;
+  // The town's trades have their own rounds (trades.js); anyone else with a loaf, a mug or
+  // a hat in hand goes to enjoy it before anything else.
+  if (TRADE_ROLES.has(kind)) return trades.startWork(a, actors);
+  if (a.s.carry) return trades.startUse(a, actors, true) || trades.drop(a);
   if (kind === 'librarian') return startLibrarianJob(a, actors);
   if (a.s.hasBook) {
     if (!a.s.read && startReaderJob(a, actors)) return true;   // read it on any chair or the desk
@@ -1276,6 +1324,7 @@ function startReaderToTable(a, actors) {
   return beginNpcRoute(a, cells, beside, 'job', { workGoal: { ...spot, task: 'return-to-table', piece: spot.piece } });
 }
 function beginNpcJob(a, spot) {
+  if (spot.trade) return trades.begin(a, spot);
   const floor = spot.floor == null ? a.s.floor : spot.floor;
   if (spot.kind === 'librarian' && spot.piece && libraryState(spot.piece).table > 0) {
     spot = { ...spot, task: 'shelve' };          // a book arrived while the librarian walked over
@@ -1326,6 +1375,7 @@ function beginNpcJob(a, spot) {
 
 function finishNpcWork(a) {
   const s = a.s, spot = s.work;
+  if (spot && spot.trade) return trades.finish(a);
   if (spot && spot.kind === 'reader' && a.npc.t !== 'librarian') {
     if (s.hasBook && spot.task === 'return') {
       // an unread book carried back to the shelf it came from
@@ -1342,6 +1392,7 @@ function finishNpcWork(a) {
     } else if (s.hasBook && !(spot.at === 'shelf' && !spot.task)) {
       // reading done on any chair or the desk; keep the book in hand to put back yourself
       s.read = true;
+      trades.heartAt(s.x, s.z, s.floor, 'a good book');
     }
     // a book just taken from the shelf stays in hand, unread
   } else if (spot && spot.kind === 'librarian' && spot.task === 'shelve') {
@@ -1350,6 +1401,8 @@ function finishNpcWork(a) {
   } else if (spot && spot.kind === 'maid' && spot.task === 'wash' && a.npc.t === 'maid') {
     const k = spot.piece && sim.pieces.includes(spot.piece) ? kitchenPlateState(spot.piece) : null;
     if (k && k.plates > 0) k.plates--;                 // one plate scrubbed clean and put away
+  } else if (spot && spot.kind === 'blacksmith' && a.npc.t === 'blacksmith') {
+    trades.forged(spot.piece);                         // a new sword for the rack
   } else if (spot && spot.kind === 'maid' && spot.puddle && a.npc.t === 'maid') {
     removePuddle(spot.key);                            // mopped up
   } else if (spot && spot.kind === 'chef' && a.npc.t === 'chef') {
@@ -1408,6 +1461,16 @@ const GREETINGS = {            // what someone says when you walk up and press E
   chef: 'Something good is cooking.',
   librarian: 'Do return books to the shelf.',
   blacksmith: 'Mind the sparks.',
+  baker: 'Fresh bread, still warm!',
+  farmer: 'The wheat is coming on nicely.',
+  innkeeper: 'Pull up a stool, friend.',
+  tailor: 'That hat would suit you.',
+  bard: 'Shall I play you a tune?',
+  toymaker: 'Mind the shavings, little one.',
+  child: 'Will you play with me?',
+  gardener: 'The roses are coming up lovely.',
+  painter: 'Hold still, I am painting you.',
+  builder: 'Another cottage going up!',
 };
 const TASK_TIME = 3;           // seconds of stirring, bowing, shelving or hammering
 const TAKE_TIME = 1.4;         // taking or returning a library book is quicker than reading one
@@ -1481,7 +1544,7 @@ function talkTarget() {
     if (a.npc === heroNpc) continue;
     const s = a.s;
     if (s.floor !== P.level || (s.mode !== 'idle' && s.mode !== 'sit')) continue;
-    if (s.partner || s.heldBy) continue;
+    if (s.partner || s.heldBy || s.jobKind === 'trade' || s.carry) continue;   // busy at a trade, or with a loaf in hand
     const d = Math.hypot(P.x - s.x, P.z - s.z);
     if (d <= TASK_REACH && (!best || d < best.d)) best = { npc: a.npc, s };
   }
@@ -1492,7 +1555,8 @@ const sameSeat = (seat, x, z) => !!seat && Math.abs(seat.x - x) < 0.2 && Math.ab
 // Someone already sitting or walking to a seat, or the player resting on it, keeps it.
 function seatTaken(seat) {
   return sameSeat(ui.seat, seat.x, seat.z) ||
-    npcActors().some(({ s }) => sameSeat(s.seat || s.seatGoal, seat.x, seat.z));
+    npcActors().some(({ s }) => sameSeat(s.seat || s.seatGoal, seat.x, seat.z) ||
+      (!!s.workGoal && !!s.workGoal.sit && sameSeat(s.workGoal, seat.x, seat.z)));   // a tailor on the way to the stool
 }
 
 function syncTaskButton() {
@@ -1502,11 +1566,20 @@ function syncTaskButton() {
   btn.hidden = !show;
   if (!show) return;
   btn.disabled = !!ui.task;
-  btn.textContent = ui.task ? task.label + '…' : task.label;
+  btn.textContent = ui.task && ui.task.kind === task.kind ? task.label + '…' : task.label;
   btn.title = `${task.label} (E)`;
 }
-function beginPlayerTask(kind, spot, label) {
+function beginPlayerTask(kind, spot, label, intent = null) {
   const s = heroNpc ? npcState(heroNpc) : null;
+  if (kind === 'trade') {
+    const t = s && trades.beginPlayer(intent || { spot, label }, s);
+    if (!t) { toast('Nothing left here'); return false; }
+    ui.task = t;
+    const dx = spot.x - sim.player.x, dz = spot.z - sim.player.z;
+    if (Math.abs(dx) + Math.abs(dz) > 1e-4) sim.player.yaw = Math.atan2(dx, -dz);
+    sfx('pop'); syncTaskButton(); syncPrompt();
+    return true;
+  }
   const task = { kind, spot, label, timer: TASK_TIME, time: 0 };
   if (kind === 'librarian' && spot && spot.piece) {
     task.shelve = sim.pieces.includes(spot.piece) && libraryState(spot.piece).table > 0;
@@ -1549,6 +1622,7 @@ function beginPlayerTask(kind, spot, label) {
 }
 function cancelPlayerTask() {
   if (!ui.task) return;
+  if (ui.task.kind === 'trade' && heroNpc) trades.cancelPlayer(ui.task, npcState(heroNpc));
   // A cancelled meal returns the plate to the table.
   if (ui.task.kind === 'eat' && ui.task.plate && sim.pieces.includes(ui.task.plate)) {
     const d = diningState(ui.task.plate);
@@ -1582,7 +1656,8 @@ function finishPlayerTask() {
   if (!task) return;
   const s = heroNpc ? npcState(heroNpc) : null;
   const piece = task.spot && task.spot.piece;
-  if (s && task.kind === 'reader' && s.hasBook) {
+  if (s && task.kind === 'trade') trades.finishPlayer(task, s, heroNpc, sim.player);
+  else if (s && task.kind === 'reader' && s.hasBook) {
     const lib = piece && sim.pieces.includes(piece) ? libraryState(piece) : null;
     if (task.returning === 'shelf') {
       if (lib) { lib.shelf = Math.min(15, lib.shelf + 1); toast('Book back on the shelf'); }
@@ -1592,7 +1667,7 @@ function finishPlayerTask() {
       s.hasBook = false; s.bookPiece = null; s.read = false;
     } else if (task.reading) {
       // reading done on any chair or at the desk; keep the book in hand to put back yourself
-      s.read = true; toast('Read the book');
+      s.read = true; toast('Read the book'); trades.heartAt(sim.player.x, sim.player.z, sim.player.level, 'a good book');
     }
     // a book just taken from the shelf stays in hand, unread
   } else if (task.kind === 'librarian' && task.shelve && piece && sim.pieces.includes(piece)) {
@@ -1602,9 +1677,11 @@ function finishPlayerTask() {
     // finished eating: the plate is left dirty on the table for a chef to clear
     const d = diningState(task.plate);
     if (d.eating > 0) d.eating--;
-    d.dirty++; toast('Ate');
+    d.dirty++; toast('Ate'); trades.heartAt(sim.player.x, sim.player.z, sim.player.level, 'a good meal');
   } else if (task.kind === 'maid' && task.spot && task.spot.puddle) {
     removePuddle(task.spot.key); toast('Mopped up');
+  } else if (task.kind === 'blacksmith' && piece) {
+    trades.forged(piece); toast('A new sword for the rack');
   }
   if (task.kind === 'reader' || task.kind === 'librarian') syncLibraryBooksAll();
   if (task.kind === 'eat') syncPlatesAll();
@@ -1696,6 +1773,12 @@ function playerIntents() {
     if (found && found.d <= TASK_REACH)
       out.push({ type: 'task', kind: role.kind, spot: found, label: role.label, at: [found.x, found.z] });
   }
+  // The town's workshops: bake, pour, sew, tend, play; and buy a loaf, have a mug, try a hat.
+  out.push(...trades.playerIntents(heroNpc, npcState(heroNpc), (sp) => {
+    const P = sim.player;
+    if (sp.floor !== P.level || Math.hypot(P.x - sp.x, P.z - sp.z) > TASK_REACH) return false;
+    return PIECES[sp.piece.t].deco || inPlayerRoom(sp.piece);
+  }));
   // Anyone but the librarian can take a book from the shelves, read it on any chair or the
   // library desk, then carry it back to the library table (or an unread book to the shelf).
   if (heroNpc.t !== 'librarian') {
@@ -1746,7 +1829,7 @@ let promptText = '';
 function syncPrompt() {
   const found = ui.mode === 'walk' && !ui.task && !ui.seat ? nearestSecret() : null;
   const target = found ? { label: 'Pull the switch' } : playerIntent();
-  const text = target ? `E \u00b7 ${target.label}` : '';
+  const text = target ? (touchy() ? target.label : `E \u00b7 ${target.label}`) : '';
   if (text === promptText) return;
   promptText = text;
   const el = $('lr-prompt');
@@ -1780,10 +1863,14 @@ function tryPlayerTask() {
     if (intent.type === 'stand') return standPlayerUp();
     if (intent.type === 'sit') return sitPlayerDown(intent.seat);
     if (intent.type === 'talk') return playerTalk(intent.npc);
-    return beginPlayerTask(intent.kind, intent.spot, intent.label);
+    return beginPlayerTask(intent.kind, intent.spot, intent.label, intent);
   }
   const role = PLAYER_TASKS[heroNpc.t];
-  if (!role) return false;
+  if (!role) {
+    const where = trades.where(heroNpc.t);
+    if (where) { toast(where); return true; }
+    return false;
+  }
   if (!role.self) {
     const found = nearestTaskSpot(role.kind, role.room);
     if (found) { toast(`Stand closer to the ${role.place}`); return true; }
@@ -1842,6 +1929,8 @@ function startNpcTalk(a, b) {
   }); }
 }
 function endNpcTalk(a) {
+  // A chat that cut into a trade ends it: nobody is left owning a stool or a work spot.
+  if (a.s.jobKind === 'trade') Object.assign(a.s, { seat: null, sitDir: null, work: null, job: null, jobKind: null });
   Object.assign(a.s, { mode: 'idle', partner: null, partnerPlayer: false, meet: null, heldBy: null,
     timer: 0.8 + Math.random() * 1.5, talkCool: 6 + Math.random() * 4 });
 }
@@ -1887,6 +1976,7 @@ function beginNpcSleep(a, seat) {
   if (seat) faceNpc(a.s, seat.face[0], seat.face[1], 1);
   dropNpcBook(a);
   dropNpcCrate(a);
+  trades.drop(a);
 }
 // The nearest free bed the person can actually reach, even through Arches into another
 // room. Sitting down for the night must not need a bed in the very cell they happen to be in.
@@ -1937,7 +2027,7 @@ function startNpcReturn(a) {
     fromCell: null, seat: null, seatGoal: null, sitDir: null, sleep: 0,
     work: null, workGoal: null, job: null, jobKind: null,
   });
-  beginNpcLeg(a.s, inside);
+  beginNpcLeg(a.s, { x: inside[0], z: inside[1] });   // a leg goes to an {x, z}, not an [x, z]
 }
 function syncNpcNight(a, actors) {
   const s = a.s, night = isNight(), was = s.night;
@@ -1976,7 +2066,8 @@ function animateNpcs(dt) {
   // Shops sell an item and stores receive a delivery now and then, even while nobody works.
   tickShops(dt);
   const actors = npcActors().filter((a) => a.npc !== heroNpc);   // the one you play stands still
-  if (!actors.length) { syncLibraryBooksAll(); syncPlatesAll(); syncMerchantGoodsAll(); syncPuddles(); return; }
+  trades.tick(dt, actors);
+  if (!actors.length) { syncLibraryBooksAll(); syncPlatesAll(); syncMerchantGoodsAll(); syncPuddles(); trades.syncGoods(castle && castle.groups); return; }
   actors.forEach((a) => {
     a.s.time += dt;
     a.s.talkCool = Math.max(0, a.s.talkCool - dt);
@@ -2057,6 +2148,7 @@ function animateNpcs(dt) {
       s.x += (s.seat.x - s.x) * ease; s.z += (s.seat.z - s.z) * ease;
       s.sit = Math.min(1, s.sit + dt * 1.8);
       faceNpc(s, s.sitDir[0], s.sitDir[1], dt);
+      if (trades.sitTick(a, dt)) continue;   // eating a loaf, drinking a mug, sewing a hat
       // Seated at a hall or home dining table with a served plate: eat it, then leave it dirty.
       const table = hallTableForSeat(s.seat);
       const dining = table ? diningState(table) : null;
@@ -2108,18 +2200,20 @@ function animateNpcs(dt) {
       s.timer -= dt;
       if (s.timer > 0) continue;
       const from = [s.floor, ...sim.cellOf(s.x, s.z)];
-      const other = actors.find((o) => o !== a && !o.s.partner && !o.s.heldBy &&
-        (o.s.mode === 'idle' || o.s.mode === 'sit') &&
+      // Someone sewing at a trade, or busy with a loaf or a mug, is not called over to chat.
+      const other = !s.carry && actors.find((o) => o !== a && !o.s.partner && !o.s.heldBy &&
+        (o.s.mode === 'idle' || o.s.mode === 'sit') && o.s.jobKind !== 'trade' && !o.s.carry &&
         s.talkCool <= 0 && o.s.talkCool <= 0 &&
         npcCells(from, [o.s.floor, ...sim.cellOf(o.s.x, o.s.z)]));
       // A waiting book is urgent work for the librarian, even between ordinary jobs; a
       // carried plate is urgent work for a chef, and so is a used plate left on a table.
-      const urgent = s.hasBook || s.hasPlate || (a.npc.t === 'librarian' &&
+      const urgent = s.hasBook || s.hasPlate || trades.urgent(a) || (a.npc.t === 'librarian' &&
         sim.pieces.some((p) => p.t === 'library' && libraryState(p).table > 0)) ||
         (a.npc.t === 'chef' && !s.hasBook &&
           sim.pieces.some((p) => (p.t === 'hall' || p.t === 'home_dining') && diningState(p).dirty > 0));
       if (other && startNpcApproach(a, other)) { /* walk over first, then talk */ }
       else if ((urgent || s.jobCool <= 0) && (urgent || Math.random() < 0.55) && startNpcJob(a, actors)) { /* each role has a job */ }
+      else if (trades.startUse(a, actors)) { /* off to buy a loaf, have a mug or try a hat */ }
       else if (Math.random() < 0.45 && startNpcSit(a, actors)) { /* walk to the chair first */ }
       else startNpcWalk(a, actors);
     }
@@ -2129,10 +2223,45 @@ function animateNpcs(dt) {
   syncPlatesAll();
   syncMerchantGoodsAll();
   syncPuddles();
+  trades.syncGoods(castle && castle.groups);
 }
+
+// ---------- the town's trades ----------
+// The baker, farmer, innkeeper, tailor and bard, and everyone who enjoys what they make,
+// live in trades.js; it walks people with this file's routes.
+const trades = createTrades({
+  sim, models, CELL, UPPER, world, ui,
+  route: (from, to) => npcCells(from, to),
+  keyTaken: (actors, a, key) => keyTaken(actors, a, key),
+  walkTo: (a, cells, spot) => {
+    const beside = [spot.x + spot.face[0] * 0.45, spot.z + spot.face[1] * 0.45];
+    if (beginNpcRoute(a, cells, beside, 'job', { workGoal: spot })) return true;
+    beginNpcJob(a, spot); return true;
+  },
+  sitAt: (a, cells, seat) => {
+    const beside = [seat.x + seat.face[0] * 0.45, seat.z + seat.face[1] * 0.45];
+    if (!beginNpcRoute(a, cells, beside, 'sit', { seatGoal: seat, job: null })) beginNpcSeat(a, seat, null);
+    return true;
+  },
+  seatTaken: (seat) => seatTaken(seat),
+  actors: () => npcActors().filter((a) => a.npc !== heroNpc),
+  hero: () => (heroNpc ? npcState(heroNpc) : null), GRID,
+  // A shared link is someone else's town: a builder there must not change it (and so adopt
+  // it over the visitor's own save) until the visitor edits it themselves.
+  canBuild: () => !shared,
+  shopState: (p) => shopState(p),
+  isNight: () => isNight(),
+  anyPlaying: () => trades.playing(npcActors()),
+  toast: (t) => toast(t), sfx: (n) => sfx(n), persist: () => persist(),
+});
 
 // ---------- events from the sim ----------
 function event(name, data) {
+  if (name === 'cheer') { syncCheer(); return; }
+  if (name === 'unlock') {
+    sfx('secret'); toast(data.news); syncLocks(); syncCheer(true); persist();
+    return;
+  }
   if (name === 'place') { sfx('clack'); adopt(); }
   else if (name === 'npc') {
     sfx('pop');
@@ -2142,7 +2271,11 @@ function event(name, data) {
   else if (name === 'remove' || name === 'npcRemove' || name === 'undo') { sfx('pop'); adopt(); }
   // People standing in a moved room keep their place in the building: drop the walkers'
   // memory of where they were so they start again from their new cells.
-  else if (name === 'shift') { sfx('step'); for (const n of data.npcs) npcAnims.delete(n); adopt(); }
+  else if (name === 'shift') {
+    sfx('step');
+    for (const n of data.npcs) { for (const o of npcActors()) if (o.s.heldBy === n) o.s.heldBy = null; npcAnims.delete(n); }
+    adopt();
+  }
   else if (name === 'blocked') { sfx('nope'); toast(data.why === 'taken' ? 'Something is already there' : data.why === 'off the plate' ? 'That runs off the plate' : data.why); }
   else if (name === 'secret') { sfx('secret'); toast('A hidden door swung open'); persist(); syncSecrets(); }
   else if (name === 'stairs') { standPlayerUp(); cancelPlayerTask(); sfx('step'); toast(data.up ? 'You climb up' : 'You climb down'); persist(); syncStairs(); }
@@ -2251,7 +2384,7 @@ function npcUnder(e) {
 // What a missed click in the picker should say: point the way when the people are on
 // another storey, or say plainly that there is nobody here to be.
 function pickMissHint() {
-  if (pickable().length) return 'Click a person on this storey';
+  if (pickable().length) return say('Click a person on this storey', 'Tap a person on this storey');
   const elsewhere = npcActors().some(({ npc, s }) =>
     s.mode !== 'away' && npc !== heroNpc && (s.floor || 0) !== ui.floor);
   return elsewhere ? 'Nobody on this storey — press Up or Down to reach them' : 'Everyone is away right now';
@@ -2302,7 +2435,7 @@ function syncModeButton() {
 function startPick() {
   if (ui.mode === 'walk') return;
   if (ui.mode === 'pick') return;
-  if (!sim.npcs.length) { toast('Add a person first (N)'); return; }
+  if (!sim.npcs.length) { toast(say('Add a person first (N)', 'Add a person from the People tab first')); return; }
   ui.mode = 'pick';
   sfx('mode');
   ui.keys.clear(); presses.clear(); ui.stick = { x: 0, y: 0 };
@@ -2327,7 +2460,7 @@ function startPick() {
   placeGhost();
   cutKey = '';
   $('lr-strip').hidden = true;           // no building while you choose
-  toast('Click someone to play as');
+  toast(say('Click someone to play as', 'Tap someone to play as'));
 }
 function cancelPick() {
   if (ui.mode !== 'pick') return;
@@ -2357,6 +2490,8 @@ function playNpc(found) {
   // free for you to take and they do not keep a stale work spot while you wear their look.
   endNpcEating(s, false);
   dropNpcCrate(found);
+  trades.drop(found);                       // an errand in hand goes back where it came from
+  for (const o of npcActors()) if (o.s.heldBy === n) { o.s.heldBy = null; o.s.timer = Math.min(o.s.timer, 1); }
   Object.assign(s, { mode: 'idle', timer: 1, sit: 0, sleep: 0, path: null, from: null, to: null,
     seat: null, seatGoal: null, sitDir: null, work: null, workGoal: null, job: null, jobKind: null });
   const P = sim.player;
@@ -2700,6 +2835,26 @@ function roomMark(t, x, y) {
   if (t === 'flowers') return `<rect x="${x - 5}" y="${y + 2}" width="10" height="4" fill="#6b4a32"/>` +
     [-4, 0, 4].map((dx, i) =>
       `<circle cx="${x + dx}" cy="${y - 1}" r="2.1" fill="${['#e2544a', '#f0c23a', '#e17fb0'][i]}"/>`).join('');
+  if (t === 'bakery') return `<path d="M${x - 7} ${y + 3}Q${x - 7} ${y - 5} ${x - 1} ${y - 5}Q${x + 5} ${y - 5} ${x + 5} ${y + 3}Z" fill="#b5654a"/>` +
+    `<ellipse cx="${x + 3}" cy="${y + 3}" rx="4" ry="2.2" fill="#c98a4b"/>`;
+  if (t === 'tavern') return `<rect x="${x - 6}" y="${y - 3}" width="6" height="8" rx="1.2" fill="#b9a27a"/>` +
+    `<rect x="${x - 6}" y="${y - 5}" width="6" height="2.6" rx="1" fill="#fff6dc"/>` +
+    `<path d="M${x} ${y - 1}h2.5v4h-2.5" fill="none" stroke="#8a7350" stroke-width="1.3"/>` +
+    `<circle cx="${x + 6}" cy="${y + 2}" r="3" fill="#8a5a3b"/>`;
+  if (t === 'tailor_shop') return `<rect x="${x - 7}" y="${y + 1}" width="14" height="2.2" rx="1" fill="#c0392b"/>` +
+    `<path d="M${x - 4} ${y + 1.2}Q${x - 4} ${y - 6} ${x} ${y - 6}Q${x + 4} ${y - 6} ${x + 4} ${y + 1.2}Z" fill="#c0392b"/>` +
+    `<path d="M${x + 3} ${y - 5}l4 -3" stroke="#f1c40f" stroke-width="1.4"/>`;
+  if (t === 'toyshop') return `<circle cx="${x - 3}" cy="${y + 1}" r="3.4" fill="#e2544a"/>` +
+    `<path d="M${x - 6.4} ${y + 1}h6.8" stroke="#fffaf0" stroke-width="1"/>` +
+    `<rect x="${x + 1}" y="${y - 2}" width="6" height="3.4" fill="#d9a066"/><rect x="${x + 5}" y="${y - 5}" width="2" height="4" fill="#d9a066"/>` +
+    `<path d="M${x} ${y + 5}q4 -2 8 0" stroke="#7c3f2b" stroke-width="1.2" fill="none"/>`;
+  if (t === 'studio') return `<path d="M${x - 5} ${y + 6}l3 -11M${x + 1} ${y + 6}l-3 -11" stroke="#7c3f2b" stroke-width="1.2"/>` +
+    `<rect x="${x - 6}" y="${y - 5}" width="8" height="6" fill="#fbf7ec" stroke="#7c3f2b" stroke-width="0.8"/>` +
+    `<circle cx="${x - 3}" cy="${y - 2}" r="1.4" fill="#f0c23a"/>` +
+    `<ellipse cx="${x + 4}" cy="${y + 2}" rx="3.4" ry="2.4" fill="#d9a066"/><circle cx="${x + 3}" cy="${y + 1.5}" r="0.8" fill="#2e86c1"/>`;
+  if (t === 'field') return `<rect x="${x - 6}" y="${y - 6}" width="12" height="12" fill="#6b4a32"/>` +
+    [-4, 0, 4].map((dx) => `<path d="M${x + dx} ${y + 5}v-8" stroke="#e3c25a" stroke-width="1.8"/>` +
+      `<ellipse cx="${x + dx}" cy="${y - 3.5}" rx="1.4" ry="2.4" fill="#f0d57a"/>`).join('');
   return '';
 }
 function icon(t) {
@@ -2766,8 +2921,10 @@ for (const tab of BUILD_TABS) {
   // The wall tools are on screen on every building tab, so they stay as they are.
   b.addEventListener('click', () => {
     ui.tab = tab.id;
-    if (ui.tool === 'place' && tab.pieces.length && !tab.pieces.includes(ui.piece) && !PIECES[ui.piece].edge)
-      return pick(tab.pieces[0]);
+    // Arm the tab's first piece the town has earned; a tab still all locked just shows.
+    const open = tab.pieces.find((t) => sim.isOpen('piece', t));
+    if (ui.tool === 'place' && open && !tab.pieces.includes(ui.piece) && !PIECES[ui.piece].edge)
+      return pick(open);
     syncTabs(); syncStrip(); placeGhost();
   });
   $('lr-tabs').appendChild(b);
@@ -2796,12 +2953,56 @@ for (const t of NPC_TYPES) {
   b.addEventListener('click', () => pickPerson(t));
   $('lr-people').appendChild(b);
 }
+// Pieces and people the town has not earned yet show a lock and the cheer they need.
+// A button that has just been opened pulses (and so does its tab) until it is first used.
+const wasLocked = new Set();
+function syncLocks() {
+  for (const b of document.querySelectorAll('.lr-piece[data-piece], .lr-person[data-npc]')) {
+    const kind = b.dataset.piece ? 'piece' : 'npc', id = b.dataset.piece || b.dataset.npc;
+    const u = unlockFor(kind, id), locked = !!u && !sim.isOpen(kind, id);
+    if (locked) wasLocked.add(kind + ':' + id);
+    else if (wasLocked.delete(kind + ':' + id)) b.classList.add('fresh');
+    b.classList.toggle('locked', locked);
+    b.dataset.need = locked ? u.at : '';
+    b.setAttribute('aria-disabled', String(locked));
+  }
+  syncFresh();
+}
+function syncFresh() {
+  for (const t of document.querySelectorAll('.lr-tab')) {
+    const sel = t.dataset.tab === 'people' ? '.lr-person.fresh' : `.lr-piece.fresh[data-tab="${t.dataset.tab}"]`;
+    t.classList.toggle('fresh', !!document.querySelector(sel));
+  }
+}
+const unfresh = (b) => { if (b && b.classList.contains('fresh')) { b.classList.remove('fresh'); syncFresh(); } };
+const lockedToast = (kind, id) => {
+  const u = unlockFor(kind, id);
+  toast(`The town needs ${u.at} cheer for that: you have ${sim.cheer}. Hearts come when someone enjoys what another made`);
+  sfx('nope');
+};
+// The town's cheer, and what it opens next, in the top bar.
+function syncCheer(flash = false) {
+  const el = $('lr-cheer');
+  if (!el) return;
+  const next = sim.nextUnlock();
+  const names = next ? [...next.pieces.map((t) => PIECES[t].name), ...next.npcs.map((t) => NPCS[t].name)] : [];
+  const nextName = next ? (next.pieces[0] ? PIECES[next.pieces[0]].name : NPCS[next.npcs[0]].name) : '';
+  $('cheer-n').textContent = sim.cheer;
+  $('cheer-next').textContent = next ? ` · ${nextName} at ${next.at}` : '';
+  el.title = next ? `The town's cheer: ${sim.cheer}. At ${next.at}: ${names.join(' and ')}`
+    : `The town's cheer: ${sim.cheer}, a heart each time someone enjoys what another made`;
+  if (flash) { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
+}
 function pickPerson(t) {
+  if (!sim.isOpen('npc', t)) return lockedToast('npc', t);
+  unfresh(document.querySelector(`.lr-person[data-npc="${t}"]`));
   dropShift();
   ui.npc = t; ui.tool = 'npc'; ui.tab = 'people';
   syncTabs(); syncStrip(); placeGhost(); sfx('pop');
 }
 function pick(t) {
+  if (!sim.isOpen('piece', t)) return lockedToast('piece', t);
+  unfresh(document.querySelector(`.lr-piece[data-piece="${t}"]`));
   dropShift();
   ui.piece = t; ui.tool = 'place'; ui.r = PIECES[t].edge ? (ui.r & 1) : 0;
   ui.edge = null;
@@ -2887,6 +3088,8 @@ $('btn-delete').addEventListener('click', () => setTool(ui.tool === 'delete' ? '
 $('btn-undo').addEventListener('click', () => { sim.undo(); syncStrip(); });
 syncTabs();
 syncStrip();
+syncLocks();
+syncCheer();
 
 // Put the ghost (or the remove marker) on the wall or cell under the pointer, tinted by
 // whether it fits. Edge tools aim at a wall; rooms aim at a cell.
@@ -2961,8 +3164,12 @@ function placeGhost() {
 // following it; a finger or pen first shows the ghost there, and a second tap places it.
 function tapCell(x, z, direct = !touchy()) {
   if (ui.tool === 'shift') {
-    if (!ui.shift) pickShift(x, z);
-    else putShift(x, z);
+    if (!ui.shift) { pickShift(x, z); if (ui.shift) { ui.hover = { x, z }; placeGhost(); } return; }
+    // A mouse has been carrying it here already; a finger or pen first shows where it would
+    // land, and a second tap on the same square puts it down.
+    const there = ui.hover && ui.hover.x === x && ui.hover.z === z;
+    if (direct || there) putShift(x, z);
+    else { ui.hover = { x, z }; placeGhost(); }
     return;
   }
   const same = ui.hover && ui.hover.x === x && ui.hover.z === z;
@@ -3056,7 +3263,9 @@ canvas.addEventListener('pointermove', (e) => {
     if (e.pointerType !== 'touch') setPickHover(npcUnder(e));
     return;
   }
-  if (e.pointerType === 'mouse' && !p) { ui.hover = cellUnder(e); ui.edge = edgeUnder(e); placeGhost(); }
+  // A mouse, or a pen hovering over the glass, shows the ghost before it presses, so its
+  // first tap places at once (tapCell sees the same square under it).
+  if (e.pointerType !== 'touch' && !p) { ui.hover = cellUnder(e); ui.edge = edgeUnder(e); placeGhost(); }
 });
 canvas.addEventListener('pointerup', (e) => {
   const p = presses.get(e.pointerId);
@@ -3245,7 +3454,7 @@ function restartCastle(force = false) {
   if (!force && !restartArmed) {
     restartArmed = true;
     btn.textContent = 'Sure?';
-    toast('Click Restart again to clear the castle');
+    toast(say('Click Restart again to clear the castle', 'Tap Restart again to clear the castle'));
     clearTimeout(restartTimer);
     restartTimer = setTimeout(() => { restartArmed = false; btn.textContent = 'Restart'; }, 4000);
     return false;
@@ -3320,6 +3529,7 @@ function step(dt) {
 
 function draw() {
   if (!renderer) return;
+  syncLand(); syncSun();
   rebuild();
   syncPuddles();
   const P = sim.player;
@@ -3342,6 +3552,11 @@ function draw() {
   if (u.body) { u.body.rotation.set(0, 0, 0); u.body.position.set(0, -SEAT_DROP * ui.sit, 0.03 * ui.sit); }
   if (u.head) u.head.rotation.set(0, 0, 0);
   if (ui.task && heroNpcObj) posePlayerTask(u, ui.task);
+  if (heroNpcObj) {
+    const hs = npcState(heroNpc);
+    trades.showHat(u, heroNpc);
+    trades.showHeld(u, hs, ui.task && ui.task.kind === 'trade' ? ui.task.job : null);
+  }
   // The played figure shows a book whenever they carry one, or while shelving at the
   // library shelves. Everyone else's copy is hidden, so only this mesh needs the toggle.
   if (heroNpcObj && u.book) {
@@ -3418,6 +3633,7 @@ expose('__rooms', {
   intent: () => playerIntent() && { type: playerIntent().type, label: playerIntent().label },
   animateNpcs, setTime, isNight, advanceClock, clockLengths: PHASE_SECONDS, saveNow, restart: restartCastle,
   shopState, storageState,
+  trades, cheer: (n = 1) => sim.addCheer(n, 'debug'), syncLocks,
   npcRoute: (from, to) => npcCells(from, to),
   puddles: () => puddles.map((q) => puddleKey(q)),
   maidPuddles: (i = 0) => {
@@ -3444,6 +3660,7 @@ expose('__rooms', {
     work: s.work && { x: +s.work.x.toFixed(2), z: +s.work.z.toFixed(2), floor: s.work.floor, key: s.work.key, kind: s.work.kind, face: s.work.face.slice(), task: s.work.task || null },
     hasBook: !!s.hasBook, read: !!s.read,
     hasPlate: !!s.hasPlate, plateTask: s.plateTask || null,
+    carry: s.carry || null, blade: +(s.blade || 0).toFixed(1), using: s.using != null ? +s.using.toFixed(2) : null, hat: npc.hat != null ? npc.hat : null, posy: +(s.posy || 0).toFixed(1), parcel: +(s.parcel || 0).toFixed(1),
     eating: s.eating != null ? +s.eating.toFixed(2) : null,
     sitDir: s.sitDir && s.sitDir.slice(),
     seat: s.seat && { x: +s.seat.x.toFixed(2), z: +s.seat.z.toFixed(2), floor: s.seat.floor, key: s.seat.key, bench: s.seat.bench, kind: s.seat.kind },

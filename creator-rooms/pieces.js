@@ -113,13 +113,49 @@ export const PIECES = {
   shop_window: { name: 'Shop window', edge: true, window: true, shopWindow: true, cells: [] },
   // A wall sconce. It hangs on the chosen side of a plain wall and lights the walk at night.
   torch: { name: 'Torch', edge: true, torch: true, cells: [] },
+  // The town set: workshops whose people make something someone else then uses. They are
+  // all open from the start. Their furniture stands where townLayout()
+  // says, so the meshes, the workers and the customers agree on every spot.
+  bakery: {
+    name: 'Bakery', wall: 'plaster',
+    cells: [{ x: 0, z: 0, doors: [] }, { x: 1, z: 0, doors: [] }],
+  },
+  tavern: {
+    name: 'Tavern', wall: 'timber',
+    cells: [
+      { x: 0, z: 0, doors: [] }, { x: 1, z: 0, doors: [] },
+      { x: 1, z: 1, doors: [] }, { x: 0, z: 1, doors: [] },
+    ],
+  },
+  tailor_shop: {
+    name: 'Tailor', wall: 'paint',
+    cells: [{ x: 0, z: 0, doors: [] }, { x: 1, z: 0, doors: [] }],
+  },
+  // A crop field is outdoors like a path: no walls, walked through by the farmer, and joined
+  // to other fields and paths so the townsfolk can walk the streets between buildings.
+  field: { name: 'Field', deco: true, walk: true, cells: [{ x: 0, z: 0, doors: [] }] },
+  toyshop: {
+    name: 'Toymaker', wall: 'plaster',
+    cells: [{ x: 0, z: 0, doors: [] }, { x: 1, z: 0, doors: [] }],
+  },
+  studio: {
+    name: 'Studio', wall: 'paint',
+    cells: [{ x: 0, z: 0, doors: [] }, { x: 1, z: 0, doors: [] }],
+  },
+  stable: {
+    name: 'Stable', wall: 'timber',
+    cells: [{ x: 0, z: 0, doors: [] }, { x: 1, z: 0, doors: [] }],
+  },
 };
+// Outdoor cells the townsfolk walk along: a path, a field or a flowerbed, joined side by side, and to a
+// room through an Arch in its outside wall.
+export const STREET = new Set(['path', 'field', 'flowers']);
 
 // Append only: these indices are the first character of every shared-link piece.
 export const TYPES = ['gate', 'corridor', 'corner', 'hall', 'junction', 'crossing', 'hidden_door', 'arch',
   'dormitory', 'barracks', 'throne_room', 'kitchen', 'stairs', 'library', 'armoury', 'window', 'torch',
   'home_bedroom', 'home_kitchen', 'home_dining', 'shop', 'storage', 'shop_window',
-  'path', 'tree', 'shrub', 'flowers'];
+  'path', 'tree', 'shrub', 'flowers', 'bakery', 'tavern', 'tailor_shop', 'field', 'toyshop', 'studio', 'stable'];
 // Rooms first, then the wall tools; the strip grew past nine pieces, so the last
 // rooms and tools are clicked rather than reached with a number key. The four identical
 // one-cell rooms share the Room button now; their link types are unchanged below.
@@ -127,6 +163,7 @@ export const PALETTE = ['corridor', 'hall',
   'dormitory', 'barracks', 'throne_room', 'kitchen', 'stairs', 'library', 'armoury',
   'home_bedroom', 'home_kitchen', 'home_dining', 'shop', 'storage',
   'path', 'tree', 'shrub', 'flowers',
+  'bakery', 'tavern', 'tailor_shop', 'field', 'toyshop', 'studio', 'stable',
   'arch', 'hidden_door', 'window', 'shop_window', 'torch'];
 // The build strip is grouped by what is being built. `pieces` is the order inside a tab;
 // the wall tools are not listed in a tab: they sit in a shared section on every building tab.
@@ -135,9 +172,78 @@ export const BUILD_TABS = [
     'throne_room', 'kitchen', 'stairs', 'library', 'armoury'] },
   { id: 'home', name: 'Home', pieces: ['home_bedroom', 'home_kitchen', 'home_dining'] },
   { id: 'store', name: 'Store', pieces: ['shop', 'storage'] },
+  { id: 'town', name: 'Town', pieces: ['bakery', 'tavern', 'tailor_shop', 'field', 'toyshop', 'studio', 'stable'] },
   { id: 'deco', name: 'Deco', pieces: ['path', 'tree', 'shrub', 'flowers'] },
   { id: 'people', name: 'People', pieces: [] },
 ];
+
+// ---------- the town ----------
+// Every time someone enjoys what another person made (a meal, a loaf, a mug of ale, a new
+// hat, a dance to the bard's tune, a good book), the town gains a heart of cheer. Cheer is
+// only a count now: since 2026-12-04 (Amber's call) every piece and person is open from the
+// start and the land is its full size, so there is no ladder. UNLOCKS stays, empty, so
+// the code that asks it still works.
+export const LAND = [12, 16, 20];          // cells across the buildable land, each way (the last is used)
+export const UNLOCKS = [];
+// The rung that opens a piece or a person: always null, everything is open.
+export function unlockFor(kind, id) {
+  return UNLOCKS.find((u) => (kind === 'npc' ? u.npcs : u.pieces).includes(id)) || null;
+}
+export function landFor() { return LAND[LAND.length - 1]; }
+
+// Where the furniture of a town workshop stands, in world units, so models.js, the workers
+// and their customers agree. `n` is the room's back wall (north at r 0), `along` runs from
+// its first cell to its second.
+export function townLayout(t, x, z, r, cell = 4) {
+  const cells = footprint(t, x, z, r & 3);
+  const n = turn(0, -1, r), along = turn(1, 0, r);
+  const c = cells.map((q) => [(q.x + 0.5) * cell, (q.z + 0.5) * cell]);
+  const at = (i, dn, da = 0) => ({ x: c[i][0] + n[0] * dn + along[0] * da, z: c[i][1] + n[1] * dn + along[1] * da });
+  const S = [-n[0], -n[1]], A = along.slice(), B = [-along[0], -along[1]];
+  const N = n.slice();
+  if (t === 'bakery') return {
+    n, along, cells,
+    oven: at(0, 1.35), make: { ...at(0, 0.45), face: N },
+    sacks: at(0, -0.2, -1.4), sackDrop: { ...at(0, -0.2, -0.6), face: B },
+    counter: at(1, -0.15), drop: { ...at(1, 0.7), face: S }, take: { ...at(1, -1.15), face: N },
+  };
+  if (t === 'tavern') return {
+    n, along, cells,
+    barrels: [at(0, 1.5, -0.85), at(0, 1.5, 0.85)],
+    pour: { ...at(0, 0.8), face: N },
+    bar: at(0, -0.2), drop: { ...at(0, 0.6), face: S }, take: { ...at(0, -1.2), face: N },
+    stage: { ...at(1, 1.05), face: S },
+    dance: [at(1, -0.25, -0.95), at(1, -0.25, 0.95), at(1, -1.2, 0)].map((p) => ({ ...p, face: N })),
+    tables: [2, 3].map((i) => ({ ...at(i, 0), i, collect: { ...at(i, 0.95), face: S } })),
+  };
+  if (t === 'tailor_shop') return {
+    n, along, cells,
+    table: at(0, 1.3), stool: { ...at(0, 0.45), face: N },
+    dummy: at(0, -1.1, -1.0),
+    rack: at(1, 1.45), drop: { ...at(1, 0.6), face: N },
+    mirror: at(1, -0.3, 1.7), wear: { ...at(1, -0.3, 0.85), face: A },
+  };
+  if (t === 'field') return { n, along, cells, tend: { ...at(0, -0.3), face: N } };
+  if (t === 'flowers') return { n, along, cells, tend: { ...at(0, -1.2), face: N } };
+  if (t === 'toyshop') return {
+    n, along, cells,
+    bench: at(0, 1.35), make: { ...at(0, 0.5), face: N }, horse: at(0, -1.2, -1.1),
+    shelf: at(1, 1.5), drop: { ...at(1, 0.65), face: N },
+  };
+  if (t === 'stable') return {
+    n, along, cells,
+    horse: { ...at(0, 0.55), face: S }, trough: at(0, -1.2), pet: { ...at(0, 0.3, 1.05), face: B },
+    brush: { ...at(0, 0.5, -1.2), face: A }, fill: { ...at(0, -1.75, 0.3), face: N },
+    hay: at(1, 1.2), fork: { ...at(1, 0.3), face: N }, saddle: at(1, -1.4, 1.2),
+  };
+  if (t === 'studio') return {
+    n, along, cells,
+    easel: at(0, 0.35), paint: { ...at(0, -0.55), face: N }, pots: at(0, 1.4, -1.0),
+    wall: at(1, 1.85), hang: { ...at(1, 0.9), face: N },
+    admire: [-1, 0, 1].map((k) => ({ ...at(1, -0.5, k * 1.0), face: N })),
+  };
+  return null;
+}
 
 // Turn a cell offset a quarter turn clockwise (seen from above) r times: north becomes east.
 export function turn(x, z, r) {
@@ -220,7 +326,21 @@ export const NPCS = {
   librarian: { name: 'Librarian', tunic: '#6b4f2a', hat: '#3b2a1a', mark: 'librarian' },
   blacksmith: { name: 'Blacksmith', tunic: '#4b4f57', hat: '#2f2b28', mark: 'smith' },
   maid: { name: 'Maid', tunic: '#3c4a5a', hat: '#f4f1ea', mark: 'maid' },  // appended
+  // The town's trades, opened one by one by the town's cheer (UNLOCKS).
+  baker: { name: 'Baker', tunic: '#d9a066', hat: '#fffaf0', mark: 'baker' },
+  farmer: { name: 'Farmer', tunic: '#6f8f3a', hat: '#d8b45a', mark: 'farmer' },
+  innkeeper: { name: 'Innkeeper', tunic: '#8a3b2b', hat: '#4a3324', mark: 'innkeeper' },
+  tailor: { name: 'Tailor', tunic: '#3f6f8c', hat: '#b4372f', mark: 'tailor' },
+  bard: { name: 'Bard', tunic: '#6a3f8f', hat: '#2f6b4f', mark: 'bard' },
+  toymaker: { name: 'Toymaker', tunic: '#c76b3a', hat: '#2e86c1', mark: 'toymaker' },
+  child: { name: 'Child', tunic: '#f0a8c0', hat: '#f1c40f', mark: 'child' },
+  gardener: { name: 'Gardener', tunic: '#4f7f4a', hat: '#c9a046', mark: 'gardener' },
+  painter: { name: 'Painter', tunic: '#e8e1ce', hat: '#1f3b5a', mark: 'painter' },
+  builder: { name: 'Builder', tunic: '#a0522d', hat: '#6b4a32', mark: 'builder' },
+  stablehand: { name: 'Stablehand', tunic: '#7a6a4a', hat: '#4a3324', mark: 'stablehand' },
 };
+// The hats a tailor sews; a person who tries one on keeps it (saved as its index).
+export const HATS = ['#c0392b', '#2e86c1', '#f1c40f', '#27ae60', '#8e44ad', '#e67e22', '#ec87c0'];
 export const NPC_TYPES = Object.keys(NPCS);
 export const NPC_LINK_TYPES = ['villager', ...NPC_TYPES];   // slot 0 kept for old links; not placeable
 
@@ -382,7 +502,23 @@ export function seats(t, x, z, r, cell = 4, L = null) {
     }
     return outSeats;
   }
-  if (t === 'shop' || t === 'storage') return [];   // workplaces: the counter and crates need the floor
+  if (t === 'shop' || t === 'storage' || t === 'bakery' || t === 'toyshop' || t === 'studio' || t === 'stable') return [];   // workplaces: the counter and crates need the floor
+  if (t === 'tavern') {
+    // Two little tables in the front cells, a stool either side of each, facing the table.
+    const L = townLayout(t, x, z, r, cell), out = [];
+    L.tables.forEach((tb, k) => {
+      for (const s of [-1, 1]) out.push({
+        x: tb.x + L.along[0] * s * 0.95, z: tb.z + L.along[1] * s * 0.95, y: 0.55,
+        face: [-L.along[0] * s, -L.along[1] * s], kind: 'stool', bench: false,
+        key: `tavern:${x},${z},${r}:${k}${s}`,
+      });
+    });
+    return out;
+  }
+  if (t === 'tailor_shop') {
+    const L = townLayout(t, x, z, r, cell);
+    return [{ ...L.stool, y: 0.55, kind: 'stool', bench: false, key: `tailor:${x},${z},${r}` }];
+  }
   const c = cells[0], side = plainSide(c);
   if (!side) return [];
   return [{

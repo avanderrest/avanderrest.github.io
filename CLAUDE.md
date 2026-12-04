@@ -83,7 +83,9 @@ not in `notes/`, once it is general enough to use twice.
   the same files as Machine Imaginaire's.
   `creator-rooms/` (removed 2026-12-03, restored from git 2026-12-04, as it stood then) adds `pieces.js`
   (the piece catalogue as data) and `models.js` (every brick built in code, no image files), and
-  vendors its own three.js in `vendor/three/`.
+  vendors its own three.js in `vendor/three/`. Since 2026-12-04 it is the growing medieval town
+  (Hearthvale came out too serious): `trades.js` runs the town's trades (baker, farmer, innkeeper,
+  tailor, bard, toymaker, gardener, painter, stablehand, builder); all open from the start, on land that grows as you build.
   `marble-run/` (which replaced Marble Tray outright on 2026-10-16) adds `levels.js` and
   `solve.js` (the beam-search solver that proves every level; Node only, the page never loads
   it), and vendors its own three.js in `vendor/three/`: the whole board is a three.js scene.
