@@ -7,7 +7,7 @@
    room nearly answer it: "keeps time but has no hands" is the hourglass, past the pocket
    watch and the candle. A thing with clue null is never asked for, only tidied.
 
-   w and h are its size in room pixels, standing upright; it is drawn in art.js by kind. */
+   w and h are its size in room pixels, standing upright; it is modelled in things-*.js by kind (100 px is one 3D unit). */
 
 export const THINGS = [
   // potions
@@ -309,7 +309,7 @@ export const THINGS = [
 ];
 
 // Colour variants: more of the same kinds of thing in other colours. They are never asked
-// for; they are the near-misses and the clutter. art.js paints them from `base`.
+// for; they are the near-misses and the clutter. things-*.js build them from their `base` recipe.
 const VARIANT_SETS = [
   ['book', [['orange', 40, 56], ['teal', 44, 60], ['brown', 46, 64], ['pink', 38, 54], ['grey', 42, 58], ['navy', 48, 66], ['maroon', 44, 62], ['olive', 40, 56], ['black', 46, 62], ['white', 38, 52], ['yellow', 42, 58], ['lavender', 40, 60]]],
   ['tallpotion', [['orange', 26, 58], ['lime', 28, 64], ['violet', 24, 54], ['cyan', 26, 62], ['rose', 24, 56], ['amber', 28, 60]]],

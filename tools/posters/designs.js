@@ -477,4 +477,31 @@ export default {
       lettering(svg, { ...ink, text: 'Ashfield', x: 290, y: 196, width: 470 });
     },
   },
+
+  // ---------- The Wizard's Muddle: the 3D study under a night sky; the title in her pick,
+  // Almendra, in warm gold with an ink outline and a candle glow, arched a little like a
+  // spellbook's spine, with sparkles ----------
+  'the-wizards-muddle': {
+    fonts: ['700 100px "Almendra"'],
+    async draw(host, { plate }) {
+      img(host, plate(), 'left:0;top:0;width:100%;height:100%;object-fit:cover;filter:saturate(1.05)');
+      // the night over the beam: deep plum, a few stars, fading into the room
+      box(host, 'left:0;top:0;width:100%;height:260px;background:linear-gradient(180deg,#120c24 0%,#1c1434 62%,rgba(28,20,52,0) 100%)');
+      const r = rand(11), svg = sheet(host);
+      let stars = '';
+      for (let i = 0; i < 46; i++) {
+        const x = r() * 720, y = 8 + r() * 190, k = 0.6 + r() * 1.6;
+        stars += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${k.toFixed(2)}" fill="#fff4cc" opacity="${(0.35 + r() * 0.6).toFixed(2)}"/>`;
+      }
+      const spark = (x, y, s, c = '#ffe58a') => `<path transform="translate(${x} ${y}) scale(${s})" d="M0 -12 L3 -3 L12 0 L3 3 L0 12 L-3 3 L-12 0 L-3 -3Z" fill="${c}"/>`;
+      svg.insertAdjacentHTML('beforeend', stars + spark(70, 70, 1.3) + spark(650, 58, 1.1) + spark(612, 176, 0.8, '#cbb4ff') + spark(104, 190, 0.7, '#cbb4ff'));
+      const ink = { font: 'Almendra', weight: 700,
+        fill: ['#fff3c4', '#ffd46a', '#e9a334'], outline: [[16, '#2a1b2e']],
+        glow: { color: '#ffb84a', blur: 18, width: 6 },
+        extrude: { depth: 5, dx: 0, dy: 1, from: '#2a1b2e', to: '#140c18' },
+        shadow: { dy: 6, blur: 10, color: 'rgba(0,0,0,.55)' }, sheen: 0.3 };
+      lettering(svg, { ...ink, text: 'The', x: 360, y: 62, size: 44 });
+      lettering(svg, { ...ink, text: 'Wizard’s Muddle', x: 360, y: 158, width: 620, arc: 1400 });
+    },
+  },
 };

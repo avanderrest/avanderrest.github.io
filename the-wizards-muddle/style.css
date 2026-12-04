@@ -97,16 +97,32 @@ h1 { margin: 0; font-family: var(--title); font-weight: 700; font-size: 24px; le
 .cs-charge i::after { content: ""; position: absolute; inset: auto 0 0 0; height: var(--f, 0%); background: linear-gradient(#ffe48a, #e39b2a); }
 
 /* ---------- the room ---------- */
-.cs-frame {
-  position: relative; margin-top: 10px; border-radius: 14px; overflow: hidden;
-  border: 3px solid var(--ink); box-shadow: 0 0 0 3px #6e4231, 0 10px 30px rgba(0, 0, 0, 0.5);
-  aspect-ratio: 1200 / 760; background: #2c2a4c;
+/* The study fills the whole window; the bars float over it (their gaps let taps through). */
+body { overflow: hidden; }
+.cs-frame { position: fixed; inset: 0; z-index: 0; background: #1e1830; pointer-events: auto; }   /* inside .cs-main, which lets taps through */
+.topbar, .cs-main { position: relative; z-index: 2; pointer-events: none; }
+.topbar > *, .cs-cluebar, .cs-foot > * { pointer-events: auto; }
+h1 { pointer-events: none; }
+.cs-main { position: static; }
+.cs-cluebar { z-index: 2; box-shadow: var(--lift), inset 0 0 0 4px rgba(214, 162, 61, 0.35), 0 8px 24px rgba(0, 0, 0, 0.35); }
+.cs-foot {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 2; pointer-events: none;
+  margin: 0; padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  background: linear-gradient(transparent, rgba(20, 14, 34, 0.75));
 }
+.cs-foot > .spacer { pointer-events: none; }
+.cs-tidy, .cs-score { background: rgba(30, 24, 48, 0.8); border: 2px solid #6e5a80; border-radius: 999px; padding: 4px 12px; }
+.topbar .tiny, .home { box-shadow: var(--lift), 0 4px 14px rgba(0, 0, 0, 0.4); }
 #cs-room { display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
 #cs-room.grab { cursor: grab; }
 #cs-room.grabbing { cursor: grabbing; }
+/* the detector's word over a ping, placed over the 3D point each frame */
+.cs-heat {
+  position: absolute; transform: translate(-50%, -100%); margin: 0; pointer-events: none; white-space: nowrap;
+  font-weight: 800; text-shadow: 0 0 4px #1e1426, 0 2px 0 #1e1426, 0 -1px 0 #1e1426, 2px 0 0 #1e1426, -2px 0 0 #1e1426;
+}
 .cs-toast {
-  position: absolute; left: 50%; bottom: 14px; transform: translate(-50%, 10px); margin: 0;
+  position: absolute; left: 50%; bottom: calc(74px + env(safe-area-inset-bottom)); transform: translate(-50%, 10px); margin: 0;
   background: rgba(30, 24, 48, 0.88); color: var(--parch); border: 2px solid var(--brass);
   border-radius: 999px; padding: 7px 16px; font-weight: 800; font-size: 15px;
   opacity: 0; transition: opacity 0.25s, transform 0.25s; pointer-events: none; white-space: nowrap; max-width: 92%; overflow: hidden; text-overflow: ellipsis;
@@ -156,10 +172,8 @@ h1 { margin: 0; font-family: var(--title); font-weight: 700; font-size: 24px; le
   .cs-clue { flex: 1 1 calc(100% - 70px); }
   .cs-spy { font-size: 17px; }
   .cs-side { width: 100%; justify-content: space-between; }
-  .cs-bar { width: 80px; }
+  .cs-bar { width: 60px; }
+  .cs-foot { gap: 8px; padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); }
   .cs-spy-btn span { display: none; }
   .cs-spy-btn::after { content: "You spy"; }
-}
-@media (max-width: 760px) and (orientation: portrait) {
-  .cs-frame { aspect-ratio: auto; height: 62vh; height: max(300px, calc(100dvh - 300px)); }
 }

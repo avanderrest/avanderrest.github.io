@@ -301,4 +301,20 @@ module.exports = {
       return L.w.text();`,
     wait: 600,
   },
+  'the-wizards-muddle': {
+    canvas: '#cs-room',
+    // the study after the cat: the owl on its perch over the moonlit window, the cauldron
+    // glowing, the mess settled on the rug; looking a little down into the room
+    before: `document.querySelector('#cs-ok')?.click();
+      const G = window.__study;
+      G.settle(12);`,
+    drive: `const G = window.__study;
+      const st = document.createElement('style');
+      st.textContent = '.topbar, .cs-cluebar, .cs-toast, .cs-heat { display: none !important; } .cs-foot { top: 100vh !important; bottom: auto !important; }';
+      document.head.appendChild(st);
+      window.dispatchEvent(new Event('resize')); ${tick(200)}
+      Object.assign(G.cam, { yaw: 0.08, pitch: 0.16, x: 0, y: 4.6, z: -0.9, dist: G.cam.dist0 * 0.92 }); ${tick(800)}
+      return G.text();`,
+    wait: 800,
+  },
 };

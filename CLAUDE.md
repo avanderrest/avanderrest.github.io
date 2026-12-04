@@ -67,8 +67,10 @@ not in `notes/`, once it is general enough to use twice.
   Master's mode, and the tests' bot), `editor.js` (that mode's map editor) and `art.js`, with
   Kenney's CC0 Tiny Dungeon sheet in `assets/`. Since 2026-12-04 it has no story text at all (only
   titles, labels and buttons) and no language model; the storyteller and WebLLM are in git history.
-  `the-wizards-muddle/` (The Cluttered Study until 2026-10-09) adds `content.js` (the things and their riddles) and `art.js` (the room and every
-  thing painted in code, no image files).
+  `the-wizards-muddle/` (The Cluttered Study until 2026-10-09; a 3D dollhouse since 2026-12-04) adds `content.js` (the things and
+  their riddles), `bodies.js` (each thing's solid), `kit.js` + `models.js` + `things-1/2/3.js` (every thing modelled in code, toon
+  fills and ink outlines, no image files) and `room.js`; it vendors three.js in `vendor/three/` and the cannon-es physics in
+  `vendor/cannon/`, which `sim.js` runs (in Node too), so dropped things tumble.
   `pocket-pal/` adds `art.js` (all canvas, no image files) and `voice.js` + `voice-worker.js` (the mic
   through Web Audio, and Whisper tiny run in the browser through Transformers.js from jsDelivr).
   `physics-playground/` is four toys in one page: one `sim.js` holds every toy's rules, and the view
