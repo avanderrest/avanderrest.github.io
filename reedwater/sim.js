@@ -1289,7 +1289,8 @@ export function createReedwater({ rnd = Math.random, on = () => {} } = {}) {
     P.moving = P.route.length > 0;
     return P.route.length === 0;
   }
-  // WASD and the stick: move Wes directly, dropping any walk in progress
+  // WASD and the stick: move Isla directly, dropping any walk in progress
+  let edgeSide = 0;   // while a held key edges her round something: which way (1 left, -1 right)
   function steer(dx, dz, dt) {
     if (P.inBoat) return;
     if (!dx && !dz) { P.moving = false; return; }
@@ -1297,13 +1298,36 @@ export function createReedwater({ rnd = Math.random, on = () => {} } = {}) {
     if (P.cur && P.cur.phase === 'do') { if (P.cur.verb === 'sleep') return; cancel(); }
     const L = Math.hypot(dx, dz);
     const sp = WALK * (0.85 + 0.3 * mood() / 100) * dt;
-    const nx = P.x + dx / L * sp, nz = P.z + dz / L * sp;
     const ok = (x, z) => { const ix = Math.floor(x), iz = Math.floor(z); if (!inside(ix, iz)) return false; const c = idx(ix, iz); return P.inBoat ? boatOK(c) : feetOK(c); };
     const r = 0.25;
     const okR = (x, z) => ok(x + r, z + r) && ok(x - r, z + r) && ok(x + r, z - r) && ok(x - r, z - r);
-    if (okR(nx, nz)) { P.x = nx; P.z = nz; }
-    else if (okR(nx, P.z)) P.x = nx;
-    else if (okR(P.x, nz)) P.z = nz;
+    // straight on; else slide along the wall; else edge round the corner (a little slower), so a
+    // tree or a rock never stops her dead while a key is held
+    const ux = dx / L, uz = dz / L;
+    const tryDir = (a, k) => {
+      const c = Math.cos(a), s = Math.sin(a), vx = ux * c - uz * s, vz = ux * s + uz * c;
+      const nx = P.x + vx * sp * k, nz = P.z + vz * sp * k;
+      if (okR(nx, nz)) { P.x = nx; P.z = nz; return true; }
+      return false;
+    };
+    const nx = P.x + ux * sp, nz = P.z + uz * sp;
+    if (okR(nx, nz)) { P.x = nx; P.z = nz; edgeSide = 0; }
+    else if (Math.abs(ux) > 0.2 && okR(nx, P.z)) P.x = nx;
+    else if (Math.abs(uz) > 0.2 && okR(P.x, nz)) P.z = nz;
+    else {
+      // only edge round something small: there must be ground she can stand on just past it
+      // (pushing into the lake or a long wall leaves her standing, as before)
+      let past = false;
+      for (const d of [1.5, 2.5]) if (ok(P.x + ux * d, P.z + uz * d)) past = true;
+      if (past) {
+        // pick the side that clears soonest, then keep to it until she is past (no dithering)
+        if (!edgeSide) {
+          const clear = (sg) => { for (let k = 0.25; k <= 2; k += 0.25) if (okR(P.x - uz * sg * k + ux, P.z + ux * sg * k + uz)) return k; return 9; };
+          edgeSide = clear(1) <= clear(-1) ? 1 : -1;
+        }
+        if (!(tryDir(0.5 * edgeSide, 0.8) || tryDir(1.0 * edgeSide, 0.8) || tryDir(Math.PI / 2 * edgeSide, 0.8))) edgeSide = -edgeSide;
+      } else for (const a of [0.5, 1.0]) if (tryDir(a, 0.8) || tryDir(-a, 0.8)) break;
+    }
     P.face = Math.atan2(dx, dz);
     P.moving = true;
     if (!P.inBoat) P.pose = 'stand';

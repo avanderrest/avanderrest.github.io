@@ -797,11 +797,13 @@ function rowTick() {
   const back = k('KeyS') || k('ArrowDown') || k('PadBack');
   w.row({ L: right || (fwd && !left), R: left || (fwd && !right), back });
 }
+let steering = false;
 function steerTick(dt) {
-  if (!held.size || w.P.inBoat) return;
+  if (w.P.inBoat) { steering = false; return; }
   let x = 0, y = 0;
-  for (const k of held) { x += MOVE_KEYS[k][0]; y += MOVE_KEYS[k][1]; }
-  if (!x && !y) return;
+  for (const k of held) if (MOVE_KEYS[k]) { x += MOVE_KEYS[k][0]; y += MOVE_KEYS[k][1]; }   // the oar pads are in held too
+  if (!x && !y) { if (steering) { steering = false; w.steer(0, 0, dt); } return; }   // let go: she stops walking
+  steering = true;
   // camera-relative: forward is away from the camera
   const fx = -Math.sin(cam.yaw), fz = -Math.cos(cam.yaw), rx = -fz, rz = fx;
   w.steer(fx * y + rx * x, fz * y + rz * x, dt);
