@@ -33,7 +33,7 @@ return (async () => {
   const saved = JSON.parse(localStorage.getItem('lantern-deep-save-v2') || 'null');
   if (!saved || saved.seed !== G.S.seed || saved.mode !== 'create') problems.push('save not replaced');
   if (!document.querySelector('[data-hero]') || !/Fighter/.test(document.querySelector('main').textContent)) problems.push('the heroes are not shown');
-  if (/undefined|NaN/.test(document.querySelector('#ld-text').textContent)) problems.push('page text has undefined/NaN');
+  if (/undefined|NaN/.test(document.querySelector('.ld-story').textContent)) problems.push('the panel has undefined/NaN');
 
   // straight to a new dungeon, no question, from the class-choice page
   const seed2 = G.S.seed;

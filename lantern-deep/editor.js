@@ -1,8 +1,8 @@
-/* Lantern Deep: the Dungeon Master's map editor. While an AI plays the hero, the rooms beside
+/* Lantern Deep: the Dungeon Master's map editor. While the adventurer plays the hero, the rooms beside
    the ones the hero has seen glow on the map, and the Dungeon Master fills them: pick a
    creature, a thing, or something to leave on the floor from the palette under the map, then
    tap a tile in a glowing room to put it there. Tap what is placed to choose its options (a
-   creature's name, who it is, its temper and wits; a chest's trap and contents; what the
+   creature's name, its temper and wits; a chest's trap and contents; what the
    fountain's water does) or to take it away again; with nothing picked, tap an empty tile to
    move it there. The room the hero is in, and every room they have been in, is settled.
 
@@ -19,7 +19,7 @@ export const FEATURE_LABEL = {
   corpse: ['A body', 'loot, maybe grubs', 64], shelf: ['Old books', 'a map of the floor', 63], camp: ['A campfire', 'a rest', 'fire'],
   merchant: ['The pedlar', 'sells potions', 85], statue: ['A statue', 'a hidden cache', 7],
   // only a Dungeon Master places these
-  note: ['A note', 'in your own words', 'note'], snare: ['A snare', 'hidden from the hero', 'snare'],
+  snare: ['A snare', 'hidden from the hero', 'snare'],
 };
 const TEMPER_LABEL = { friendly: 'Friendly', wary: 'Wary', fierce: 'Fierce', asleep: 'Asleep' };
 const TEMPER_NOTE = { friendly: 'Means no harm and will not fight. Give it a gift for the hero, and it hands it over when spoken to.', wary: 'Stands in the way; fights, or can be crept past.', fierce: 'Goes for the hero the moment they walk in, and is hard to talk down.', asleep: 'The hero can tiptoe on by, or ambush it; nothing here can be taken while it sleeps.' };
@@ -38,12 +38,11 @@ const species = (k) => MONSTERS[k].name.replace(/^the /, '');
 
 // options a newly placed thing starts with
 function fresh(cat, kind, floor) {
-  if (cat === 'foe') return { kind, temper: 'wary', wits: 'average', name: '', who: '' };
+  if (cat === 'foe') return { kind, temper: 'wary', wits: 'average', name: '' };
   if (kind === 'coins') return { kind, gold: 'some' };
   if (kind === 'item') return { kind, item: lootFor(floor)[0] };
   if (ITEMS[kind]) return { kind: 'item', item: kind };
   if (WEAPONS[kind]) return { kind: 'weapon', weapon: kind };
-  if (kind === 'note') return { kind, text: '' };
   if (kind === 'snare') return { kind, snare: 'pit' };
   const t = { kind };
   if (kind === 'chest') Object.assign(t, { trap: 'none', gold: 'dice', items: null, weapon: null });
@@ -56,10 +55,8 @@ function fresh(cat, kind, floor) {
 // root: the panel's element; icon(idx, px) and esc(s) from the view; onChange() after any
 // edit (the view saves and redraws)
 export function createEditor({ g, root, icon, esc, onChange = () => {} }) {
-  const st = { room: null, brush: null, sel: null, msg: '', hover: null, flash: null, waited: '' };
+  const st = { room: null, brush: null, sel: null, msg: '', hover: null, flash: null };
   const FLASH = 700;   // ms a refused tile shows red after a tap (a finger has no hover)
-  // the map is the Dungeon Master's only once the story has begun
-  const open = () => S().mode !== 'prologue';
   const S = () => g.S;
   const rooms = () => S().map.rooms;
   const editable = () => g.editable();
@@ -76,7 +73,6 @@ export function createEditor({ g, root, icon, esc, onChange = () => {} }) {
     if (cat === 'foe') return icon(MONSTERS[kind].sprite, px);
     if (kind === 'coins') return '<i class="ld-coin" aria-hidden="true"></i>';
     if (kind === 'camp') return '<i class="ld-fire" aria-hidden="true"></i>';
-    if (kind === 'note') return '<i class="ld-noteic" aria-hidden="true"></i>';
     if (kind === 'snare') return '<i class="ld-snareic" aria-hidden="true"></i>';
     if (ITEMS[kind]) return icon(ITEMS[kind].sprite, px);
     if (WEAPONS[kind]) return icon(WEAPONS[kind].sprite, px);
@@ -88,7 +84,6 @@ export function createEditor({ g, root, icon, esc, onChange = () => {} }) {
   function refusal(tx, ty) {
     const b = st.brush, id = roomAt(tx, ty);
     if (!b) return 'Pick something first.';
-    if (!open()) return 'The map opens once the story has begun.';
     if (id == null || !editable().includes(id)) return 'Only the glowing rooms can take anything.';
     if (entryAt(id, tx, ty)) return 'Something is already on that tile.';
     const p = clone(plan(id)), menu = g.furnishMenu(id), r = rooms()[id], list = b.cat === 'foe' ? 'foes' : 'things';
@@ -135,7 +130,7 @@ export function createEditor({ g, root, icon, esc, onChange = () => {} }) {
 
   // A tap on the map, as a tile.
   function tap(tx, ty) {
-    if (!S().map || !open()) return;
+    if (!S().map) return;
     const id = roomAt(tx, ty);
     st.msg = '';
     const ed = id != null && editable().includes(id);
@@ -154,7 +149,7 @@ export function createEditor({ g, root, icon, esc, onChange = () => {} }) {
   function hoverAt(tx, ty) {
     if (tx == null) { st.hover = null; return; }
     const id = roomAt(tx, ty);
-    st.hover = st.brush && open() ? { x: tx, y: ty, ok: !refusal(tx, ty), room: id != null } : null;
+    st.hover = st.brush ? { x: tx, y: ty, ok: !refusal(tx, ty), room: id != null } : null;
   }
   // what the map draws for the Dungeon Master
   function scene() {
@@ -178,21 +173,14 @@ export function createEditor({ g, root, icon, esc, onChange = () => {} }) {
     if (!S().map || S().role !== 'dm') { root.innerHTML = ''; return; }
     const floor = S().floor, ed = editable();
     if (st.room != null && !rooms()[st.room]) reset();
-    // when the hero reaches a door, its room is the one to look at (once: after that the
-    // Dungeon Master looks where they like)
-    const waiting = S().mode === 'furnish' ? S().floor + ':' + S().furnish.to : '';
-    if (waiting && st.waited !== waiting) { st.waited = waiting; st.room = S().furnish.to; st.sel = null; }
-    const off = !open();
-    root.classList.toggle('ld-off', off);
-    if (off) st.brush = null;
-    const tool = (cat, kind, name, sub) => `<button type="button" class="ld-tool${st.brush && st.brush.cat === cat && st.brush.kind === kind ? ' on' : ''}" data-cat="${cat}" data-kind="${kind}" title="${esc(name)}${sub ? ' · ' + esc(sub) : ''}" aria-pressed="${!!(st.brush && st.brush.kind === kind)}"${off ? ' disabled' : ''}>${icn(kind, cat)}<span>${esc(name)}</span></button>`;
+    const tool = (cat, kind, name, sub) => `<button type="button" class="ld-tool${st.brush && st.brush.cat === cat && st.brush.kind === kind ? ' on' : ''}" data-cat="${cat}" data-kind="${kind}" title="${esc(name)}${sub ? ' · ' + esc(sub) : ''}" aria-pressed="${!!(st.brush && st.brush.kind === kind)}">${icn(kind, cat)}<span>${esc(name)}</span></button>`;
     const palette = `<div class="ld-pal">
       <p class="ld-pal-h">Creatures</p><div class="ld-tools">${monstersFor(floor).map((k) => tool('foe', k, cap(species(k)), dangerPips(MONSTERS[k].xp))).join('')}</div>
       <p class="ld-pal-h">Things</p><div class="ld-tools">${[...featuresFor(), ...DM_THINGS].map((k) => tool('thing', k, FEATURE_LABEL[k][0].replace(/^(A|An|The) /, ''), FEATURE_LABEL[k][1])).join('')}</div>
       <p class="ld-pal-h">On the floor</p><div class="ld-tools">${tool('thing', 'coins', 'Coins')}${Object.keys(ITEMS).map((k) => tool('thing', k, ITEMS[k].name)).join('')}${weaponsFor(floor).map((k) => tool('thing', k, WEAPONS[k].name)).join('')}</div></div>`;
-    const hint = off ? 'The map opens once the story has begun: write the opening on the scroll first.' : st.brush ? `Tap a tile in a glowing room to put ${esc(brushName())} there. <button type="button" class="ld-link" data-act="unbrush">Done placing</button>`
+    const hint = st.brush ? `Tap a tile in a glowing room to put ${esc(brushName())} there. <button type="button" class="ld-link" data-act="unbrush">Done placing</button>`
       : ed.length ? 'The rooms glowing on the map are yours to fill. Pick something above, then tap a tile in one of them.' : 'Nowhere new to fill just now: the hero has seen every room beside them.';
-    root.innerHTML = `<h3 class="ld-ed-h">The Dungeon Master’s map</h3>${palette}<p class="ld-ed-hint">${hint}</p>${st.msg ? `<p class="ld-ed-msg">${esc(st.msg)}</p>` : ''}${off ? '' : `<div class="ld-insp">${inspector()}</div>`}`;
+    root.innerHTML = `<h3 class="ld-ed-h">The Dungeon Master’s map</h3>${palette}<p class="ld-ed-hint">${hint}</p>${st.msg ? `<p class="ld-ed-msg">${esc(st.msg)}</p>` : ''}<div class="ld-insp">${inspector()}</div>`;
     root.querySelectorAll('[data-cat]').forEach((b) => b.onclick = () => {
       const same = st.brush && st.brush.kind === b.dataset.kind;
       st.brush = same ? null : { cat: b.dataset.cat, kind: b.dataset.kind }; st.msg = '';
@@ -201,12 +189,10 @@ export function createEditor({ g, root, icon, esc, onChange = () => {} }) {
     root.querySelectorAll('[data-act]').forEach((b) => b.onclick = () => act(b.dataset.act, b.dataset));
     root.querySelectorAll('[data-sel]').forEach((b) => b.onclick = () => { const [list, i] = b.dataset.sel.split(':'); st.sel = st.sel && st.sel.list === list && st.sel.i === +i ? null : { list, i: +i }; render(); onChange(); });
     root.querySelectorAll('[data-opt]').forEach((b) => b.onclick = () => setOpt(b.dataset.opt, b.dataset.val));
-    const name = root.querySelector('#ld-ed-name'), who = root.querySelector('#ld-ed-who'), words = root.querySelector('#ld-ed-note');
+    const name = root.querySelector('#ld-ed-name');
     if (name) name.oninput = () => update((e) => { e.name = name.value; }, false);
-    if (who) who.oninput = () => update((e) => { e.who = who.value; }, false);
-    if (words) words.oninput = () => update((e) => { e.text = words.value; }, false);
-    // a name, a part or a note is final when the box is left; the list then shows it
-    for (const box of [name, who, words]) if (box) box.onchange = () => render();
+    // a name is final when the box is left; the list then shows it
+    if (name) name.onchange = () => render();
   }
   function brushName() {
     const b = st.brush; if (!b) return '';
@@ -272,7 +258,6 @@ export function createEditor({ g, root, icon, esc, onChange = () => {} }) {
     if (t.kind === 'statue') return contents(t);
     if (t.kind === 'fountain') return t.effect === 'random' ? 'the dice decide what the water does' : EFFECT_LABEL[t.effect].toLowerCase();
     if (t.kind === 'coins' || t.kind === 'item' || t.kind === 'weapon') return 'lying on the floor';
-    if (t.kind === 'note') return t.text ? `“${t.text.length > 40 ? t.text.slice(0, 40) + '…' : t.text}”` : 'blank so far';
     if (t.kind === 'snare') return 'hidden from the hero';
     return FEATURE_LABEL[t.kind][1];
   }
@@ -291,7 +276,6 @@ export function createEditor({ g, root, icon, esc, onChange = () => {} }) {
     const hero = S().hero.name, out = [];
     if (st.sel.list === 'foes') {
       out.push(`<label class="ld-field"><span>Name <small>(optional)</small></span><input id="ld-ed-name" type="text" maxlength="40" value="${esc(e.name || '')}" placeholder="Tom" autocomplete="off"></label>`);
-      out.push(`<label class="ld-field"><span>Who they are <small>(the AI plays ${esc(hero)} knowing this)</small></span><textarea id="ld-ed-who" rows="2" maxlength="240" placeholder="${esc(hero)}’s older brother, who ran off with the bandits two winters ago">${esc(e.who || '')}</textarea></label>`);
       out.push(`<p class="ld-opt-h">Temper</p>${segs('temper', TEMPERS, TEMPER_LABEL, e.temper, TEMPER_NOTE[e.temper])}`);
       out.push(`<p class="ld-opt-h">Wits</p>${segs('wits', WITS, WITS_LABEL, e.wits, WITS_NOTE[e.wits])}`);
       if (e.temper === 'friendly') out.push(`<p class="ld-opt-h">A gift for ${esc(hero)}</p><div class="ld-segs ld-opt"><button type="button" class="ld-seg${!e.gift ? ' on' : ''}" data-opt="gift" data-val="" aria-pressed="${!e.gift}">Nothing</button>${Object.keys(ITEMS).map((it) => `<button type="button" class="ld-seg ld-chip${e.gift === it ? ' on' : ''}" data-opt="gift" data-val="${it}" aria-pressed="${e.gift === it}">${icon(ITEMS[it].sprite, 18)}${esc(ITEMS[it].name)}</button>`).join('')}</div>`);
@@ -308,7 +292,6 @@ export function createEditor({ g, root, icon, esc, onChange = () => {} }) {
       if (k === 'fountain') out.push(`<p class="ld-opt-h">The water</p>${segs('effect', EFFECTS, EFFECT_LABEL, e.effect)}`);
       if (k === 'coins') out.push(`<p class="ld-opt-h">How much</p>${segs('gold', ['some', 'lots'], { some: 'A few', lots: 'A heap' }, e.gold)}`);
       if (k === 'item') out.push(`<p class="ld-opt-h">Which</p>${segs('item', Object.keys(ITEMS), Object.fromEntries(Object.keys(ITEMS).map((i) => [i, ITEMS[i].name])), e.item)}`);
-      if (k === 'note') out.push(`<label class="ld-field"><span>What it says <small>(the hero reads it word for word)</small></span><textarea id="ld-ed-note" rows="3" maxlength="400" placeholder="Pip — if you are reading this, turn back. The thing on the throne is not the king. T.">${esc(e.text || '')}</textarea></label>`);
       if (k === 'snare') out.push(`<p class="ld-opt-h">What kind</p>${segs('snare', SNARES, SNARE_LABEL, e.snare, SNARE_NOTE[e.snare] + ' A sharp-eyed hero may spot it first.')}`);
       if (!out.length) out.push(`<p class="ld-opt-note">${esc(FEATURE_LABEL[k][0])}: ${esc(FEATURE_LABEL[k][1])}. Nothing to choose.</p>`);
     }

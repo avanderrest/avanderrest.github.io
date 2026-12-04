@@ -1,9 +1,9 @@
-/* The real buttons and number keys play the real game, and the page says what happened.
+/* The real buttons and number keys play the real game, and the page shows what happened.
 
    The bot drives act() directly, so the whole page could be dead with every Node case
    green. This picks a class by clicking its button, then plays sixty choices by pressing
    number keys (preferring fights, chests and unexplored doors), and checks along the way:
-   every press changes the page, the scroll never shows "undefined" or "NaN", the dice strip
+   every press changes the page, the panel never shows "undefined" or "NaN", the dice strip
    shows a pill for every roll the sim made, the HP bar says what the sim says, grouped
    choices fold into one row and open, close and work, and the map has actually been
    painted (lit pixels round the hero). Restoring a save is save.node.js's job. */
@@ -38,10 +38,10 @@ return (async () => {
       // a forced single-exit neighbour) got the same index forever and the bot never left.
       want = (fresh || go[Math.floor(Math.random() * go.length)] || cs.find((c) => !c.disabled)).id;
     }
-    const before = document.querySelector('#ld-text').textContent + '|' + G.S.acts;
+    const before = document.querySelector('.ld-story').textContent + '|' + G.S.acts;
     const target = cs.find((c) => c.id === want);
     let idx = -1;
-    const labelOf = (c) => (G.page.labels && G.page.labels[c.id]) || c.label;
+    const labelOf = (c) => c.label;
     buttons.forEach((b, i) => { if (b.querySelector('.ld-label').firstChild.textContent === labelOf(target)) idx = i; });
     if (idx < 0 && target.group) {
       const gi = buttons.findIndex((b) => /…/.test(b.textContent));
@@ -53,9 +53,9 @@ return (async () => {
     for (let i = 0; i < 20 && G.busy; i++) await sleep(50);
     await sleep(20);
     if (G.S.acts === logBefore) { problems.push(`step ${step}: pressing ${idx + 1} (${want}) did nothing`); break; }
-    const after = document.querySelector('#ld-text').textContent + '|' + G.S.acts;
+    const after = document.querySelector('.ld-story').textContent + '|' + G.S.acts;
     if (after === before) problems.push(`step ${step}: the page did not change after ${want}`);
-    const text = document.querySelector('#ld-text').textContent;
+    const text = document.querySelector('.ld-story').textContent;
     if (/undefined|NaN|\[object/.test(text) || /undefined|NaN/.test(document.querySelector('#ld-choices').textContent)) problems.push(`step ${step}: broken words after ${want}: ${text.slice(0, 120)}`);
     const pills = document.querySelectorAll('.ld-roll').length;
     rollsSeen += pills;

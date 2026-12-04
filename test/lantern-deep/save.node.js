@@ -28,7 +28,6 @@ export default function () {
   const a = createDelve({ seed: 515, rnd: mulberry32(1) });
   a.act('class:cleric');
   play(a, 40);
-  a.note({ title: 'Somewhere', text: 'A page of the story.' });
   const saved = JSON.parse(JSON.stringify(a.S));
   const b = createDelve({ saved: JSON.parse(JSON.stringify(saved)), rnd: mulberry32(1) });
   if (JSON.stringify(b.S) !== JSON.stringify(saved)) problems.push('restoring changed the save');

@@ -1,31 +1,27 @@
-/* The Dungeon Master's mode: the player tells the story and places what is in each room, an
-   AI plays the hero.
+/* The Dungeon Master's mode: the player places what is in each room, the adventurer plays
+   the hero. No story text since 2026-12-04.
 
-   Checks, through the real sim: a 'dm' delve begins with the Dungeon Master's opening and the
-   AI's background (mode 'prologue'), then the start room to describe, with every room bare;
-   only rooms beside ones the hero has seen can be planned, and a plan keeps only what is
-   allowed (this floor's monsters, nothing in the start room or beside the throne's boss, one
-   pedlar a floor, nothing peaceful beside a monster, one thing a tile, inside the room);
-   walking at a planned room stops at its door and "Let them in" builds exactly what was
-   planned, names, parts, tempers and all; several creatures fight together and step up in
-   turn; a fierce one charges, a friendly one does not fight, a sharp rat can be talked to and
-   a dull bandit cannot; a chest's chosen contents and trap, a body's grubs and a fountain's
-   chosen water all do what was chosen; two chests are two choices; a save from before rooms
-   held lists still loads; and the hero speaks of a creature as the Dungeon Master cast it
-   ("my brother Tom").
+   Checks, through the real sim: a 'dm' delve begins straight in the start room (built empty),
+   with every other room bare; only rooms beside ones the hero has seen can be planned, and a
+   plan keeps only what is allowed (this floor's monsters, nothing in the start room or beside
+   the throne's boss, one pedlar a floor, nothing peaceful beside a monster, one thing a tile,
+   inside the room); walking into a planned room builds exactly what was planned, names,
+   tempers and all; several creatures fight together and step up in turn; a fierce one
+   charges, a friendly one does not fight, a sharp rat can be talked to and a dull bandit
+   cannot; a chest's chosen contents and trap, a body's grubs and a fountain's chosen water
+   all do what was chosen; two chests are two choices; a save from before rooms held lists
+   still loads, and so does one from before the story text went (waiting at a door, with a
+   note and a creature's part in it).
 
    Then whole delves, played by player.js against three Dungeon Masters (one placing at
    random, several things to a room, one cruel, one kind): none may get stuck, and what is
    placed has to matter (the kind one's hero gets deeper than the cruel one's). */
 import { createDelve, upgradeSave, cleanPlan, makeFloor } from '../../lantern-deep/sim.js';
-import { createPlayer, say, heroCall } from '../../lantern-deep/player.js';
-import { tellPage } from '../../lantern-deep/tell.js';
-import { parsePlayReply, buildPlayMessages } from '../../lantern-deep/prompt.js';
+import { createPlayer } from '../../lantern-deep/player.js';
 import { MONSTERS } from '../../lantern-deep/content.js';
 import { mulberry32 } from '../../lib/rng.js';
 
 const CLASSES = ['fighter', 'wizard', 'rogue', 'cleric'];
-const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 // a Dungeon Master that plans every room it can see, as a real one would on the map
 const dms = {
@@ -52,8 +48,7 @@ function delve(seed, cls, dmName) {
   g.setRole('dm');
   const player = createPlayer(), r = mulberry32(seed * 13 + 5);
   g.act('class:' + cls);
-  g.act('prologue', { intro: 'Down you go.', notes: 'You are brave.' });
-  let n = 0, furnished = 0, starts = 1;   // the opening described the first floor's start
+  let n = 0, furnished = 0;
   const problems = [], planned = new Set();
   for (; n < 3000; n++) {
     if (g.S.mode === 'dead' || g.S.mode === 'won') break;
@@ -65,70 +60,51 @@ function delve(seed, cls, dmName) {
       const menu = { ...g.furnishMenu(id), floor: g.S.floor };
       if (!g.setPlan(id, dms[dmName](menu, r))) problems.push(`seed ${seed}: an editable room ${id} would not take a plan`);
     }
-    if (g.S.mode === 'furnish') {
-      const to = g.S.furnish.to, target = g.S.map.rooms[to];
-      const boss = target.throne && target.foes[0] && target.foes[0].kind;
-      if (target.start) starts++;
-      const res = g.act('furnish', { line: 'A room, as the Dungeon Master tells it' });
-      if (!res.ok) { problems.push(`seed ${seed}: furnish refused`); break; }
-      if (g.S.at !== to || target.bare) problems.push(`seed ${seed}: furnishing did not let the hero into room ${to}`);
-      if (boss && (!target.foes[0] || target.foes[0].kind !== boss)) problems.push(`seed ${seed}: furnishing the throne lost the ${boss}`);
-      furnished++;
-      continue;
-    }
+    if (g.room().bare) { problems.push(`seed ${seed}: the hero stands in bare room ${g.S.at} on floor ${g.S.floor}`); break; }
     const cs = g.choices();
     if (!cs.length) { problems.push(`seed ${seed}: no choices in mode ${g.S.mode}`); break; }
     const id = player.choose(g, cs);
-    if (id == null) { problems.push(`seed ${seed}: the AI hero had nothing to choose in mode ${g.S.mode}`); break; }
-    if (!say(g, id) && !/^(boost|buy|leave|skill|use)/.test(id)) problems.push(`seed ${seed}: the hero has nothing to say for ${id}`);
+    if (id == null) { problems.push(`seed ${seed}: the adventurer had nothing to choose in mode ${g.S.mode}`); break; }
+    const bareBefore = g.S.map.rooms.filter((rm) => rm.bare).length, floorBefore = g.S.floor;
+    const throne = id.startsWith('go:') && g.S.map.rooms[g.room().exits[id.slice(3)]];
+    const boss = throne && throne.throne && throne.foes[0] && throne.foes[0].kind;
     if (!g.act(id).ok) { problems.push(`seed ${seed}: ${id} refused in ${g.S.mode}`); break; }
+    if (g.S.floor === floorBefore) furnished += bareBefore - g.S.map.rooms.filter((rm) => rm.bare).length;
+    if (boss && (!g.room().foes[0] || g.room().foes[0].kind !== boss)) problems.push(`seed ${seed}: building the throne room lost the ${boss}`);
   }
   if (n >= 3000) problems.push(`seed ${seed} (${cls}, ${dmName}) stuck on floor ${g.S.floor}, mode ${g.S.mode}`);
-  if (starts !== g.S.floor) problems.push(`seed ${seed}: reached floor ${g.S.floor} but described ${starts} start rooms`);
   return { won: g.S.mode === 'won', floor: g.S.floor, furnished, problems };
 }
 
-// a delve already through its opening and its start room, waiting in the start room
+// a delve just begun, the hero in the start room
 function started(seed = 4242, cls = 'fighter', dice = 9) {
   const g = createDelve({ seed, rnd: mulberry32(dice) });
   g.setRole('dm');
   g.act('class:' + cls);
-  g.act('prologue', { intro: 'Down you go.' });
   return g;
 }
 // walk the hero from the start into a neighbouring room planned as asked; returns that room
-function walkInto(g, plan, line = 'A planned room.') {
+function walkInto(g, plan) {
   const dir = Object.keys(g.room().exits).find((d) => g.S.map.rooms[g.room().exits[d]].bare);
   const to = g.room().exits[dir];
   g.setPlan(to, plan);
   g.act('go:' + dir);
-  g.act('furnish', { line });
   return g.S.map.rooms[to];
 }
 
 export default function () {
   const problems = [], notes = [];
 
-  // ---- the opening, then the start room
+  // ---- straight into the start room
   const g = createDelve({ seed: 4242, rnd: mulberry32(9) });
   if (g.S.role !== 'hero') problems.push(`a new delve's role is ${g.S.role}, not hero`);
   g.setRole('dm');
   g.act('class:fighter');
   const rooms = g.S.map.rooms;
-  if (rooms.some((rm) => (rm.foes.length && !rm.throne) || rm.things.length || !rm.bare)) problems.push('floor 1 of a dm delve is not all bare');
-  if (g.S.mode !== 'prologue' || g.choices().map((c) => c.id).join() !== 'prologue') problems.push(`a dm delve began in mode ${g.S.mode}, not the opening`);
+  if (g.S.mode !== 'explore' || rooms[0].bare || rooms[0].foes.length || rooms[0].things.length) problems.push(`a dm delve began in mode ${g.S.mode}, the first room ${rooms[0].bare ? 'still bare' : 'built'}`);
+  if (rooms.some((rm) => !rm.start && ((rm.foes.length && !rm.throne) || rm.things.length || !rm.bare))) problems.push('floor 1 of a dm delve is not all bare');
   if (g.setRole('hero') !== 'dm') problems.push('the role changed in the middle of a delve');
-  // one page: the opening is what the AI knows, and the room the hero starts in (Amber: "it's
-  // the same thing")
   if (g.furnishMenu(0).monsters.length) problems.push('the start room offers monsters');
-  // the map tools stay shut until the story has begun (Amber, 2026-10-09)
-  if (g.editable().length || g.setPlan(0, { things: [{ kind: 'fountain' }] }) !== null) problems.push('a room could be planned before the story began');
-  const intro = "Rainwater runs down the stair into a cracked stone basin. Pip's older brother Tom ran off with the bandits two winters ago, and Pip has never stopped looking for him";
-  const res0 = g.act('prologue', { intro });
-  if (g.S.mode !== 'explore' || rooms[0].bare || rooms[0].foes.length || rooms[0].things.length) problems.push(`after the opening: mode ${g.S.mode}, the first room ${rooms[0].bare ? 'still bare' : 'built'}`);
-  if (!g.facts().notes || !/Tom ran off/.test(g.facts().notes)) problems.push('the opening is not what the AI is told it knows');
-  const opening = tellPage(g.facts(), res0.events, mulberry32(4));
-  if (opening.text !== intro + '.' || opening.title !== cap(rooms[0].name.replace(/^the /, ''))) problems.push(`the opening page reads "${opening.title}: ${opening.text.slice(0, 160)}"`);
 
   // ---- which rooms can be planned
   const ed = g.editable(), next = Object.values(rooms[0].exits);
@@ -142,12 +118,12 @@ export default function () {
   const inRoom = (x, y) => x >= T.x && x < T.x + T.w && y >= T.y && y < T.y + T.h;
   const wrongFloor = Object.keys(MONSTERS).find((k) => !MONSTERS[k].boss && MONSTERS[k].tiers[0] > 1 && k !== 'mimic');
   const p = g.setPlan(tgt, {
-    foes: [{ kind: 'bandit', name: '  Tom ', who: "Pip's older brother, who ran off with the bandits", temper: 'wary', wits: 'sharp', x: T.x, y: T.y }, { kind: wrongFloor }, { kind: 'king' }, { kind: 'rat', temper: 'grumpy', wits: 'genius', x: T.x, y: T.y }],
+    foes: [{ kind: 'bandit', name: '  Tom ', temper: 'wary', wits: 'sharp', x: T.x, y: T.y }, { kind: wrongFloor }, { kind: 'king' }, { kind: 'rat', temper: 'grumpy', wits: 'genius', x: T.x, y: T.y }],
     things: [{ kind: 'camp' }, { kind: 'throne' }, { kind: 'item', item: 'sword-of-truth' }, { kind: 'chest', trap: 'mimic', gold: 'lots', items: ['antidote', 'nonsense', 'wand-sparks', 'potion-heal', 'flask-fire'], weapon: 'axe', x: 999, y: 999 }, { kind: 'chest', weapon: 'greataxe' }],
   });
   if (!p || p.foes.length !== 2) problems.push(`a plan kept ${p && p.foes.length} creatures, wanted the bandit and the rat`);
   else {
-    if (p.foes[0].name !== 'Tom' || !/brother/.test(p.foes[0].who) || p.foes[0].wits !== 'sharp') problems.push(`Tom came out ${JSON.stringify(p.foes[0])}`);
+    if (p.foes[0].name !== 'Tom' || p.foes[0].wits !== 'sharp') problems.push(`Tom came out ${JSON.stringify(p.foes[0])}`);
     if (p.foes[1].temper !== 'wary' || p.foes[1].wits !== 'average') problems.push(`made-up temper and wits were not set back to the usual: ${JSON.stringify(p.foes[1])}`);
     if (p.foes[0].x === p.foes[1].x && p.foes[0].y === p.foes[1].y) problems.push('two creatures were let onto one tile');
   }
@@ -168,37 +144,30 @@ export default function () {
   }
 
   // ---- walking in builds the plan
-  g.setPlan(tgt, { foes: [{ kind: 'bandit', name: 'Tom', who: "Pip's older brother, who ran off with the bandits", wits: 'sharp' }, { kind: 'rat', temper: 'friendly' }],
+  g.setPlan(tgt, { foes: [{ kind: 'bandit', name: 'Tom', wits: 'sharp' }, { kind: 'rat', temper: 'friendly' }],
     things: [{ kind: 'chest', trap: 'needle', gold: 'none', items: ['antidote'], weapon: null }, { kind: 'chest', trap: 'none', gold: 'some', items: [] }, { kind: 'coins', gold: 'lots' }] });
   const dir = Object.keys(rooms[0].exits).find((d) => rooms[0].exits[d] === tgt);
-  g.act('go:' + dir);
-  if (g.S.mode !== 'furnish' || g.S.at !== 0) problems.push(`walking at a planned room left mode ${g.S.mode} at room ${g.S.at}`);
-  const door = tellPage(g.facts(), [{ t: 'furnish', dir, stairs: false }], mulberry32(1));
-  if (door.title !== 'At the Doorway' || !/doorway/.test(door.text)) problems.push(`the door page reads "${door.title}: ${door.text}"`);
-  // a save at the door, from before rooms held lists, still loads
+  // a save from before the story text went, waiting at this door with a note and a part in
+  // the plan, comes back in the start room with neither; one from before rooms held lists too
   const old = JSON.parse(JSON.stringify(g.S));
-  old.v = 1; for (const rm of old.map.rooms) { rm.foe = rm.foes[0] || null; rm.feature = rm.things.find((t) => !['coins', 'item'].includes(t.kind)) || null; rm.gold = 0; rm.item = null; delete rm.foes; delete rm.things; }
-  const g2 = createDelve({ saved: upgradeSave(old), rnd: mulberry32(3) });
-  if (g2.S.v !== 2 || g2.S.mode !== 'furnish' || !Array.isArray(g2.S.map.rooms[0].things) || !g2.furnishMenu() || g2.furnishMenu().room !== tgt) problems.push('a save from before rooms held lists did not come back at the door');
-  g.act('furnish', { line: '  Barrels   of black wine lean against the walls,\n and Tom sits on one of them. ' });
+  old.v = 2; old.mode = 'furnish'; old.furnish = { to: tgt, dir }; old.notes = 'Tom ran off.'; old.page = { title: 'At the Doorway', text: 'A page.' };
+  old.map.rooms[tgt].plan.foes[0].who = "Pip's brother"; old.map.rooms[tgt].plan.things.push({ kind: 'note', text: 'Turn back.' });
+  const g2 = createDelve({ saved: JSON.parse(JSON.stringify(old)), rnd: mulberry32(3) });
+  if (g2.S.v !== 3 || g2.S.mode !== 'explore' || g2.S.at !== 0 || 'furnish' in g2.S || 'notes' in g2.S || 'page' in g2.S) problems.push(`a save waiting at a door came back as v${g2.S.v}, mode ${g2.S.mode}, room ${g2.S.at}`);
+  if (g2.S.map.rooms[tgt].plan.things.some((t) => t.kind === 'note') || 'who' in g2.S.map.rooms[tgt].plan.foes[0]) problems.push('an old save kept its note or a creature\'s part');
+  const v1 = JSON.parse(JSON.stringify(g.S));
+  v1.v = 1; for (const r1 of v1.map.rooms) { r1.foe = r1.foes[0] || null; r1.feature = r1.things.find((t) => !['coins', 'item'].includes(t.kind)) || null; r1.gold = 0; r1.item = null; delete r1.foes; delete r1.things; }
+  const g3 = createDelve({ saved: upgradeSave(v1), rnd: mulberry32(3) });
+  if (g3.S.v !== 3 || !Array.isArray(g3.S.map.rooms[0].things)) problems.push('a save from before rooms held lists did not load');
+  g.act('go:' + dir);
   const rm = g.room();
-  if (g.S.at !== tgt || g.S.mode !== 'explore') problems.push(`after furnishing the hero is in room ${g.S.at}, mode ${g.S.mode}`);
+  if (g.S.at !== tgt || g.S.mode !== 'explore' || rm.bare) problems.push(`walking into the planned room left the hero in room ${g.S.at}, mode ${g.S.mode}`);
   if (rm.foes.length !== 2 || rm.foes[0].name !== 'Tom' || rm.foes[0].state !== 'hostile' || rm.foes[1].state !== 'calm') problems.push(`the room holds ${JSON.stringify(rm.foes.map((f) => [f.kind, f.name, f.state]))}`);
   const chests = rm.things.filter((t) => t.kind === 'chest');
   if (chests.length !== 2 || !chests[0].trapped || chests[0].mimic || chests[0].gold !== 0 || chests[0].items.join() !== 'antidote' || !(chests[1].gold > 0)) problems.push(`the chests came out ${JSON.stringify(chests)}`);
-  if (rm.line !== 'Barrels of black wine lean against the walls, and Tom sits on one of them.') problems.push(`the line came out as "${rm.line}"`);
-  const page = tellPage(g.facts(), [{ t: 'enter', room: tgt, first: true }], mulberry32(2));
-  if (!page.text.startsWith(rm.line) || /passage|underfoot|smells of/i.test(page.text)) problems.push(`the book added its own words to the Dungeon Master's room: ${page.text}`);
-  // names in the choices (the rat is friendly, so Tom stands alone), and the hero's part
+  // names in the choices (the rat is friendly, so Tom stands alone)
   const labels = g.choices().map((c) => c.label);
   if (!labels.includes('Fight Tom') || !labels.includes('Creep past Tom in the shadows') || !labels.includes('Talk your way past Tom')) problems.push(`with Tom in the way the choices read: ${labels.join(' / ')}`);
-  const pip = { name: 'Pip' };
-  if (heroCall({ kind: 'bandit', name: 'Tom', who: "Pip's older brother, who ran off with the bandits" }, pip) !== 'my brother Tom') problems.push(`Pip calls Tom "${heroCall({ kind: 'bandit', name: 'Tom', who: "Pip's older brother" }, pip)}"`);
-  if (heroCall({ kind: 'bandit', name: 'Mags', who: "Tom's sister" }, pip) !== 'Mags') problems.push('a tie to someone else was taken as the hero\'s own');
-  if (heroCall({ kind: 'bandit' }, pip) !== 'the bandit') problems.push('a nameless bandit is not "the bandit"');
-  const asPip = { S: { ...g.S, hero: { ...g.S.hero, name: 'Pip' }, mode: 'explore' }, room: () => rm, foe: () => null };
-  const line = say(asPip, 'sneak');
-  if (!/my brother Tom/i.test(line)) problems.push(`sneaking past Tom, Pip says "${line}"`);
   const player = createPlayer();
   const move = player.choose(g, g.choices());
   if (move !== 'parley' && move !== 'sneak') problems.push(`with Tom in the way the adventurer chose ${move}, not words or slipping by`);
@@ -260,18 +229,15 @@ export default function () {
     if (!res.events.some((e) => e.t === 'grubs') || !h.S.hero.bag.some((b) => b.id === 'wand-sparks')) problems.push('a body with grubs and a wand did not have both');
   }
 
-  // ---- what only a Dungeon Master places: a note, a snare, a weapon on the floor, a sleeper, a gift
+  // ---- what only a Dungeon Master places: a snare, a weapon on the floor, a sleeper, a gift
   {
     const h = started(8181, 'fighter');
-    const words = 'Turn back. The thing on the throne is not the king. T.';
-    walkInto(h, { foes: [{ kind: 'rat', temper: 'asleep' }], things: [{ kind: 'note', text: words }, { kind: 'weapon', weapon: 'axe' }, { kind: 'weapon', weapon: 'greataxe' }] });
+    walkInto(h, { foes: [{ kind: 'rat', temper: 'asleep' }], things: [{ kind: 'note', text: 'Turn back.' }, { kind: 'weapon', weapon: 'axe' }, { kind: 'weapon', weapon: 'greataxe' }] });
     const rm2 = h.room();
     if (rm2.foes[0].state !== 'passed' || !h.choices().some((c) => c.verb === 'ambush')) problems.push('an asleep rat is not asleep');
     if (rm2.things.some((t) => t.weapon === 'greataxe')) problems.push('a floor 4 greataxe was let onto floor 1');
+    if (rm2.things.some((t) => t.kind === 'note')) problems.push('a note (story text, gone 2026-12-04) was let into a room');
     rm2.foes[0].state = 'dead';
-    const read = h.act(h.choices().find((c) => c.verb === 'note').id);
-    const pg3 = tellPage(h.facts(), read.events, mulberry32(3));
-    if (!pg3.text.includes(`The note reads: “${words}”`)) problems.push(`reading the note gave "${pg3.text}"`);
     const weaponBefore = h.S.hero.weapon, goldBefore2 = h.S.hero.gold;
     h.act('take');
     if (h.S.hero.weapon === weaponBefore && h.S.hero.gold === goldBefore2) problems.push('the axe on the floor was not picked up');
@@ -303,32 +269,9 @@ export default function () {
     else {
       const res = h.act(talk.id);
       if (!h.S.hero.bag.some((b) => b.id === 'potion-greater') || h.choices().some((c) => c.verb === 'talk')) problems.push('Tom\'s gift was not handed over, once');
-      const pg4 = tellPage(h.facts(), res.events, mulberry32(4));
-      if (!/Tom presses a greater healing into your hands/.test(pg4.text)) problems.push(`the gift reads "${pg4.text}"`);
+      if (!res.events.some((e) => e.t === 'gift' && e.item === 'potion-greater')) problems.push('handing over the gift sent no gift event');
     }
   }
-
-  // ---- the model's move
-  const choices = [{ id: 'fight', label: 'Fight Tom' }, { id: 'sneak', label: 'Creep past Tom in the shadows', check: { stat: 'dex' }, chance: 0.6 }, { id: 'go:n', verb: 'go', label: 'Take the north passage', tag: 'Unexplored' }];
-  const pg2 = { text: 'Barrels of black wine lean against the walls, and Tom sits on one of them.' };
-  const facts = { quest: { why: 'The village wants the brute gone.', bossName: 'Ogre Chieftain' }, notes: 'Your brother Tom ran off with the bandits.', room: { foes: [{ given: 'Tom', species: 'bandit', who: "Pip's older brother" }] } };
-  const cases = [
-    ['CHOICE: 2\nSAY: Quiet now, quiet.', 'sneak', 'Quiet now, quiet.'],
-    ['**CHOICE:** 1\nSAY: "Have at you!"', 'fight', 'Have at you!'],
-    ['CHOICE: 3\nSAY: I will find the dragon below.', 'go:n', null],
-    ['CHOICE: 1\nSAY: Aye, this could lead me to the ogre.\n\n\nFollow-up question 1: How should she', 'fight', 'Aye, this could lead me to the ogre.'],
-    ['CHOICE: 2\nSAY: I will sneak past my brother, and the bandits after him.', 'sneak', 'I will sneak past my brother, and the bandits after him.'],
-    ['3', 'go:n', null],
-    ['CHOICE: 4\nSAY: hmm', undefined, undefined],
-    ['I think I should fight.', undefined, undefined],
-  ];
-  for (const [raw, id, sayLine] of cases) {
-    const r = parsePlayReply(raw, { choices, page: pg2, facts });
-    if (id === undefined ? r !== null : !r || r.id !== id || r.say !== sayLine) problems.push(`parsePlayReply(${JSON.stringify(raw)}) gave ${JSON.stringify(r)}`);
-  }
-  for (const f of rm.foes) f.state = 'hostile';
-  const msgs = buildPlayMessages({ facts: { ...g.facts(), notes: 'Your brother Tom ran off with the bandits.' }, page, choices: g.choices().filter((c) => !c.disabled) });
-  if (!/CHOICES:\n1\. /.test(msgs[3].content) || !/BACKGROUND: Your brother Tom/.test(msgs[3].content) || !/HERE:\n- Tom \(bandit\)/.test(msgs[3].content)) problems.push(`the play prompt reads: ${msgs[3].content.slice(0, 400)}`);
 
   // ---- cleanPlan reads the first version's one-of-each spec
   {
@@ -351,7 +294,7 @@ export default function () {
   }
   // kindness gets the hero deeper, not to a win: with no monsters on the way it reaches the boss at level 1
   if (!(tally.kind.floors > tally.cruel.floors + 20)) problems.push(`the kind Dungeon Master's heroes got ${tally.kind.floors} floors deep in all, the cruel one's ${tally.cruel.floors}: placing things does not matter`);
-  if (tally.random.furnished < 40 * 5) problems.push(`only ${tally.random.furnished} rooms furnished in 40 random delves`);
+  if (tally.random.furnished < 40 * 5) problems.push(`only ${tally.random.furnished} rooms built in 40 random delves`);
   for (const [name, t] of Object.entries(tally)) notes.push(`${name}: ${t.wins}/${t.runs} won, floor ${(t.floors / t.runs).toFixed(1)}, ${(t.furnished / t.runs).toFixed(1)} rooms a delve`);
 
   return { pass: !problems.length, detail: (problems.length ? problems.slice(0, 14).join(' | ') + ' -- ' : '') + notes.join('; ') };

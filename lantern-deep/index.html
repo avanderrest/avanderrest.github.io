@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="description" content="Lantern Deep — a choose-your-own-adventure dungeon crawl five floors down to the Hollow King, told by a storybook or by a small language model running in your own browser, or turned round so you fill the rooms and an AI plays the hero." />
+  <meta name="description" content="Lantern Deep — a dungeon crawl five floors down to a boss, with dice, a lantern-lit map and four heroes, or turned round so you fill the rooms and an adventurer plays the hero." />
   <meta name="theme-color" content="#2a1a12" />
   <title>Lantern Deep</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏮</text></svg>" />
@@ -21,17 +21,16 @@
     <h1>Lantern Deep</h1>
     <span class="ld-floor" id="ld-floor"></span>
     <div class="spacer"></div>
-    <button class="tiny ld-dm-pill" id="ld-dm" type="button" title="Who tells the story"><i class="ld-dm-dot"></i><span id="ld-dm-label">The book</span></button>
     <button class="tiny" id="ld-restart" type="button" title="Abandon this delve and start a new one"><span class="lg">Start over</span><span class="sm">↺</span></button>
     <button class="tiny" id="ld-sound" type="button" title="Sound on or off">♪ Sound on</button>
     <button class="tiny" id="ld-howto" type="button"><span class="lg">How to play</span><span class="sm">?</span></button>
   </header>
 
   <main class="ld-table" data-tab="story">
-    <!-- the tabs: on a phone they switch the one panel under the map between the story, the
-         hero and the map tools; on a tablet a Dungeon Master's story column and map tools -->
+    <!-- the tabs: on a phone they switch the one panel under the map between the choices, the
+         hero and the map tools; on a tablet a Dungeon Master's choices and map tools -->
     <nav class="ld-tabs" id="ld-tabs" aria-label="Panels">
-      <button type="button" class="ld-tab" data-tab="story">Story</button>
+      <button type="button" class="ld-tab" data-tab="story">Play</button>
       <button type="button" class="ld-tab" data-tab="tools">Map tools</button>
       <button type="button" class="ld-tab" data-tab="hero">Hero</button>
     </nav>
@@ -66,25 +65,16 @@
     <!-- what the hero carries, under the map -->
     <div class="ld-bag" id="ld-bag" aria-label="What you carry"></div>
 
-    <section class="ld-story" aria-label="The story">
+    <section class="ld-story" aria-label="What happens">
       <section class="ld-scroll" aria-live="polite">
         <div class="ld-parchment">
           <h2 id="ld-title" hidden></h2>
-          <p id="ld-text"></p>
-          <p class="ld-say" id="ld-say" hidden></p>
-          <p class="ld-quill" id="ld-quill" hidden><span class="ld-quill-ink"></span><span id="ld-quill-text">The Dungeon Master is writing&hellip;</span> <button type="button" class="ld-link" id="ld-skip">Use the book</button></p>
         </div>
         <div class="ld-dice" id="ld-dice" aria-live="polite"></div>
       </section>
       <section class="ld-choices" aria-label="What do you do?">
         <div class="ld-role" id="ld-role"></div>
         <ol id="ld-choices"></ol>
-        <!-- the Dungeon Master's writing box: what is happening, their words, the buttons -->
-        <form class="ld-furnish" id="ld-furnish" hidden>
-          <div id="ld-furnish-head"></div>
-          <textarea class="ld-write" id="ld-write" maxlength="1200" rows="4" aria-label="What the hero sees"></textarea>
-          <div class="ld-row" id="ld-furnish-row"></div>
-        </form>
       </section>
     </section>
   </main>

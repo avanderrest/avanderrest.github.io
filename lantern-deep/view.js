@@ -1,24 +1,19 @@
-/* Lantern Deep: the screen. The scroll tells the page, the dice strip shows every roll,
-   the map shows the floor in pixel art with the hero walking the passages by lantern
-   light, and the choices are buttons (or number keys). A choice goes to the sim; what
-   happened goes to the book (tell.js) for a page, and, if the player has woken one, to the
-   Dungeon Master (dm.js) to retell. Saving, sound and the debug handle live here too.
-   Nothing in here changes the rules.
+/* Lantern Deep: the screen. The map shows the floor in pixel art with the hero walking the
+   passages by lantern light, what happened floats up over it (damage, gold, what was found),
+   the dice strip shows every roll, and the choices are buttons (or number keys). There is
+   no story text (since 2026-12-04): only titles, labels and buttons. A choice goes to the
+   sim. Saving, sound and the debug handle live here too. Nothing in here changes the rules.
 
-   Turned round (the 'dm' role), the player tells the story and an AI plays the hero: the
-   adventurer in player.js, or the language model if one is awake. The player writes on the
-   scroll (the opening, which is also all the AI knows, then each room at its door) and fills
-   the rooms ahead on the map (editor.js). The AI answers each page on the same scroll; its
-   choices are shown but not pressable, and Continue makes its next move. */
+   Turned round (the 'dm' role), the player fills the rooms ahead on the map (editor.js) and
+   the adventurer in player.js plays the hero: its choices are shown but not pressable, and
+   Continue makes its next move. */
 
-import { createDelve, floorMenu, chooseQuest, questFor, startingHp } from './sim.js';
+import { createDelve, chooseQuest, questFor, startingHp } from './sim.js';
 import { CLASSES, SKILLS, WEAPONS, ITEMS, MONSTERS, THEMES, STAT_NAME, STATS, FLOORS, DIR_NAME, XP_AT, BOSSES } from './content.js';
-import { tellPage, sketchRoom, openingFor } from './tell.js';
-import { createDM, MODELS, gpuInfo } from './dm.js';
-import { createPlayer, say as heroSays } from './player.js';
+import { createPlayer } from './player.js';
 import { createEditor } from './editor.js';
 import { loadSheet, paintFloor, drawScene, iconCss, corridor, standAt, spotOf, T } from './art.js';
-import { mulberry32, newSeed } from '../lib/rng.js';
+import { newSeed } from '../lib/rng.js';
 import { store, setting } from '../lib/save.js';
 import { readSeed, writeSeed } from '../lib/seed.js';
 import { createAudio } from '../lib/audio.js';
@@ -29,17 +24,14 @@ import { expose } from '../lib/debug.js';
 // v2: rooms hold lists of creatures and things (sim.js upgrades a v1 save as it loads)
 const save = store('lantern-deep-save-v2', { was: ['lantern-deep-save-v1'] });
 const seenHelp = setting('lantern-deep-seen-help', false);
-const dmPref = setting('lantern-deep-dm', 'book');
 const audio = createAudio('lantern-deep-sound');
 const WALK = 9, RUN = 14;            // tiles a second along a passage
-const SHORT_PAGE = 90;              // characters; shorter pages are not sent to the Dungeon Master
 const VIEW_TILES = 17;                // map tiles across the canvas's shorter side, roughly
 const GROUP_NAME = { skill: (pool) => (pool === 'Mana' ? 'Cast a spell…' : pool === 'Faith' ? 'Call on your god…' : 'Use a skill…'), item: () => 'Use an item…' };
 const GROUP_ICON = { skill: 129, item: 115 };
-const BOSS_MENU = BOSSES.map((key) => ({ key, name: MONSTERS[key].name, blurb: MONSTERS[key].blurb }));
+const BOSS_MENU = BOSSES.map((key) => ({ key, name: MONSTERS[key].name }));
 // the Dungeon Master's mode
-const PICK_SHOW = 380;                // ms the AI's pick glows before it happens
-const LOOPY = 8;                      // this many moves in a row that are all walking: the model is lost, the adventurer takes over
+const PICK_SHOW = 380;                // ms the adventurer's pick glows before it happens
 const TAP = 6;                        // css px a press may move and still be a tap on the map, not a drag
 
 const $ = (s) => document.querySelector(s);
@@ -55,19 +47,12 @@ if (saved && urlSeed != null && saved.seed !== urlSeed) { record = saved.record;
 const g = createDelve({ saved, seed: urlSeed ?? newSeed(), rnd: Math.random, on: onEvent });
 if (record) g.S.record = record;
 writeSeed(g.S.seed);
-const tellRnd = () => mulberry32((g.S.seed ^ (g.S.turn * 7919) ^ (g.S.log.length * 104729)) >>> 0);
-
-let page = g.S.page || tellPage(g.facts(), g.S.mode === 'create' ? [] : [{ t: 'enter', first: false }], tellRnd());
 let lastRolls = [];
-let openGroup = null, busy = false, streaming = '', lastReply = null, planning = '';
-const dm = createDM({ onStatus: dmStatus });
-// the AI hero, when the player is the Dungeon Master
-let player = createPlayer(), aiPick = null, thinking = false, heroSay = null, lastPlay = null;
-let dmBoss = null;                    // the boss chosen on the new-game screen, or null for the dice's (or the model's) pick
+let openGroup = null, busy = false;
+// the adventurer who plays the hero when the player is the Dungeon Master
+let player = createPlayer(), aiPick = null;
+let dmBoss = null;                    // the boss chosen on the new-game screen, or null for the dice's pick
 let pickCls = 'fighter';              // the hero picked on the new-game screen, shown before they go down
-// what the Dungeon Master is writing on the scroll (the opening, or a room at its door); key
-// says which page it belongs to
-let draft = { key: '', line: '' };
 const isDM = () => g.S.role === 'dm';
 // The tabs (index.html): on a phone they switch the one panel under the map between the story,
 // the hero and the map tools; on a tablet a Dungeon Master's story column and map tools. A wide
@@ -75,32 +60,6 @@ const isDM = () => g.S.role === 'dm';
 let tab = 'story';
 const heroUp = () => isDM() && ['explore', 'fight', 'shop'].includes(g.S.mode);
 
-// Before floor 1 (and the quest with it) or a new floor is generated, ask whoever is
-// telling the story to plan it: the Dungeon Master if one is awake, otherwise the book,
-// from the seed. Either way the floor's shape (which rooms have a foe, a feature, a stair
-// guard) is already the dice's; only which allowed monster or feature fills each slot, and
-// the one-line premise tying it to the quest, comes from this. Returns { quest, plan } —
-// quest only set when needQuest is true (a fresh delve); plan is null when nothing planned
-// it beyond the book's own default pick, which sim.js's makeFloor() already made.
-async function planAhead(floorNo, needQuest) {
-  let quest = needQuest ? null : g.S.quest;
-  if (needQuest && dmBoss) quest = questFor(dmBoss);
-  if (needQuest && !quest && dm.state === 'ready') {
-    planning = 'Choosing a quest…'; busy = true; render();
-    const q = await dm.planQuest(BOSS_MENU);
-    if (q) quest = { boss: q.boss, why: q.why, premises: questFor(q.boss).premises };
-  }
-  if (!quest) quest = chooseQuest(g.S.seed);
-  let plan = null;
-  if (dm.state === 'ready') {
-    planning = `The Dungeon Master is drawing up ${THEMES[floorNo - 1].name}…`; busy = true; render();
-    const draft = g.previewFloor(floorNo, quest.boss);
-    const menu = floorMenu(draft);
-    if (menu.rooms.length) plan = await dm.planFloor({ quest, floor: floorNo, theme: THEMES[floorNo - 1].name, menu });
-  }
-  planning = ''; busy = false;
-  return { quest, plan };
-}
 
 // the map's picture of things
 let sheet = null, floorCanvas = null, floorKey = '';
@@ -125,80 +84,37 @@ function onEvent(t, e) {
   }
 }
 
-// One choice, start to finish: the sim resolves it, the book writes the page, the
-// Dungeon Master (if awake) retells it, and everything is saved.
-async function choose(id, spec = null) {
+// One choice, start to finish: the sim resolves it, the map shows what happened, and
+// everything is saved.
+async function choose(id) {
   if (busy) return false;
-  heroSay = null;
-  let extra = null;
-  // the Dungeon Master's own floors are emptied for them to fill, so nothing is planned;
-  // the quest is theirs too (or the book's if they left it to the dice)
-  if (id.startsWith('class:') && isDM()) extra = { quest: dmBoss ? questFor(dmBoss) : chooseQuest(g.S.seed) };
-  else if (id.startsWith('class:')) extra = await planAhead(1, true);
-  else if (id === 'descend' && !isDM()) extra = await planAhead(g.S.floor + 1, false);
-  else if (id === 'furnish' || id === 'prologue') extra = spec;
+  // the quest is the one picked on the new-game screen, or the dice's
+  const extra = id.startsWith('class:') ? { quest: dmBoss ? questFor(dmBoss) : chooseQuest(g.S.seed) } : null;
   const res = g.act(id, extra);
   if (!res.ok) return false;
   openGroup = null;
-  if (res.events.some((e) => e.t === 'begin' || e.t === 'prologue')) player = createPlayer();
+  if (res.events.some((e) => e.t === 'begin')) player = createPlayer();
   if (res.events.some((e) => e.t === 'new')) { writeSeed(g.S.seed); floorKey = ''; }
-  if (res.events.some((e) => ['new', 'prologue', 'descend'].includes(e.t))) { editor.reset(); camOff.x = camOff.y = 0; }
+  if (res.events.some((e) => ['new', 'begin', 'descend'].includes(e.t))) { editor.reset(); camOff.x = camOff.y = 0; }
   lastRolls = res.events.filter((e) => e.t === 'roll' || e.t === 'foeroll');
   moveHero(res.events);
   effects(res.events);
-  const facts = g.facts();
-  const book = tellPage(facts, res.events, tellRnd());
-  page = { ...book, labels: {}, by: 'book' };
-  g.note(page); save.save(g.S);
-  // a page of a line or two is left to the book: Phi-3 padded those out with things that were not there
-  if (dm.state === 'ready' && !isDM() && g.S.mode !== 'create' && book.text.length >= SHORT_PAGE) {
-    busy = true; streaming = '';
-    render();
-    const cs = g.choices();
-    const reply = await dm.tell({ facts, page: book, choices: cs, onText: (s) => { streaming = s; renderText(); } });
-    busy = false; streaming = '';
-    lastReply = reply;
-    if (reply && (reply.used.text || reply.used.labels)) {
-      const labels = {}; cs.forEach((c, i) => { if (reply.labels[i] !== c.label) labels[c.id] = reply.labels[i]; });
-      page = { title: reply.title, text: reply.text, labels, by: dm.model.name };
-      g.note(page); save.save(g.S);
-    }
-  }
+  save.save(g.S);
   render();
   return true;
 }
 
-// ---------- the AI hero (the Dungeon Master's mode) ----------
-// One move each time the Dungeon Master presses Continue: the language model's if one is
-// awake and its answer is usable, otherwise the adventurer's. The pick glows on the list for
-// a moment first, then the page shows what happened and the hero's line, and it waits again.
-// follow: keep what is on the scroll and add the move after it (the AI answering the
-// Dungeon Master's words, rather than turning the page on them)
-async function aiTurn(follow = false) {
-  if (!heroUp() || busy || thinking) return false;
-  const lead = follow ? page.text : null;
-  const cs = g.choices(), live = cs.filter((c) => !c.disabled);
-  let id = null, line = null;
-  const lost = g.S.log.length >= LOOPY && g.S.log.slice(-LOOPY).every((l) => l.id.startsWith('go:'));
-  if (dm.state === 'ready' && !lost && live.length > 1) {
-    thinking = true; renderText(); renderRole();
-    const reply = await dm.play({ facts: g.facts(), page, choices: live });
-    thinking = false;
-    lastPlay = reply;
-    if (reply && live.some((c) => c.id === reply.id)) { id = reply.id; line = reply.say; }
-  }
-  if (!id) id = player.choose(g, cs);
+// ---------- the adventurer (the Dungeon Master's mode) ----------
+// One move each time the Dungeon Master presses Continue. The pick glows on the list for
+// a moment first, then the map shows what happened, and it waits again.
+async function aiTurn() {
+  if (!heroUp() || busy || aiPick) return false;
+  const id = player.choose(g, g.choices());
   if (!id || !isDM()) { render(); return false; }
-  // the adventurer has its own lines, in character, with the names the Dungeon Master gave
-  if (!line) line = heroSays(g, id);
   aiPick = id; renderChoices(); renderRole();
   await new Promise((r) => setTimeout(r, PICK_SHOW));
   aiPick = null;
-  const ok = await choose(id);
-  if (ok && lead && page.text && !page.text.startsWith(lead)) { page = { ...page, text: `${lead} ${page.text}` }; g.note(page); save.save(g.S); }
-  if (ok && line) heroSay = line;
-  if (ok) renderText();
-  return ok;
+  return choose(id);
 }
 
 // ---------- the hero on the map ----------
@@ -213,11 +129,8 @@ function placeHero() {
 function moveHero(events) {
   const S = g.S;
   if (!S.map) return;
-  if (events.some((e) => e.t === 'descend' || e.t === 'begin' || e.t === 'new' || e.t === 'prologue')) { placeHero(); return; }
+  if (events.some((e) => e.t === 'descend' || e.t === 'begin' || e.t === 'new')) { placeHero(); return; }
   for (const e of events) {
-    // waiting at a doorway for the Dungeon Master: step up to it
-    if (e.t === 'furnish' && e.here) continue;   // already standing in it
-    if (e.t === 'furnish') { hero.path = [standAt(S.map.rooms[S.at], e.dir)]; hero.speed = WALK; continue; }
     if (e.t !== 'enter' || S.from == null) continue;
     const a = S.map.rooms[S.from], b = S.map.rooms[e.room], d = dirBetween(a, b);
     if (!d) continue;
@@ -246,12 +159,27 @@ function effects(events) {
     if (e.t === 'level') fx.push({ kind: 'spark', x: hero.x + 8, y: hero.y + 8, color: '#c9a2ff', age: -delay, life: 0.9 });
     if (e.t === 'miss' && e.by === 'hero') fx.push({ kind: 'num', x: foeX, y: foeY, text: 'miss', color: '#cfc4b0', age: -delay, life: 0.9 });
     if (e.t === 'miss' && e.by === 'foe') fx.push({ kind: 'num', x: hero.x + 8, y: hero.y, text: 'miss', color: '#cfc4b0', age: -delay, life: 0.9 });
+    // what happened, as a word or two over the hero
+    const word = WORDS[e.t] && WORDS[e.t](e);
+    if (word) { fx.push({ kind: 'num', x: hero.x + 8, y: hero.y - 10, text: word, color: WORD_GOOD.has(e.t) ? '#9fe8ff' : '#ff9a7a', age: -delay, life: 1.6 }); k++; }
   }
 }
 
+// the floating word for an event (a label, not a sentence); good news in blue, bad in red
+const WORDS = {
+  item: (e) => `+${e.name}${e.n > 1 ? ` ×${e.n}` : ''}`, equip: (e) => `+${e.name}`, gift: (e) => `+${e.name}`,
+  level: (e) => `Level ${e.lvl}`, boost: (e) => `${STAT_NAME[e.stat]} ${e.to}`, mapped: () => 'Floor mapped',
+  blessed: () => 'Blessed', cured: () => 'Cured', disarmed: () => 'Disarmed', sneaked: () => 'Slipped past',
+  calmed: () => 'Talked down', escape: () => 'Escaped', cache: () => 'Hidden cache', pool: (e) => `+${e.n}`,
+  trap: () => 'Trapped!', mimic: () => 'Mimic!', snare: () => 'Snare!', poisoned: () => 'Poisoned',
+  spotted: () => 'Spotted!', wanderer: () => 'Ambushed!', charge: () => 'Charge!', insulted: () => 'Refused',
+  unmoved: () => 'Unmoved', cornered: () => 'Cornered',
+};
+const WORD_GOOD = new Set(['item', 'equip', 'gift', 'level', 'boost', 'mapped', 'blessed', 'cured', 'disarmed', 'sneaked', 'calmed', 'escape', 'cache', 'pool']);
+
 // ---------- the map, every frame ----------
 const canvas = $('#ld-map'), ctx = canvas.getContext('2d');
-const editor = createEditor({ g, root: $('#ld-editor'), icon, esc, onChange: () => { save.save(g.S); renderPanel(); } });
+const editor = createEditor({ g, root: $('#ld-editor'), icon, esc, onChange: () => { save.save(g.S); } });
 function frame(dt) {
   time += dt;
   const S = g.S;
@@ -345,52 +273,30 @@ function title(c, w, h) {
   }
 }
 
-// ---------- the page ----------
+// ---------- the panel ----------
 function render() {
   const S = g.S;
-  renderText();
-  setTitle(page.title);
+  setTitle(heading());
   renderDice();
   renderRole();
   renderChoices();
-  renderPanel();
   renderEditor();
   renderSheet();
   $('#ld-floor').textContent = S.map ? `Floor ${S.floor} of ${FLOORS} · ${THEMES[S.floor - 1].name}` : '';
   $('#ld-maplabel').textContent = S.map ? S.map.rooms[S.at].name.replace(/^the /, '') : '';
 }
-// the page's heading: the room's name, or none before there is a room
-function setTitle(t) { const h = $('#ld-title'); h.textContent = t || ''; h.hidden = !t; }
-function renderText() {
-  const t = $('#ld-text');
-  if (planning) {
-    t.textContent = page.text;
-    t.classList.remove('ld-streaming');
-    t.style.opacity = 0.55;
-    $('#ld-quill').hidden = false;
-    $('#ld-quill-text').textContent = planning;
-  } else if (busy) {
-    t.textContent = streaming || page.text;
-    t.classList.toggle('ld-streaming', !!streaming);
-    t.style.opacity = streaming ? 1 : 0.55;
-    $('#ld-quill').hidden = false;
-    $('#ld-quill-text').textContent = `${dm.model ? dm.model.name : 'The Dungeon Master'} is writing…`;
-  } else if (thinking) {
-    t.textContent = page.text;
-    t.classList.remove('ld-streaming');
-    t.style.opacity = 0.55;
-    $('#ld-quill').hidden = false;
-    $('#ld-quill-text').textContent = `${g.S.hero ? g.S.hero.name : 'The hero'} is thinking…`;
-  } else {
-    t.textContent = page.text;
-    t.classList.remove('ld-streaming');
-    t.style.opacity = 1;
-    $('#ld-quill').hidden = true;
-  }
-  const say = $('#ld-say');
-  say.hidden = !heroSay || thinking;
-  say.textContent = heroSay ? `“${heroSay}” says ${g.S.hero ? g.S.hero.name : 'the hero'}.` : '';
+// the panel's heading: what the hero faces now, or how the delve ended
+function heading() {
+  const S = g.S;
+  if (!S.map || S.mode === 'create') return '';
+  if (S.mode === 'won') return 'Victory';
+  if (S.mode === 'dead') return `Fallen on floor ${S.floor}`;
+  if (S.mode === 'fight') { const f = g.foe(); return f ? `Fight: ${cap(f.name || MONSTERS[f.kind].name.replace(/^the /, ''))}` : 'Fight'; }
+  if (S.mode === 'shop') return 'The pedlar';
+  if (S.hero && S.hero.boosts > 0) return 'Level up';
+  return cap(S.map.rooms[S.at].name.replace(/^the /, ''));
 }
+function setTitle(t) { const h = $('#ld-title'); h.textContent = t || ''; h.hidden = !t; }
 function renderDice() {
   const box = $('#ld-dice'); box.innerHTML = '';
   const S = g.S;
@@ -415,7 +321,7 @@ function renderChoices() {
   const watching = isDM() && (S.mode === 'explore' || S.mode === 'fight' || S.mode === 'shop');
   $('.ld-choices').classList.toggle('ld-watch', watching);
   const picked = aiPick && cs.find((c) => c.id === aiPick);
-  if (S.mode === 'furnish' || S.mode === 'prologue' || S.mode === 'create') return;    // the Dungeon Master's panel, or the new-game screen, stands in for the list
+  if (S.mode === 'create') return;    // the new-game screen stands in for the list
   const groups = {};
   for (const c of cs) if (c.group === 'skill' || c.group === 'item') (groups[c.group] = groups[c.group] || []).push(c);
   const rows = [];
@@ -447,13 +353,12 @@ function renderChoices() {
       b.onclick = () => { openGroup = row.group; renderChoices(); };
     } else {
       const c = row.c;
-      label = page.labels && page.labels[c.id] ? page.labels[c.id] : c.label;
-      if (label !== c.label && c.verb === 'go') sub = c.label;
+      label = c.label;
       tag = c.tag || ''; ic = c.icon;
       if (c.check) { tag = `${c.check.stat.toUpperCase()} check${c.check.adv ? ' · adv.' : ''}`; em = `${Math.round(c.chance * 100)}% · ${c.verb === 'go' ? '' : ''}`.replace(/ · $/, ''); }
       else if (c.chance != null) em = `${Math.round(c.chance * 100)}% to hit`;
       if (c.verb === 'go' && !c.group) { em = c.tag && c.tag !== 'Unexplored' ? cap(DIR_NAME[c.id.slice(3)]) : ''; tag = c.tag === 'Unexplored' ? 'Unexplored' : cap(c.tag); }
-      if (c.verb === 'class') { tag = ''; sub = CLASSES[c.id.slice(6)].blurb; }
+      if (c.verb === 'class') tag = '';
       b.disabled = !!c.disabled || busy || watching;
       b.onclick = () => choose(c.id);
       if (c.id === aiPick) b.classList.add('ld-picked');
@@ -466,7 +371,7 @@ function renderChoices() {
     li.appendChild(b); list.appendChild(li);
   });
 }
-// Above the choices: before a delve, who tells the story (and, turned round, which boss);
+// Above the choices: before a delve, the mode, the boss and the hero;
 // during a Dungeon Master's delve, who plays the hero, and Continue.
 function renderRole() {
   const box = $('#ld-role'), S = g.S;
@@ -476,140 +381,39 @@ function renderRole() {
     box.hidden = false;
     box.querySelectorAll('[data-hero]').forEach((b) => b.onclick = () => { pickCls = b.dataset.hero; renderRole(); });
     box.querySelector('#ld-begin').onclick = () => choose('class:' + pickCls);
-  } else if (isDM() && S.hero && S.mode !== 'dead' && S.mode !== 'won' && S.mode !== 'prologue') {
-    const who = dm.state === 'ready' ? dm.model.name : 'The adventurer';
-    const state = thinking ? 'thinking…' : aiPick ? 'deciding…' : S.mode === 'furnish' ? 'waiting for you to write the room' : 'waiting for you';
-    box.innerHTML = `<div class="ld-ctl"><p class="ld-role-q">${esc(who)} plays ${esc(S.hero.name)} · ${state}</p>
-      ${heroUp() ? `<button type="button" class="ld-continue" id="ld-continue"${thinking || aiPick || busy ? ' disabled' : ''}>Continue <span aria-hidden="true">▶</span></button>` : ''}</div>`;
+  } else if (isDM() && S.hero && S.mode !== 'dead' && S.mode !== 'won') {
+    box.innerHTML = `<div class="ld-ctl"><p class="ld-role-q">Adventurer: ${esc(S.hero.name)}${aiPick ? ' · deciding…' : ''}</p>
+      ${heroUp() ? `<button type="button" class="ld-continue" id="ld-continue"${aiPick || busy ? ' disabled' : ''}>Continue <span aria-hidden="true">▶</span></button>` : ''}</div>`;
     box.hidden = false;
   } else { box.innerHTML = ''; box.hidden = true; return; }
   box.querySelectorAll('[data-role]').forEach((b) => b.onclick = () => { g.setRole(b.dataset.role); save.save(g.S); render(); });
   box.querySelectorAll('[data-boss]').forEach((b) => b.onclick = () => { dmBoss = b.dataset.boss || null; renderRole(); });
   const cont = box.querySelector('#ld-continue');
-  if (cont) cont.onclick = () => aiTurn(false);
+  if (cont) cont.onclick = () => aiTurn();
 }
 
-// The new-game screen, all that shows before a delve: who tells the story, who waits at the
-// bottom, and who goes down (the four heroes, the picked one's numbers beside them), then go.
+// The new-game screen, all that shows before a delve: the mode, the boss, and who goes down (the four heroes, the picked one's numbers beside them), then go.
 function newGame(seg) {
-  const boss = dmBoss ? BOSS_MENU.find((b) => b.key === dmBoss) : null;
   const K = CLASSES[pickCls], hp = startingHp(pickCls);
   const sign = (v) => { const m = Math.floor((v - 10) / 2); return `${m >= 0 ? '+' : '−'}${Math.abs(m)}`; };
   const heroes = Object.keys(CLASSES).map((c) => { const H = CLASSES[c], on = c === pickCls;
     return `<button type="button" class="ld-hero${on ? ' on' : ''}" data-hero="${c}" aria-pressed="${on}">${icon(H.sprite, 48)}<b>${esc(g.S.names[c])}</b><small>${esc(H.race)} ${esc(H.name)}</small></button>`; }).join('');
   const skills = K.skills.map((k) => `<li>${icon(SKILLS[k].icon, 20)}${esc(SKILLS[k].name)} <small>${SKILLS[k].cost ? `${SKILLS[k].cost} ${esc(K.pool.toLowerCase())}` : 'free'}</small></li>`).join('');
   const kit = K.kit.map(([id, n]) => `<li>${icon(ITEMS[id].sprite, 20)}${esc(ITEMS[id].name)}${n > 1 ? ` ×${n}` : ''}</li>`).join('');
-  return `<section class="ld-new-part"><h2>Who tells the story?</h2>
-      <div class="ld-segs">${seg('role', 'hero', !isDM(), 'You play the hero')}${seg('role', 'dm', isDM(), 'You are the Dungeon Master')}</div>
-      <p class="ld-role-note">${isDM() ? 'An AI plays the hero. You write the story and fill the rooms ahead of them on the map.' : 'You choose what the hero does, one page at a time.'}</p></section>
-    <section class="ld-new-part"><h2>At the bottom waits…</h2>
-      <div class="ld-segs ld-bosses">${seg('boss', '', !dmBoss, 'Let the dice choose')}${BOSS_MENU.map((b) => seg('boss', b.key, dmBoss === b.key, esc(b.name.replace(/^the /, '')))).join('')}</div>
-      <p class="ld-role-note">${boss ? esc(boss.blurb) : 'Somebody waits five floors down. You will find out who.'}</p></section>
-    <section class="ld-new-part"><h2>Who goes down?</h2>
+  return `<section class="ld-new-part"><h2>Mode</h2>
+      <div class="ld-segs">${seg('role', 'hero', !isDM(), 'Play the hero')}${seg('role', 'dm', isDM(), 'Dungeon Master')}</div></section>
+    <section class="ld-new-part"><h2>Boss</h2>
+      <div class="ld-segs ld-bosses">${seg('boss', '', !dmBoss, 'Random')}${BOSS_MENU.map((b) => seg('boss', b.key, dmBoss === b.key, esc(b.name.replace(/^the /, '')))).join('')}</div></section>
+    <section class="ld-new-part"><h2>Hero</h2>
       <div class="ld-heroes">${heroes}</div>
       <div class="ld-hero-sheet">
-        <p class="ld-hero-blurb">${esc(K.blurb)}</p>
         <ul class="ld-hero-nums"><li><b>${hp}</b> HP</li><li><b>${K.ac}</b> AC</li><li><b>${K.poolBase}</b> ${esc(K.pool)}</li><li>${icon(WEAPONS[K.weapon].sprite, 20)}<b>${esc(WEAPONS[K.weapon].name)}</b> ${WEAPONS[K.weapon].dice}</li></ul>
         <dl class="ld-hero-stats">${STATS.map((st) => `<div><dt>${esc(STAT_NAME[st])}</dt><dd>${K.stats[st]}<small>${sign(K.stats[st])}</small></dd></div>`).join('')}</dl>
         <div class="ld-hero-lists"><div><h3>Skills</h3><ul>${skills}</ul></div><div><h3>Carries</h3><ul>${kit}</ul></div></div>
       </div></section>
-    <div class="ld-new-go"><button type="button" class="ld-continue" id="ld-begin">${isDM() ? `Begin the story with ${esc(g.S.names[pickCls])}` : `Go down as ${esc(g.S.names[pickCls])}`} <span aria-hidden="true">▶</span></button></div>`;
+    <div class="ld-new-go"><button type="button" class="ld-continue" id="ld-begin">Go down as ${esc(g.S.names[pickCls])} <span aria-hidden="true">▶</span></button></div>`;
 }
 
-// The Dungeon Master's writing box, standing in for the page and the list while they write:
-// one box with what is happening (the room, the hero's last line), their words under it, and
-// the buttons under those (Amber, 2026-10-09). The opening comes first; then each room at its
-// door, or at the foot of a stair. The AI's answer goes on the page as usual.
-function renderPanel() {
-  const form = $('#ld-furnish'), S = g.S;
-  const mode = isDM() && (S.mode === 'prologue' || S.mode === 'furnish') ? S.mode : null;
-  form.hidden = !mode; $('#ld-choices').hidden = !!mode;
-  $('.ld-scroll').hidden = !!mode;
-  if (!mode) { draft.key = ''; return; }
-  const H = S.hero, head = $('#ld-furnish-head'), row = $('#ld-furnish-row');
-  const button = (label, need) => `<span class="ld-need" id="ld-need">${need}</span><button type="button" class="big quiet" id="ld-roll-room">${label}</button>`;
-  const said = heroSay ? `<p class="ld-say">“${esc(heroSay)}” says ${esc(H.name)}.</p>` : '';
-  form.onsubmit = (e) => { e.preventDefault(); letThemIn(); };
-  if (mode === 'prologue') {
-    const key = 'prologue:' + S.seed;
-    const fresh = draft.key !== key;
-    if (fresh) { draft = { key, line: '' }; tab = 'story'; }
-    head.innerHTML = `<h3>Before the story begins</h3>
-      <p class="ld-furnish-note">Write the opening: where ${esc(H.name)} is, why they are going down, and anything they know. ${esc(H.name)} plays from it. The quest’s end is ${esc(theName(S.quest.boss))}. The map opens for you once the story begins.</p>`;
-    row.innerHTML = `${button('Write it for me', 'Write the opening first')}<button type="submit" class="big" id="ld-let-in">Begin the story</button>`;
-    $('#ld-roll-room').onclick = () => {
-      if (!draft.line.trim()) draft.line = openingFor(g.facts().hero, S.quest.boss, S.quest.why);
-      renderWriter({ kind: 'prologue' }, true);
-    };
-    renderWriter({ kind: 'prologue' }, fresh);
-    return;
-  }
-  const menu = g.furnishMenu(), key = S.seed + ':' + S.floor + ':' + menu.room;
-  const fresh = draft.key !== key;
-  if (fresh) { draft = { key, line: '' }; tab = 'story'; renderTabs(); }
-  const heals = H.bag.filter((b) => ITEMS[b.id].use === 'heal').reduce((a, b) => a + b.n, 0);
-  const plan = S.map.rooms[menu.room].plan || { foes: [], things: [] };
-  const n = plan.foes.length + plan.things.length;
-  const where = menu.start ? `${esc(H.name)} is at the foot of the stair, in ${esc(menu.name)}. Describe it; anything you put in the room on the map will be there.`
-    : menu.throne ? `${esc(cap(theName(menu.boss)))} waits in ${esc(menu.name)}. Describe the throne room; anything else you put in it on the map will be there.`
-      : `${esc(H.name)} is at the door of ${esc(menu.name)}. Write what they see. ${n ? `You have put ${n} thing${n > 1 ? 's' : ''} in it on the map; you can still change them.` : 'It is empty: put anything you like in it on the map first.'}`;
-  // at the foot of a stair the book's line about the way down is part of what is happening
-  const lead = menu.start && page.text ? `<p class="ld-furnish-lead">${esc(page.text)}</p>` : '';
-  head.innerHTML = `<h3>${menu.start ? `The foot of the stair: ${esc(cap(menu.name.replace(/^the /, '')))}` : menu.throne ? 'The throne room' : `At the door of ${esc(menu.name)}`}</h3>
-    ${lead}${said}
-    <p class="ld-furnish-note">${where} ${esc(H.name)} has ${H.hp} of ${H.maxHp} HP and ${heals ? heals + ' healing potion' + (heals > 1 ? 's' : '') : 'no healing potions'}.${menu.stairs ? ' <b>The stair down is in this room.</b>' : ''}</p>`;
-  row.innerHTML = `${button('Leave it to fate', 'Write the room first')}<button type="submit" class="big" id="ld-let-in">Let them in</button>`;
-  // the dice's own pick for this room (if it is still empty), and, if the box is still blank,
-  // the book's picture of what is planned as a draft to rewrite
-  $('#ld-roll-room').onclick = () => {
-    const room = S.map.rooms[menu.room];
-    if (!(room.plan && (room.plan.foes.length || room.plan.things.length)) && menu.suggest) editor.rollFor(menu.room);
-    if (!draft.line.trim()) {
-      const p = room.plan || { foes: [], things: [] };
-      const F = p.things.find((t) => t.kind !== 'coins' && t.kind !== 'item'), foe = menu.boss || (p.foes[0] && p.foes[0].kind);
-      draft.line = sketchRoom(S.floor, { name: menu.name, size: menu.size, props: menu.props, stairs: menu.stairs, start: menu.start, loot: p.things.some((t) => t.kind === 'coins' || t.kind === 'item'),
-        feature: F && { kind: F.kind, state: 'new' }, foe: foe && { kind: foe, state: 'hostile', name: p.foes[0] && p.foes[0].name } }, mulberry32((S.seed ^ (menu.room * 7919)) >>> 0));
-    }
-    renderPanel(); renderEditor();
-  };
-  renderWriter({ kind: 'room', menu }, fresh);
-}
-// The text box in the writing box: a ruled page in the story's own hand. Its words are the
-// opening, or what the hero sees on walking in (tell.js describeRoom), so it will not go on
-// blank.
-function renderWriter(what, fresh) {
-  const w = $('#ld-write'), H = g.S.hero;
-  if (what.kind === 'prologue') w.placeholder = `Where is ${H.name}, why are they going down into the dark, and what do they know? Write it here.`;
-  else {
-    const menu = what.menu;
-    w.placeholder = menu.start ? `Where does ${H.name} find themselves at the foot of the stair? Write it here: the room, the light, what lies about…`
-      : menu.throne ? `${H.name} steps into the throne room, and ${theName(menu.boss)} is waiting. What do they see? Write it here…`
-        : `${H.name} steps into ${menu.name}. What do they see? Write it here: the room, who is waiting, what lies about…`;
-  }
-  w.maxLength = what.kind === 'prologue' ? 1200 : 600;
-  if (fresh || w.value !== draft.line) w.value = draft.line;
-  const fit = () => { w.style.height = 'auto'; w.style.height = w.scrollHeight + 'px'; };
-  const ready = () => { const ok = !!draft.line.trim(); $('#ld-let-in').disabled = !ok; $('#ld-need').hidden = ok; };
-  w.oninput = () => { draft.line = w.value; fit(); ready(); };
-  w.onkeydown = (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); letThemIn(); } };
-  fit(); ready();
-  // a keyboard to hand (a fine main pointer): start typing straight away; on a touch screen
-  // the on-screen keyboard waits for a tap, so it does not cover the panel unasked
-  if (fresh && matchMedia('(pointer: fine)').matches) w.focus({ preventScroll: true });
-}
-// The Dungeon Master's words go in, and the AI answers on the same scroll at once: its move
-// follows what they wrote, and its line shows underneath. Continue takes it from there.
-async function letThemIn() {
-  const S = g.S;
-  if (!draft.line.trim()) return false;
-  const id = S.mode === 'prologue' ? 'prologue' : S.mode === 'furnish' ? 'furnish' : null;
-  if (!id) return false;
-  const spec = id === 'prologue' ? { intro: draft.line } : { line: draft.line };
-  draft = { key: '', line: '' };
-  const ok = await choose(id, spec);
-  if (ok && heroUp()) await aiTurn(true);
-  return ok;
-}
 // the map editor's panel, the tabs, and the table laid out for them
 function renderEditor() {
   const on = isDM() && !!g.S.map && g.S.mode !== 'dead' && g.S.mode !== 'won';
@@ -690,51 +494,7 @@ function fitBag(slots = bagSlots) {
   bag.innerHTML = out.join('');
 }
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
-const theName = (kind) => { const n = MONSTERS[kind].name; return n.startsWith('the ') ? n : 'the ' + n; };
 
-// ---------- the Dungeon Master ----------
-let dmLast = { state: 'off' };
-function dmStatus(st) {
-  dmLast = st;
-  const pill = $('#ld-dm');
-  pill.dataset.state = st.state;
-  $('#ld-dm-label').textContent = st.state === 'ready' ? st.model.name : st.state === 'loading' ? `${st.model.name} ${Math.round((st.progress || 0) * 100)}%` : st.state === 'error' ? 'The book' : 'The book';
-  if (!$('#ld-dialog').hidden && $('#ld-dialog').dataset.kind === 'dm') dmDialog();
-  if (isDM()) renderRole();
-}
-async function dmDialog() {
-  const gpu = await gpuInfo();
-  const pref = dmPref.get();
-  const st = dmLast;
-  const body = $('#ld-dialog-body');
-  const rows = [`<li><button class="ld-model ${pref === 'book' ? 'on' : ''}" data-key="book" type="button"><b>The book</b><em>built in</em><span>Instant and always truthful. Written by hand, so pages repeat after a while.</span></button></li>`];
-  for (const M of MODELS) {
-    const on = pref === M.key;
-    rows.push(`<li><button class="ld-model ${on ? 'on' : ''}" data-key="${M.key}" type="button" ${gpu.ok ? '' : 'disabled'}><b>${M.name}</b><em>${M.size}</em><span>${M.note}${on && st.state === 'ready' ? ' <b>Awake.</b>' : ''}</span></button></li>`);
-  }
-  let state = '';
-  if (st.state === 'loading') state = `<div class="ld-progress"><span style="width:${Math.round((st.progress || 0) * 100)}%"></span></div><p class="ld-note">${esc(st.text || 'Loading…')}</p>`;
-  if (st.state === 'error') state = `<p class="ld-note ld-warn">${esc(st.why || 'It would not load.')}</p>`;
-  const intro = isDM()
-    ? `<h2>Who plays the hero?</h2>
-    <p>You are the Dungeon Master, so the hero is the AI’s. Without a model, the built-in <b>adventurer</b> plays: sensible, quick, and the same every time. A <b>language model</b> reads each page and picks a choice itself, saying why in a line of its own (and the adventurer steps in if its answer makes no sense). It runs entirely in this browser on your graphics card, so it is private, and it is free. It downloads once (the browser keeps it), and it takes a few seconds a move.</p>`
-    : `<h2>Who tells the story?</h2>
-    <p>The dice and the rules are always the game’s own. The storyteller only puts them into words. A <b>language model</b> can retell each page in its own voice and reword your choices. It runs entirely in this browser on your graphics card, so it is private, and it is free. It downloads once (the browser keeps it), and it takes a few seconds a page.</p>`;
-  body.innerHTML = `${intro}
-    ${gpu.ok ? '' : `<p class="ld-note ld-warn">${esc(gpu.why)}</p>`}
-    <ul class="ld-models">${rows.join('')}</ul>${state}
-    <div class="ld-row"><button class="big" type="button" id="ld-dm-close">Close</button></div>`;
-  $('#ld-dialog').dataset.kind = 'dm';
-  $('#ld-dialog').hidden = false;
-  body.querySelectorAll('.ld-model').forEach((b) => b.onclick = async () => {
-    const key = b.dataset.key;
-    dmPref.set(key);
-    if (key === 'book') { await dm.unload(); dmDialog(); return; }
-    dm.load(key);
-    dmDialog();
-  });
-  $('#ld-dm-close').onclick = closeDialog;
-}
 function closeDialog() { $('#ld-dialog').hidden = true; $('#ld-dialog').dataset.kind = ''; }
 
 // Abandon this delve for a fresh dungeon. A living hero is asked about first; the record
@@ -756,10 +516,9 @@ function restart() {
   if (busy) return;
   g.newRun(newSeed());
   writeSeed(g.S.seed);
-  floorKey = ''; lastRolls = []; openGroup = null; lastReply = null; fx.length = 0; heroSay = null;
-  editor.reset(); camOff.x = camOff.y = 0; draft = { key: '', line: '' };
-  page = tellPage(g.facts(), [], tellRnd());
-  g.note(page); save.save(g.S);
+  floorKey = ''; lastRolls = []; openGroup = null; fx.length = 0;
+  editor.reset(); camOff.x = camOff.y = 0;
+  save.save(g.S);
   placeHero();
   render();
 }
@@ -767,18 +526,17 @@ function restart() {
 function howTo() {
   const body = $('#ld-dialog-body');
   body.innerHTML = `<h2>How to play</h2>
-    <p>Five floors under the Gallows Inn sits the Hollow King. Go down, and kill him.</p>
     <ul>
-      <li><b>Choose</b> what to do from the list (or press its number). Anything that can fail shows the stat it tests and your chance, and every roll appears under the scroll.</li>
-      <li><b>Read the doorways.</b> Bootprints, webs or a cold draught tell you truly what the next room holds. Some you only notice with a good Wisdom.</li>
-      <li><b>Fights</b> go round by round: attack, use your class’s skills, drink a potion, dodge, or run back the way you came.</li>
-      <li>Not every fight is worth having. You can <b>sneak</b> past (Dexterity) or <b>talk</b> your way by (Charisma), and both still earn some experience.</li>
-      <li>Search chests before you open them. Rest by a campfire, or once a floor anywhere quiet, but something may find you.</li>
-      <li>Each floor’s stair down is in the room furthest from where you came in. Death ends the delve; the dungeon is new each time, and the address bar holds its seed, so you can share one.</li>
-      <li><b>Or turn it round.</b> Before a delve, choose <b>You are the Dungeon Master</b> and an AI plays the hero. You write the opening on the scroll, and a background only the AI reads. The rooms beside the ones the hero has seen glow on the map: pick a creature or a thing under the map and tap a tile to put it there, then tap it to give it a name, a part in the story, a temper, or what is in it. When the hero reaches a door you describe the room on the scroll, and press <b>Continue</b> (or the space bar) for each of the hero’s moves.</li>
+      <li><b>Goal:</b> reach the boss on floor 5 and kill it.</li>
+      <li><b>Choose</b> from the list, or press its number. A risky choice shows the stat it tests and your chance; every roll shows under the map.</li>
+      <li><b>Passages</b> show a clue when you notice one (better Wisdom, more clues).</li>
+      <li><b>Fights</b> go round by round: attack, skills, potions, dodge or flee. <b>Sneak</b> (DEX) or <b>talk</b> (CHA) to get past instead.</li>
+      <li><b>Chests:</b> check for traps before opening. <b>Rest</b> at a campfire, or once a floor anywhere quiet.</li>
+      <li><b>Stairs</b> are in the room furthest from where you came in. Death ends the delve. The seed is in the address bar.</li>
+      <li><b>Dungeon Master mode:</b> the adventurer plays the hero. Pick a creature or thing under the map and tap a tile in a glowing room to place it; tap it again to set its options. <b>Continue</b> (or space) for each move.</li>
     </ul>
-    <p class="ld-note">The storyteller is the built-in book unless you wake a language model from the button at the top. Map and sprites: Kenney’s Tiny Dungeon (CC0).</p>
-    <div class="ld-row"><button class="big" type="button" id="ld-go">Light the lantern</button></div>`;
+    <p class="ld-note">Map and sprites: Kenney’s Tiny Dungeon (CC0).</p>
+    <div class="ld-row"><button class="big" type="button" id="ld-go">Play</button></div>`;
   $('#ld-dialog').dataset.kind = 'help';
   $('#ld-dialog').hidden = false;
   $('#ld-go').onclick = () => { seenHelp.set(true); closeDialog(); };
@@ -804,8 +562,6 @@ function soundLabel() { $('#ld-sound').innerHTML = `<span class="lg">♪ Sound $
 $('#ld-sound').onclick = () => { audio.toggle(); soundLabel(); };
 $('#ld-howto').onclick = howTo;
 $('#ld-restart').onclick = startOver;
-$('#ld-dm').onclick = dmDialog;
-$('#ld-skip').onclick = () => dm.skip();
 $('#ld-dialog').addEventListener('click', (e) => { if (e.target.id === 'ld-dialog') closeDialog(); });
 addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { if (!$('#ld-dialog').hidden) closeDialog(); else if (editor.state.brush || editor.state.sel) { editor.reset(); renderEditor(); } else if (openGroup) { openGroup = null; renderChoices(); } return; }
@@ -829,21 +585,18 @@ render();
 loadSheet().then((im) => { sheet = im; }).catch(() => console.warn('Lantern Deep: the tile sheet did not load'));
 frameLoop(frame).start();
 if (!seenHelp.get()) howTo();
-if (dmPref.get() !== 'book') gpuInfo().then((gi) => { if (gi.ok) dm.load(dmPref.get()); });
 $('#ld-recentre').onclick = () => { camOff.x = camOff.y = 0; };
 
 expose('__lantern', {
-  get S() { return g.S; }, sim: g, dm, choose,
-  get page() { return page; }, get busy() { return busy; }, get planning() { return planning; }, get hero() { return hero; }, get lastReply() { return lastReply; },
-  // the Dungeon Master's mode: furnish({ line }) describes the room at the door and lets the
-  // hero in; prologue({ intro }) begins the story; aiTurn() is Continue; setPlan()
-  // fills a room ahead; editor is the map editor; lastPlay is the model's last move
-  furnish: (spec) => choose('furnish', spec), prologue: (spec) => choose('prologue', spec), aiTurn, editor,
+  get S() { return g.S; }, sim: g, choose,
+  get busy() { return busy; }, get hero() { return hero; }, get fx() { return fx; },
+  // the Dungeon Master's mode: aiTurn() is Continue; setPlan() fills a room ahead; editor is
+  // the map editor
+  aiTurn, editor,
   // where a map tile is on screen (client px), so a test can tap the real canvas
   screenOf: (tx, ty) => { if (!mapView) return null; const r = canvas.getBoundingClientRect(), k = r.width / canvas.width; return { x: r.left + (mapView.ox + (tx + 0.5) * T * mapView.s) * k, y: r.top + (mapView.oy + (ty + 0.5) * T * mapView.s) * k }; },
-  setPlan: (id, plan) => { const p = g.setPlan(id, plan); save.save(g.S); renderEditor(); renderPanel(); return p; },
-  get thinking() { return thinking; }, get lastPlay() { return lastPlay; },
-  get heroSay() { return heroSay; }, get draft() { return draft; }, setBoss(k) { dmBoss = k; renderRole(); },
+  setPlan: (id, plan) => { const p = g.setPlan(id, plan); save.save(g.S); renderEditor(); return p; },
+  setBoss(k) { dmBoss = k; renderRole(); },
   choices: () => g.choices(), facts: () => g.facts(), render,
-  text: () => JSON.stringify({ role: g.S.role, mode: g.S.mode, floor: g.S.floor, at: g.S.at, hp: g.S.hero && g.S.hero.hp, quest: g.S.quest && g.S.quest.boss, choices: g.choices().map((c) => c.id), title: page.title }),
+  text: () => JSON.stringify({ role: g.S.role, mode: g.S.mode, floor: g.S.floor, at: g.S.at, hp: g.S.hero && g.S.hero.hp, quest: g.S.quest && g.S.quest.boss, choices: g.choices().map((c) => c.id), title: heading() }),
 });

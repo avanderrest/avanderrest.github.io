@@ -1,12 +1,11 @@
 /* The Dungeon Master's mode, through the real page: the role switch, the boss and a class
-   start a delve; the scroll takes the opening and the panel the AI's background, and the
-   story will not begin on a blank; the start room is written on the scroll; then the map
+   start a delve straight in the start room, with no box to write in anywhere; then the map
    editor: a creature picked from the palette and a tap on the real canvas puts it in a
-   glowing room, it takes a name, a part, a temper and wits, a chest takes a trap and
-   contents, a campfire beside a monster is refused with a reason, and a thing can be taken
-   away again; a drag looks around the map and "Back to the hero" undoes it. The hero only
-   moves when Continue is pressed, its choices are never pressable, it says something each
-   move, and walking into the planned room builds exactly what was planned.
+   glowing room, it takes a name, a temper and wits, a chest takes a trap and contents, a
+   campfire beside a monster is refused with a reason, and a thing can be taken away again;
+   a drag looks around the map and "Back to the hero" undoes it. The hero only moves when
+   Continue is pressed, its choices are never pressable, and walking into the planned room
+   builds exactly what was planned.
 
    Cases share one page and play.js comes next, so this always hands the page back as a
    new delve in the ordinary role. */
@@ -37,27 +36,15 @@ return (async () => {
     $('[data-boss="crabQueen"]').click();
     document.querySelector('[data-hero="fighter"]').click(); document.querySelector('#ld-begin').click();
     await waitFor(() => G.S.mode !== 'create', 3000);
-    if (G.S.mode !== 'prologue' || G.S.quest.boss !== 'crabQueen') problems.push(`after choosing the hero: mode ${G.S.mode}, boss ${G.S.quest && G.S.quest.boss}`);
-
-    // ---- one box: the opening is the story, what the AI knows, and the first room; then the
-    // AI answers on the same scroll
-    // one box: what is happening, the words, the buttons; the page itself waits for the answer
-    if (!$('.ld-scroll').hidden || $('#ld-furnish').hidden || document.querySelectorAll('#ld-furnish textarea, #ld-furnish input').length !== 1 || !$('#ld-furnish').contains($('#ld-write'))) problems.push('the opening is not written in one box');
-    if ($('#ld-editor').hidden) problems.push('the map editor is not shown while the opening is written');
-    if (!$('#ld-let-in').disabled) problems.push('"Begin the story" can be pressed with nothing on the scroll');
+    if (G.S.mode !== 'explore' || G.S.quest.boss !== 'crabQueen' || G.S.map.rooms[G.S.at].bare) problems.push(`after choosing the hero: mode ${G.S.mode}, boss ${G.S.quest && G.S.quest.boss}`);
+    // no story text: nothing to write in, and the heading is a short label
+    if (document.querySelector('textarea, #ld-text, #ld-write, #ld-say')) problems.push('there is still a box of story text on the page');
+    if ($('#ld-editor').hidden) problems.push('the map editor is not shown');
+    const head = $('#ld-title').textContent;
+    if ($('#ld-title').hidden || !head || head.split(' ').length > 5) problems.push(`the panel heading reads "${head}"`);
     const actsAtStart = G.S.acts;
-    await sleep(500);
-    if (G.S.acts !== actsAtStart) problems.push('the AI moved before the story began');
-    const opening = 'Rainwater runs down the last steps into a cracked stone basin. Your older brother Tom ran off with the bandits two winters ago, and you would never hurt him';
-    type('#ld-write', opening);
-    $('#ld-let-in').click();
-    await waitFor(() => G.S.mode !== 'prologue' && !G.busy && G.S.acts > actsAtStart + 1, 4000);
-    await sleep(300);
-    if (!/brother Tom/.test(G.S.notes || '')) problems.push('the opening is not what the AI knows');
-    if (!$('#ld-text').textContent.startsWith(opening + '.') || $('#ld-text').textContent.length <= opening.length + 2) problems.push(`after the opening the scroll reads "${$('#ld-text').textContent.slice(0, 200)}" (the opening, then the AI's answer)`);
-    if (G.S.acts < actsAtStart + 2) problems.push('the AI did not answer the opening');
-    if ($('#ld-say').hidden || $('#ld-say').textContent.length < 8) problems.push('the hero said nothing in answer to the opening');
-    notes.push(`after the opening: "${$('#ld-text').textContent.slice(opening.length, opening.length + 80)}…" ${$('#ld-say').textContent}`);
+    await sleep(400);
+    if (G.S.acts !== actsAtStart) problems.push('the hero moved before Continue was pressed');
 
     // ---- the map editor
     const ed = G.sim.editable();
@@ -72,11 +59,11 @@ return (async () => {
       if (!p || p.foes.length !== 1 || p.foes[0].kind !== 'bandit' || p.foes[0].x !== R.x + 1 || p.foes[0].y !== R.y + 1) problems.push(`tapping the map with the bandit picked planned ${JSON.stringify(p)}`);
       if (!$('#ld-ed-name')) problems.push('the placed bandit\'s options did not open');
       else {
+        if ($('#ld-ed-who') || $('#ld-ed-note')) problems.push('the editor still asks for story text');
         type('#ld-ed-name', 'Tom');
-        type('#ld-ed-who', "Pip's older brother, who ran off with the bandits");
         $('#ld-editor [data-opt="wits"][data-val="sharp"]').click();
         const f = plan(R.id).foes[0];
-        if (f.name !== 'Tom' || !/brother/.test(f.who) || f.wits !== 'sharp') problems.push(`the bandit's options came out ${JSON.stringify(f)}`);
+        if (f.name !== 'Tom' || f.wits !== 'sharp') problems.push(`the bandit's options came out ${JSON.stringify(f)}`);
       }
       // a campfire beside him is refused, with a reason
       tool('camp').click();
@@ -115,50 +102,26 @@ return (async () => {
 
     // ---- Continue moves the hero, one move at a time
     const watchPress = () => [...document.querySelectorAll('#ld-choices .ld-choice')].some((b) => !b.disabled);
-    let moves = 0, said = 0, entered = false, answered = 0;
-    for (let k = 0; k < 40 && !entered && G.S.mode !== 'dead' && G.S.mode !== 'won'; k++) {
-      if (G.S.mode === 'furnish') {
-        const to = G.S.furnish.to;
-        const words = to === R.id ? 'Barrels of black wine, and Tom sitting on one of them' : 'A quiet, dripping room';
-        type('#ld-write', words);
-        const acts = G.S.acts;
-        $('#ld-let-in').click();
-        await waitFor(() => G.S.mode !== 'furnish' && G.S.acts > acts + 1 || G.S.mode === 'dead', 4000);
-        await sleep(200);
-        // the AI answers at once, after the Dungeon Master's words on the same page
-        if (G.S.acts > acts + 1 && $('#ld-text').textContent.startsWith(words + '.')) answered++;
-        if (to === R.id) entered = true;
-        continue;
-      }
-      if (['explore', 'fight', 'shop'].includes(G.S.mode)) {
-        if (watchPress()) problems.push('a hero choice could be pressed while the AI plays');
-        const acts = G.S.acts;
-        await sleep(250);
-        if (G.S.acts !== acts) problems.push('the hero moved without Continue');
-        const btn = $('#ld-continue');
-        if (!btn) { problems.push(`no Continue in mode ${G.S.mode}`); break; }
-        btn.click();
-        await waitFor(() => G.S.acts > acts, 4000);
-        moves++;
-        if (!$('#ld-say').hidden && $('#ld-say').textContent.length > 8) said++;
-      }
-    }
-    // the flow can reach the planned room on answers alone; Continue must still move the hero
-    for (let k = 0; k < 3 && ['explore', 'fight', 'shop'].includes(G.S.mode); k++) {
-      const acts = G.S.acts;
-      $('#ld-continue').click();
+    let moves = 0, words = 0, entered = false;
+    for (let k = 0; k < 60 && !entered && G.S.floor === 1 && ['explore', 'fight', 'shop'].includes(G.S.mode); k++) {
+      if (watchPress()) problems.push('a hero choice could be pressed while the adventurer plays');
+      const acts = G.S.acts, fxBefore = G.fx.length;
+      await sleep(k < 2 ? 250 : 20);
+      if (G.S.acts !== acts) problems.push('the hero moved without Continue');
+      const btn = $('#ld-continue');
+      if (!btn) { problems.push(`no Continue in mode ${G.S.mode}`); break; }
+      btn.click();
       await waitFor(() => G.S.acts > acts, 4000);
-      if (G.S.acts > acts) { moves++; if (!$('#ld-say').hidden && $('#ld-say').textContent.length > 8) said++; }
-      if (G.S.mode === 'furnish') break;
+      moves++;
+      if (G.fx.slice(fxBefore).some((f) => f.text && /[A-Za-z]{3}/.test(f.text) && f.text !== 'miss')) words++;
+      if (G.S.at === R.id) entered = true;
     }
     if (!moves) problems.push('Continue never moved the hero');
-    if (moves && said < moves / 2) problems.push(`the hero spoke on only ${said} of ${moves} moves`);
     if (entered) {
       const rm = G.S.map.rooms[R.id];
       if (!rm.foes.some((f) => f.name === 'Tom' && f.wits === 'sharp') || !rm.things.some((t) => t.kind === 'chest' && t.trapped && t.items.join() === 'antidote')) problems.push(`the planned room was built as ${JSON.stringify({ foes: rm.foes, things: rm.things })}`);
-      if (!answered) problems.push('the AI never answered a room straight after it was written');
     } else notes.push('the hero never walked into the planned room');
-    notes.push(`${answered} rooms answered at once, ${moves} moves on Continue, ${said} with a line ("${$('#ld-say').textContent.slice(0, 60)}"); planned room ${entered ? 'entered' : 'not reached'}; floor ${G.S.floor}, mode ${G.S.mode}`);
+    notes.push(`${moves} moves on Continue, ${words} with a floating word; planned room ${entered ? 'entered' : 'not reached'}; floor ${G.S.floor}, mode ${G.S.mode}`);
   } finally {
     G.sim.newRun(20261008, 'hero');
     G.render();

@@ -1,6 +1,6 @@
 /* Lantern Deep: the tables. Who you can be, what lives down there, what you can find, and
-   the five floors. Plain data, no page access: sim.js reads the numbers, tell.js the words,
-   art.js the sprite numbers (cells of the Kenney Tiny Dungeon sheet, 12 to a row). */
+   the five floors. Plain data, no page access: sim.js reads the numbers, art.js the sprite
+   numbers (cells of the Kenney Tiny Dungeon sheet, 12 to a row). */
 
 // ---------- constants ----------
 export const FLOORS = 5;
@@ -92,7 +92,7 @@ export const LOOT_TIERS = [
 ];
 
 // hp is dice; tiers are the floors it lives on; talk: can be parleyed with;
-// signs: what the next room gives away through its doorway (tell.js picks one)
+// signs: what the next room gives away through its doorway (a passage button's tag)
 export const MONSTERS = {
   rat: { name: 'giant rat', sprite: 123, hp: '2d6', ac: 11, atk: 3, dmg: '1d4+1', xp: 8, gold: [0, 3], tiers: [1, 2], alert: 9,
     signs: ['droppings and gnawed bones by the door', 'a skittering behind the stones', 'a musky animal stink'], verbs: ['lunges', 'bites', 'snaps'] },
@@ -136,9 +136,8 @@ export const MONSTERS = {
     verbs: ['crushes', 'spits molten sparks', 'drags a burning claw across you'] },
 };
 // which monster keys can ever be a floor's big bad, and the hand-written delve (boss, why,
-// and a premise for each floor) the book picks between when no model plans the floor. Built
-// 2026-10-08: the Dungeon Master (or, with it off, the book) chooses one of these at the
-// start of a delve, so there is always a reason to be going down and a face at the bottom.
+// and a premise for each floor). One is chosen at the start of a delve (on the new-game
+// screen, or by the dice), so there is always a reason to be going down and a face at the bottom.
 export const BOSSES = ['king', 'ogreChief', 'cultLeader', 'crabQueen'];
 export const QUESTS = [
   { id: 'brother', boss: 'king',
@@ -191,7 +190,7 @@ export const FEATURES = {
   statue: { weight: 7, verbs: ['inspect'], sprite: 7, signs: ['a shape standing very still'] },
 };
 
-// the five floors: name, the place, the light, palette for art.js, and the words tell.js uses
+// the five floors: name, the place, the light, palette for art.js
 export const THEMES = [
   { name: 'The Cellars', tag: 'cellars', floor: ['#6f5a49', '#7a6350', '#655141'], wall: '#3a2d26', light: '#ffb356',
     rooms: [['Barrel', 'Wine', 'Root', 'Brick', 'Smugglers’', 'Dripping', 'Coal', 'Mouldy', 'Cooper’s', 'Low', 'Ale', 'Sunken'], ['Vault', 'Cellar', 'Store', 'Undercroft', 'Pantry', 'Passage']],

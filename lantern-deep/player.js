@@ -4,15 +4,11 @@
    explores the nearest unexplored room first, drinks a potion when it is hurt, talks or
    sneaks when its class is good at that, searches a chest before opening it, rests at a camp
    when it is worn down, buys potions from the pedlar, and takes the stair once the floor is
-   mostly explored. A creature the Dungeon Master has given a name or a part in the story is
-   somebody, not something: it would rather talk to them, or slip past, than fight.
-
-   say(g, id) is what the hero says as they make that move, in character, using the names and
-   parts the Dungeon Master gave ("I'll creep past my brother."). No page access; it reads the
-   sim and nothing else. */
+   mostly explored. A creature the Dungeon Master has named is somebody, not something: it
+   would rather talk to them, or slip past, than fight. No page access; it reads the sim and
+   nothing else. */
 
 import { ITEMS, MONSTERS } from './content.js';
-import { pick, mulberry32 } from '../lib/rng.js';
 
 // The next step towards the nearest room not yet visited, or towards the stair once the
 // floor is mostly done (or there is nowhere new left).
@@ -45,12 +41,12 @@ function nextStep(g) {
   return 'go:' + 'nesw'.split('').find((d) => rm.exits[d] === step);
 }
 
-// somebody, not something: the Dungeon Master gave it a name or a part in the story
-const somebody = (f) => !!(f && (f.name || f.who));
+// somebody, not something: the Dungeon Master gave it a name
+const somebody = (f) => !!(f && f.name);
 
 // One adventurer for one delve: it remembers which pedlars it has already traded with.
 // choose(g, cs) returns a choice id, or null when there is nothing for the hero to decide
-// (the delve is over, or the Dungeon Master is writing).
+// (the delve is over).
 export function createPlayer() {
   const traded = new Set();
   function choose(g, cs) {
@@ -94,8 +90,8 @@ export function createPlayer() {
     if (H.poison) { const a = pick1('use:antidote'); if (a) return a; }
     const trade = live.find((c) => c.verb === 'trade' && !traded.has(S.floor + ':' + S.at + ':' + c.id));
     if (trade) { traded.add(S.floor + ':' + S.at + ':' + trade.id); return trade.id; }
-    // what the Dungeon Master left: a friend's gift, a note to read, then everything else
-    const a = byVerb('talk', 'note', 'take', 'search', 'open', 'read', 'inspect', 'pray');
+    // what the Dungeon Master left: a friend's gift, then everything else
+    const a = byVerb('talk', 'take', 'search', 'open', 'read', 'inspect', 'pray');
     if (a) return a;
     if (byVerb('offer') && H.gold > 60) return byVerb('offer');
     if (byVerb('drink') && hurt < 0.8) return byVerb('drink');
@@ -105,54 +101,4 @@ export function createPlayer() {
     return nextStep(g);
   }
   return { choose };
-}
-
-// ---------- what the hero says ----------
-// The part the Dungeon Master wrote for a creature, as the hero would put it: "my brother"
-// from "Pip's older brother, who ran off with the bandits". Null if it names no tie.
-const TIES = ['brother', 'sister', 'mother', 'father', 'mum', 'dad', 'son', 'daughter', 'uncle', 'aunt', 'cousin', 'friend', 'wife', 'husband', 'love', 'sweetheart', 'mentor', 'master', 'apprentice', 'teacher', 'rival', 'twin', 'grandmother', 'grandfather', 'old partner', 'partner'];
-export function tieTo(f, hero) {
-  if (!f || !f.who) return null;
-  const who = f.who.toLowerCase(), me = hero.name.toLowerCase();
-  // only a tie to this hero: "Pip's brother", "my brother", "her brother", or the tie alone
-  const tie = TIES.find((t) => new RegExp(`\\b${t}\\b`).test(who));
-  if (!tie) return null;
-  if (new RegExp(`\\b(${me}'?s?|my|his|her|their|the hero'?s)\\b[^,.;]*\\b${tie}\\b`).test(who) || new RegExp(`^\\s*(an? |the )?(old |older |younger |little |big |long-lost |lost )?${tie}\\b`).test(who)) return 'my ' + tie;
-  return null;
-}
-// how the hero calls a creature: "my brother Tom", "Tom", or "the bandit"
-export function heroCall(f, hero) {
-  const tie = tieTo(f, hero);
-  if (tie && f.name) return `${tie} ${f.name}`;
-  if (tie) return tie;
-  return f.name || ('the ' + MONSTERS[f.kind].name.replace(/^the /, ''));
-}
-const LINES = {
-  fight: ['Have at you, {who}!', 'No way round {who}. Steel it is.', 'Come on then, {who}.'],
-  sneak: ["I'll creep past {who}.", 'Quiet now. {Who} need never know I was here.', 'Softly, softly, past {who}.'],
-  parley: ["{Who}! Wait. Let's talk.", 'Easy, {who}. I mean no harm.', "Hold, {who}. There's no need for this."],
-  ambush: ['{Who} is asleep. Now or never.'],
-  back: ['Not this one. Back the way I came.'],
-  attack: ['Again!', 'Take that, {who}!', 'Stand still, {who}!'],
-  flee: ['I have to get out of here!'],
-  dodge: ['Not today, {who}.'],
-  open: ["Let's see what's inside."], search: ['Careful now. Let me look first.'], take: ["I'll have that."],
-  pray: ['Whoever listens down here, hear me.'], offer: ['A little gold for a little grace.'], drink: ['Here goes nothing.'],
-  read: ['Old books. Maybe they know the way.'], inspect: ['Something about this statue…'], rest: ['A warm fire. Just for a moment.'],
-  camp: ['I need to catch my breath.'], trade: ["Let's see what you've got."], descend: ['Down we go.'],
-  go: ["Let's see what's {way}.", 'This way, then: {way}.'], back2: ['Back the way I came.'],
-  use: ['I need this now.'], skill: ['Now!'], leave: ['That will do.'], buy: ['I could use that.'],
-  note: ['Someone left a note. Let me read it.'], talk: ['{Who}! It is good to see a friendly face.', 'Hello, {who}. Have you something for me?'],
-};
-export function say(g, id) {
-  const S = g.S, [verb, arg] = id.split(':'), rm = g.room();
-  const f = (S.mode === 'fight' ? g.foe() : null) || (verb === 'talk' && rm ? rm.foes[+arg] : null) || (rm && rm.foes.find((x) => x.state === 'hostile')) || (rm && rm.foes.find((x) => x.state === 'passed'));
-  let key = verb;
-  if (verb === 'go') { const to = rm.exits[arg]; key = S.map.rooms[to].visited ? 'back2' : 'go'; }
-  const lines = LINES[key];
-  if (!lines) return null;
-  const r = mulberry32(((S.seed ^ (S.acts * 2654435761)) >>> 0) + id.length);
-  const who = f ? heroCall(f, S.hero) : 'it';
-  const way = { n: 'north', e: 'east', s: 'south', w: 'west' }[arg] || 'ahead';
-  return pick(r, lines).replace(/\{who\}/g, who).replace(/\{Who\}/g, who.charAt(0).toUpperCase() + who.slice(1)).replace(/\{way\}/g, way);
 }

@@ -61,11 +61,10 @@ not in `notes/`, once it is general enough to use twice.
   `willow-mere/` adds `art.js` (the lay of the land and its textures, painted in code) and `models.js`
   (every model from three.js primitives, no image files), and vendors its own three.js in `vendor/three/`:
   since 2026-12-03 the lake is a three.js scene;
-  `lantern-deep/` adds `content.js`, `tell.js` (the built-in storyteller), `prompt.js` + `dm.js` +
-  `dm-worker.js` (an optional language model run in the browser through WebLLM from jsDelivr),
-  `player.js` (the AI hero for its Dungeon Master's mode, and the tests' bot), `editor.js` (that
-  mode's map editor) and `art.js`,
-  with Kenney's CC0 Tiny Dungeon sheet in `assets/`.
+  `lantern-deep/` adds `content.js`, `player.js` (the adventurer who plays the hero in its Dungeon
+  Master's mode, and the tests' bot), `editor.js` (that mode's map editor) and `art.js`, with
+  Kenney's CC0 Tiny Dungeon sheet in `assets/`. Since 2026-12-04 it has no story text at all (only
+  titles, labels and buttons) and no language model; the storyteller and WebLLM are in git history.
   `the-wizards-muddle/` (The Cluttered Study until 2026-10-09) adds `content.js` (the things and their riddles) and `art.js` (the room and every
   thing painted in code, no image files).
   `pocket-pal/` adds `art.js` (all canvas, no image files) and `voice.js` + `voice-worker.js` (the mic

@@ -3,7 +3,7 @@
    from the one you came in by. Every room is decided before you reach it (who is in it, its
    chest, its altar), which is why the clues in the doorway can be true. Everything you do
    is a choice from choices(); act(id) resolves it with d20 checks and returns what happened
-   as a list of events for the storyteller to tell. No page access in here: dice come in as
+   as a list of events for the page to show. No page access in here: dice come in as
    `rnd`, and the events also go out through on(event, data).
 
    A room holds lists: `foes` (creatures, each with a state, and in the Dungeon Master's mode
@@ -13,13 +13,12 @@
    the others join in, and when it falls the next steps up. An ordinary floor only ever puts
    one of each in a room, so the game plays exactly as it did when a room held one of each.
 
-   In the Dungeon Master's mode (S.role 'dm', 2026-10-08) the player tells the story and an
-   AI plays the hero. The dice still lay out each floor (rooms, passages, the stair, the
-   throne), but every room starts bare. Before the first floor the Dungeon Master writes the
-   opening and the background only the AI reads (mode 'prologue'). Rooms beside the ones the
-   hero has seen can be planned on the map (setPlan()), and become real only when the hero
-   walks in: at the door the game stops in mode 'furnish' until the Dungeon Master has
-   described the room, and act('furnish', { line }) builds what was planned. */
+   In the Dungeon Master's mode (S.role 'dm', 2026-10-08) the player fills the dungeon and
+   the adventurer (player.js) plays the hero. The dice still lay out each floor (rooms,
+   passages, the stair, the throne), but every room starts bare. Rooms beside the ones the
+   hero has seen can be planned on the map (setPlan()), and become real the moment the hero
+   walks in (furnishRoom()). Since 2026-12-04 there is no story text: no opening, no room
+   descriptions, no notes. */
 
 import { streamFor, randInt, pick, shuffle } from '../lib/rng.js';
 import { FLOORS, XP_AT, STATS, STAT_NAME, CLASSES, SKILLS, WEAPONS, WEAPON_TIERS, ITEMS, LOOT_TIERS, MONSTERS, FEATURES, THEMES, DIRS, DIR_NAME, OPPOSITE, QUESTS } from './content.js';
@@ -39,9 +38,7 @@ const POISON_MOVES = 3;                // moves you lose 1 HP for, once poisoned
 const MAX_LOG = 6;
 const START_HP = 8;                    // on top of the class's hit die and twice its CON
 const STAIR_REST = 0.3;                // a breather on the stair down heals this much of max HP
-const MAX_LINE = 600;                  // characters of the Dungeon Master's description of a room
-const MAX_PROLOGUE = 1200;             // ... of their opening (which is also what the AI knows)
-const MAX_NAME = 40, MAX_WHO = 240;    // ... of a creature's name, and of who it is
+const MAX_NAME = 40;                   // characters of a creature's name
 const MAX_FOES = 6, MAX_THINGS = 8;    // what one room may be planned to hold
 const MAX_ITEMS = 3;                   // items in one chest, body or statue
 const SHARP_TALK = 4, SHARP_ALERT = 2; // a sharp creature is easier to reason with, harder to creep past
@@ -54,9 +51,8 @@ export const GOLDS = ['dice', 'none', 'some', 'lots'];
 export const EFFECTS = ['random', 'heal', 'hardy', 'clarity', 'poison', 'plain'];
 export const LOOSE = ['coins', 'item', 'weapon'];   // things that are only lying on the floor
 // things only a Dungeon Master places (not in FEATURES, so the dice never put them in a room)
-export const DM_THINGS = ['note', 'snare'];
+export const DM_THINGS = ['snare'];
 export const SNARES = ['pit', 'darts', 'gas'];
-const MAX_NOTE = 400;                  // characters of a note the Dungeon Master leaves
 
 export const mod = (v) => Math.floor((v - 10) / 2);
 const clampN = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -88,11 +84,10 @@ export const callFoe = (f) => f.name || theSpecies(f.kind);
 export const canTalk = (f) => !MONSTERS[f.kind].boss && f.wits !== 'dull' && (f.wits === 'sharp' || !!MONSTERS[f.kind].talk);
 
 // ---------- the quest ----------
-// The big bad and why you are going down, chosen once at the start of a delve: by the
-// Dungeon Master if one is awake (dm.js plans it, prompt.js checks the reply), otherwise by
-// the book, deterministically from the seed. Either way the result is the same shape:
-// { boss, why, premises } — premises is always a real 5-long array (even a model-chosen boss
-// borrows its premises from the matching book quest), so a floor always has a line to show.
+// The big bad and why you are going down, chosen once at the start of a delve: picked on the
+// new-game screen, otherwise by the dice, deterministically from the seed. Either way the
+// result is { boss, why, premises }, premises a real 5-long array, so a floor always has a
+// line to show.
 export function chooseQuest(seed) { return pick(streamFor(seed, 'quest'), QUESTS); }
 export function questFor(boss) { return QUESTS.find((q) => q.boss === boss) || QUESTS[0]; }
 
@@ -182,46 +177,6 @@ function foeKind(r, floor, tough = false) {
 const featureOf = (room) => room.things.find((t) => FEATURES[t.kind]) || null;
 
 // ---------- planning a floor ----------
-// The dice have already decided the floor's shape — which rooms have a foe, which have a
-// feature, which is the stair guard. A plan only ever picks WHICH allowed monster or feature
-// fills an already-decided slot; it can't add one, remove one, or touch the throne.
-// floorMenu() reads that shape off an already-generated floor (makeFloor's own default pick
-// stands for every slot the plan leaves alone), for the Dungeon Master (or a test) to choose
-// from. applyFloorPlan() commits a validated choice, re-rolling that slot's numbers fresh
-// (a different monster needs its own HP, not the one the dice first rolled).
-export function floorMenu(floorObj) {
-  const rooms = [];
-  for (const room of floorObj.rooms) {
-    if (room.start || room.throne) continue;
-    if (!room.foes.length && !featureOf(room)) continue;
-    rooms.push({ id: room.id, name: room.name, foe: !!room.foes.length, feature: !!featureOf(room), stairs: !!room.stairs });
-  }
-  return { floor: floorObj.floor, rooms, monsters: monstersFor(floorObj.floor), features: featuresFor() };
-}
-export function applyFloorPlan(seed, floorObj, plan) {
-  if (!plan) return floorObj;
-  const floor = floorObj.floor, monsters = monstersFor(floor), features = featuresFor();
-  let merchant = floorObj.rooms.some((r) => featureOf(r) && featureOf(r).kind === 'merchant' && !(plan.rooms && plan.rooms[r.id] && plan.rooms[r.id].feature));
-  for (const room of floorObj.rooms) {
-    const pick1 = plan.rooms && plan.rooms[room.id];
-    if (!pick1 || room.start || room.throne) continue;
-    if (pick1.foe && room.foes.length && monsters.includes(pick1.foe)) {
-      room.foes[0] = makeFoe(streamFor(seed, `f${floor}r${room.id}-plan-${pick1.foe}`), pick1.foe, floor);
-    }
-    const F = featureOf(room);
-    if (pick1.feature && F && features.includes(pick1.feature)) {
-      const kind = pick1.feature;
-      const clash = (kind === 'merchant' && merchant) || (kind === 'camp' && room.foes.length);
-      if (!clash) {
-        if (F.kind === 'merchant') merchant = false;
-        room.things[room.things.indexOf(F)] = makeFeature(streamFor(seed, `f${floor}r${room.id}-plan-${kind}`), kind, floor);
-        if (kind === 'merchant') merchant = true;
-      }
-    }
-  }
-  if (plan.premise) floorObj.premise = plan.premise;
-  return floorObj;
-}
 function makeFoe(r, kind, floor) {
   const M = MONSTERS[kind];
   const grow = 1 + 0.15 * Math.max(0, floor - M.tiers[0]);
@@ -324,7 +279,7 @@ export function cleanPlan(floorObj, roomId, plan = {}) {
     if (!f || !menu.monsters.includes(f.kind) || foes.length >= MAX_FOES) continue;
     const at = spot(f.x, f.y); if (!at) continue;
     const temper = oneOf(f.temper, TEMPERS, 'wary');
-    foes.push({ kind: f.kind, name: text(f.name, MAX_NAME) || null, who: text(f.who, MAX_WHO) || null, temper, wits: oneOf(f.wits, WITS, 'average'), gift: temper === 'friendly' && menu.items.includes(f.gift) ? f.gift : null, x: at[0], y: at[1] });
+    foes.push({ kind: f.kind, name: text(f.name, MAX_NAME) || null, temper, wits: oneOf(f.wits, WITS, 'average'), gift: temper === 'friendly' && menu.items.includes(f.gift) ? f.gift : null, x: at[0], y: at[1] });
   }
   const armed = foes.length > 0 || (room.throne && room.foes.length > 0);
   let merchant = !menu.features.includes('merchant');
@@ -343,7 +298,6 @@ export function cleanPlan(floorObj, roomId, plan = {}) {
     if (t.kind === 'coins') c.gold = oneOf(t.gold, ['some', 'lots'], 'some');
     if (t.kind === 'item') c.item = t.item;
     if (t.kind === 'weapon') c.weapon = t.weapon;
-    if (t.kind === 'note') c.text = text(t.text, MAX_NOTE);
     if (t.kind === 'snare') c.snare = oneOf(t.snare, SNARES, 'pit');
     if (t.kind === 'chest') c.trap = oneOf(t.trap, TRAPS, 'none');
     if (t.kind === 'corpse') c.grubs = !!t.grubs;
@@ -357,8 +311,7 @@ export function cleanPlan(floorObj, roomId, plan = {}) {
   }
   return { foes, things };
 }
-// Build a bare room from its plan (or from spec, which wins if it has foes or things), with
-// spec.line as the Dungeon Master's description. The dice still roll what was left to them:
+// Build a bare room from its plan (or from spec, which wins if it has foes or things). The dice still roll what was left to them:
 // a creature's hit points, a chest's contents when they said "let the dice fill it".
 export function furnishRoom(seed, floorObj, roomId, spec = {}) {
   const room = floorObj.rooms[roomId], floor = floorObj.floor;
@@ -367,7 +320,7 @@ export function furnishRoom(seed, floorObj, roomId, spec = {}) {
   const r = (what) => streamFor(seed, `f${floor}r${roomId}-dm-${what}`);
   const foes = plan.foes.map((f, i) => {
     const made = makeFoe(r(`foe${i}-${f.kind}`), f.kind, floor);
-    return { ...made, name: f.name, who: f.who, temper: f.temper, wits: f.wits, gift: f.gift, x: f.x, y: f.y, state: f.temper === 'friendly' ? 'calm' : f.temper === 'asleep' ? 'passed' : 'hostile' };
+    return { ...made, name: f.name, temper: f.temper, wits: f.wits, gift: f.gift, x: f.x, y: f.y, state: f.temper === 'friendly' ? 'calm' : f.temper === 'asleep' ? 'passed' : 'hostile' };
   });
   room.foes = room.throne ? [...room.foes, ...foes] : foes;
   room.things = plan.things.map((t, i) => {
@@ -375,7 +328,6 @@ export function furnishRoom(seed, floorObj, roomId, spec = {}) {
     if (t.kind === 'coins') return { kind: 'coins', state: 'new', gold: (t.gold === 'lots' ? randInt(rr, 12, 20) : randInt(rr, 3, 7)) * floor, x: t.x, y: t.y };
     if (t.kind === 'item') return { kind: 'item', state: 'new', item: t.item, x: t.x, y: t.y };
     if (t.kind === 'weapon') return { kind: 'weapon', state: 'new', weapon: t.weapon, x: t.x, y: t.y };
-    if (t.kind === 'note') return { kind: 'note', state: 'new', text: t.text || '', x: t.x, y: t.y };
     if (t.kind === 'snare') return { kind: 'snare', state: 'new', snare: t.snare, x: t.x, y: t.y };
     const f = makeFeature(rr, t.kind, floor);
     Object.assign(f, { x: t.x, y: t.y });
@@ -387,25 +339,47 @@ export function furnishRoom(seed, floorObj, roomId, spec = {}) {
     if (t.kind === 'chest' && (t.items || t.weapon)) f.weapon = t.weapon;
     return f;
   });
-  room.line = text(spec.line, MAX_LINE) || null;
   room.bare = false; room.plan = null;
   return room;
 }
 // The rooms the Dungeon Master can see into and plan: still bare, and beside a room the hero
 // has been in (or the room the hero is waiting to have described).
-export function editableRooms(floorObj, waitingFor = null) {
+export function editableRooms(floorObj) {
   const out = [];
   for (const room of floorObj.rooms) {
     if (!room.bare) continue;
-    if (room.id === waitingFor || Object.values(room.exits).some((id) => floorObj.rooms[id].visited)) out.push(room.id);
+    if (Object.values(room.exits).some((id) => floorObj.rooms[id].visited)) out.push(room.id);
   }
   return out;
 }
 
 // ---------- an older save ----------
-// Saves from before rooms held lists (a room had one foe, one feature, gold and an item).
+// v1: saves from before rooms held lists (a room had one foe, one feature, gold and an item).
+// v2: saves from before the story text went (2026-12-04): a Dungeon Master's delve could be
+// waiting on the opening ('prologue') or at a door ('furnish'), and rooms could hold notes.
 export function upgradeSave(S) {
-  if (!S || S.v !== 1) return S;
+  if (!S) return S;
+  if (S.v === 1) upgradeV1(S);
+  if (S.v === 2) {
+    delete S.page; delete S.intro; delete S.notes;
+    if (S.map) for (const room of S.map.rooms) {
+      delete room.line;
+      room.things = room.things.filter((t) => t.kind !== 'note');
+      if (room.plan) room.plan.things = room.plan.things.filter((t) => t.kind !== 'note');
+      for (const f of room.foes) delete f.who;
+      if (room.plan) for (const f of room.plan.foes) delete f.who;
+    }
+    if (S.mode === 'prologue' || S.mode === 'furnish') {
+      const here = S.mode === 'prologue' || (S.furnish && S.furnish.here);
+      if (here && S.map.rooms[S.at].bare) furnishRoom(S.seed, S.map, S.at);
+      S.mode = 'explore';
+    }
+    delete S.furnish;
+    S.v = 3;
+  }
+  return S;
+}
+function upgradeV1(S) {
   const fix = (room) => {
     if (room.foes) return;
     room.foes = room.foe ? [room.foe] : [];
@@ -420,7 +394,6 @@ export function upgradeSave(S) {
   if (S.fight) S.fight.target = 0;
   if (S.mode === 'shop' && S.map) S.shop = S.map.rooms[S.at].things.findIndex((t) => t.kind === 'merchant');
   S.v = 2;
-  return S;
 }
 
 // a hero's hit points on the first step down (the new-game screen shows it before they go)
@@ -428,14 +401,14 @@ export function startingHp(cls) { const K = CLASSES[cls]; return K.hitDie + 2 * 
 
 // ---------- the game ----------
 export function createDelve({ saved = null, seed = 1, rnd = Math.random, on = () => {} } = {}) {
-  let S = saved && (saved.v === 1 || saved.v === 2) ? upgradeSave(saved) : fresh(seed, null);
+  let S = saved && [1, 2, 3].includes(saved.v) ? upgradeSave(saved) : fresh(seed, null);
 
   function fresh(seed, record, role = 'hero') {
     const r = streamFor(seed, 'names');
     const names = {}; for (const c in CLASSES) names[c] = pick(r, CLASSES[c].names);
     return {
-      v: 2, seed, role, mode: 'create', names, hero: null, quest: null, floor: 1, map: null, at: 0, from: null,
-      fight: null, log: [], turn: 0, acts: 0, page: null, intro: null, notes: null,
+      v: 3, seed, role, mode: 'create', names, hero: null, quest: null, floor: 1, map: null, at: 0, from: null,
+      fight: null, log: [], turn: 0, acts: 0,
       tally: { kills: 0, gold: 0, rooms: 0 },
       record: record || { runs: 0, wins: 0, deepest: 0 },
     };
@@ -457,7 +430,7 @@ export function createDelve({ saved = null, seed = 1, rnd = Math.random, on = ()
   // its place in the room (so the map can show the blow land on the right one)
   const fd = (f) => ({ foe: f.kind, fname: f.name || null, fi: S.map ? room().foes.indexOf(f) : -1 });
 
-  // ---- events: kept for the storyteller and sent to the page as they happen
+  // ---- events: returned by act() and sent to the page as they happen
   let events = [];
   function ev(t, data = {}) { const e = { t, ...data }; events.push(e); on(t, e); return e; }
   function check(stat, target, adv = false, what = '') {
@@ -553,7 +526,6 @@ export function createDelve({ saved = null, seed = 1, rnd = Math.random, on = ()
     S.floor++;
     S.map = makeFloor(S.seed, S.floor, S.quest.boss);
     S.map.premise = S.quest.premises[S.floor - 1];
-    if (extra && extra.plan) applyFloorPlan(S.seed, S.map, extra.plan);
     if (S.role === 'dm') bareFloor(S.map);
     S.at = 0; S.from = null; S.map.rooms[0].visited = true; S.rested = false;
     S.record.deepest = Math.max(S.record.deepest, S.floor);
@@ -562,11 +534,12 @@ export function createDelve({ saved = null, seed = 1, rnd = Math.random, on = ()
     H().pool = poolMax();
     arrive();
   }
-  // At the foot of a stair: the room is described at once, or, for a Dungeon Master, they
-  // write it first and the hero waits (mode 'furnish' with here set: no door to walk through).
+  // At the foot of a stair: a Dungeon Master's room is built from its plan as the hero arrives.
   function arrive() {
-    if (S.role === 'dm' && room().bare) { S.mode = 'furnish'; S.furnish = { to: S.at, dir: null, here: true }; ev('furnish', { room: S.at, dir: null, here: true, name: room().name }); }
-    else ev('enter', { room: S.at, name: room().name, first: true, how: 'stairs' });
+    const built = S.role === 'dm' && room().bare;
+    if (built) furnishRoom(S.seed, S.map, S.at);
+    ev('enter', { room: S.at, name: room().name, first: true, how: 'stairs' });
+    if (built) charge();
   }
 
   // ---- fighting
@@ -677,7 +650,7 @@ export function createDelve({ saved = null, seed = 1, rnd = Math.random, on = ()
 
   // ---------- the choices ----------
   // Each is { id, verb, label, tag, check?, chance?, icon, group?, disabled? }. The label is
-  // the book's plain wording; a storyteller may reword it, never change what it does.
+  // what the button says.
   const sneakDc = (hs) => Math.max(...hs.map((f) => MONSTERS[f.kind].alert + (f.wits === 'sharp' ? SHARP_ALERT : f.wits === 'dull' ? -SHARP_ALERT : 0))) + S.floor + 2 * (hs.length - 1);
   const parleyDc = (f) => dc(11) - (f.wits === 'sharp' ? SHARP_TALK : 0) + (f.temper === 'fierce' ? FIERCE_TALK : 0);
   // a label for one of several things of a kind: "the chest", or "the second chest"
@@ -695,9 +668,6 @@ export function createDelve({ saved = null, seed = 1, rnd = Math.random, on = ()
       return out;
     }
     if (S.mode === 'dead' || S.mode === 'won') { add({ id: 'new', verb: 'new', label: 'Begin a new delve', tag: 'New dungeon', icon: 29 }); return out; }
-    // the Dungeon Master's own steps: the view shows its own page for these, and the one
-    // choice is what its button calls
-    if (S.mode === 'prologue') { add({ id: 'prologue', verb: 'prologue', label: 'Begin the story', tag: 'Dungeon Master', icon: 56 }); return out; }
     if (H().boosts > 0) {
       const order = Object.entries(C().stats).sort((a, b) => b[1] - a[1]).map((e) => e[0]);
       const three = order.slice(0, 2); three.push(three.includes('con') ? order[2] : 'con');
@@ -705,7 +675,6 @@ export function createDelve({ saved = null, seed = 1, rnd = Math.random, on = ()
         add({ id: 'boost:' + s, verb: 'boost', label: `Train your ${STAT_NAME[s]}`, tag: `${H().stats[s]} → ${H().stats[s] + 1}`, icon: 41 });
       return out;
     }
-    if (S.mode === 'furnish') { add({ id: 'furnish', verb: 'furnish', label: 'Let them in', tag: 'Dungeon Master', icon: 45 }); return out; }
     const rm = room();
     if (S.mode === 'shop') {
       for (const id of rm.things[S.shop].stock) {
@@ -768,7 +737,6 @@ export function createDelve({ saved = null, seed = 1, rnd = Math.random, on = ()
         if (k === 'camp') add({ id: 'rest:' + i, verb: 'rest', label: 'Rest by the old fire', tag: 'Heal · risky', icon: 29 });
       }
       if (k === 'merchant') add({ id: 'trade:' + i, verb: 'trade', label: 'Trade with the pedlar', tag: `${H().gold} gold`, icon: 85 });
-      if (k === 'note' && T.state === 'new') add({ id: 'note:' + i, verb: 'note', label: `Read ${nth(rm, i, 'note')}`, tag: 'Words', icon: 63 });
     });
     rm.foes.forEach((f, i) => {
       if (f.state === 'calm' && f.gift) add({ id: 'talk:' + i, verb: 'talk', label: `Talk with ${callFoe(f)}`, tag: 'Friendly', icon: 86 });
@@ -820,31 +788,12 @@ export function createDelve({ saved = null, seed = 1, rnd = Math.random, on = ()
     const T = rm && arg != null && /^\d+$/.test(arg) ? rm.things[+arg] : null;
     switch (verb) {
       case 'class': begin(arg, extra); break;
-      case 'prologue': {
-        // one page of the Dungeon Master's: the story's opening, what the AI knows, and the room
-        // the hero starts in, all at once (Amber: "it's the same thing")
-        S.intro = text(extra && extra.intro, MAX_PROLOGUE) || null;
-        S.notes = text(extra && extra.notes, MAX_PROLOGUE) || S.intro;
-        S.mode = 'explore';
-        ev('begin', { cls: H().cls, name: H().name, why: S.quest.why, boss: S.quest.boss, premise: S.map.premise, intro: S.intro });
-        if (room().bare) { furnishRoom(S.seed, S.map, S.at, { line: S.intro }); ev('enter', { room: S.at, name: room().name, first: true, how: 'stairs' }); charge(); }
-        else arrive();
-        break;
-      }
       case 'new': S = fresh((rnd() * 2 ** 32) >>> 0, S.record, S.role); ev('new', { seed: S.seed }); break;
       case 'boost': H().stats[arg]++; H().boosts--; if (arg === 'con') { H().maxHp++; H().hp++; } ev('boost', { stat: arg, to: H().stats[arg] }); break;
       case 'go': {
         const to = rm.exits[arg];
-        if (S.role === 'dm' && S.map.rooms[to].bare) { S.mode = 'furnish'; S.furnish = { to, dir: arg }; ev('furnish', { room: to, dir: arg, name: S.map.rooms[to].name, stairs: !!S.map.rooms[to].stairs }); }
-        else enter(to);
-        break;
-      }
-      case 'furnish': {
-        const { to, here } = S.furnish;
-        furnishRoom(S.seed, S.map, to, extra || {});
-        S.mode = 'explore'; S.furnish = null;
-        if (here) { ev('enter', { room: to, name: room().name, first: true, how: 'stairs' }); charge(); }
-        else enter(to);
+        if (S.role === 'dm' && S.map.rooms[to].bare) furnishRoom(S.seed, S.map, to);
+        enter(to);
         break;
       }
       case 'descend': descend(extra); break;
@@ -894,7 +843,6 @@ export function createDelve({ saved = null, seed = 1, rnd = Math.random, on = ()
         for (const t of rm.things) if (t.kind === 'item' && t.state === 'new') { giveItem(t.item); t.state = 'used'; }
         for (const t of rm.things) if (t.kind === 'weapon' && t.state === 'new') { giveWeapon(t.weapon); t.state = 'used'; }
         break;
-      case 'note': T.state = 'used'; ev('note', { text: T.text }); break;
       case 'talk': { const f = rm.foes[+arg]; ev('gift', { ...fd(f), item: f.gift, name: ITEMS[f.gift].name }); giveItem(f.gift); f.gift = null; break; }
       case 'open':
         if (T.mimic) {
@@ -985,19 +933,15 @@ export function createDelve({ saved = null, seed = 1, rnd = Math.random, on = ()
     S.mode = 'explore'; S.floor = 1;
     S.map = makeFloor(S.seed, 1, S.quest.boss);
     S.map.premise = S.quest.premises[0];
-    if (extra && extra.plan) applyFloorPlan(S.seed, S.map, extra.plan);
     if (S.role === 'dm') bareFloor(S.map);
     S.at = 0; S.from = null; S.map.rooms[0].visited = true;
-    // a Dungeon Master writes the opening first
-    if (S.role === 'dm') { S.mode = 'prologue'; ev('prologue', { cls, name: S.hero.name, boss: S.quest.boss }); return; }
     ev('begin', { cls, name: S.hero.name, why: S.quest.why, boss: S.quest.boss, premise: S.map.premise });
     arrive();
   }
 
-  // ---------- what the storyteller is told ----------
-  // Plain facts about where you are and what just happened. Both storytellers (the book in
-  // tell.js and a language model in dm.js) are given exactly this and nothing else.
-  const foeFact = (f) => ({ kind: f.kind, name: callFoe(f), given: f.name || null, species: MONSTERS[f.kind].name, who: f.who || null, temper: f.temper || null, wits: f.wits || null, state: f.state, hurt: f.hp / f.maxHp, undead: !!MONSTERS[f.kind].undead, boss: !!MONSTERS[f.kind].boss });
+  // ---------- the facts ----------
+  // Plain facts about where you are, for tests and tools (the page reads the state itself).
+  const foeFact = (f) => ({ kind: f.kind, name: callFoe(f), given: f.name || null, species: MONSTERS[f.kind].name, temper: f.temper || null, wits: f.wits || null, state: f.state, hurt: f.hp / f.maxHp, undead: !!MONSTERS[f.kind].undead, boss: !!MONSTERS[f.kind].boss });
   function facts() {
     const out = { mode: S.mode, floor: S.floor, place: THEMES[S.floor - 1].name, tag: THEMES[S.floor - 1].tag };
     if (!S.hero) return out;
@@ -1005,13 +949,11 @@ export function createDelve({ saved = null, seed = 1, rnd = Math.random, on = ()
     out.role = S.role || 'hero';
     out.hero = { name: h.name, cls: C().name, race: C().race, lvl: h.lvl, hp: h.hp, maxHp: h.maxHp, hurt: h.hp / h.maxHp, poisoned: h.poison > 0, blessed: !!h.bless, weapon: WEAPONS[h.weapon].name };
     if (S.quest) out.quest = { why: S.quest.why, bossKind: S.quest.boss, bossName: MONSTERS[S.quest.boss].name };
-    if (S.intro) out.intro = S.intro;
-    if (S.notes) out.notes = S.notes;
     if (!S.map) return out;
     out.floorPremise = S.map.premise || null;
-    const rm = room(), front = S.mode === 'prologue' ? null : foe(), F = featureOf(rm);
+    const rm = room(), front = foe(), F = featureOf(rm);
     out.room = {
-      id: rm.id, name: rm.name, line: rm.line || null, start: rm.start, stairs: !!rm.stairs, throne: !!rm.throne, decor: rm.decor, props: rm.props,
+      id: rm.id, name: rm.name, start: rm.start, stairs: !!rm.stairs, throne: !!rm.throne, decor: rm.decor, props: rm.props,
       size: roomSize(rm),
       foes: rm.foes.map(foeFact),
       foe: front ? foeFact(front) : null,
@@ -1021,14 +963,11 @@ export function createDelve({ saved = null, seed = 1, rnd = Math.random, on = ()
       exits: Object.keys(rm.exits).map((d) => { const o = S.map.rooms[rm.exits[d]]; return { dir: d, way: DIR_NAME[d], visited: o.visited, name: o.visited ? o.name : null, clue: S.hero ? clueFor(rm, d) : null }; }),
     };
     if (S.mode === 'fight') out.fight = { round: S.fight.round, others: hostile(rm).length - 1 };
-    if (S.mode === 'furnish') out.waiting = { dir: S.furnish.dir, here: !!S.furnish.here, way: S.furnish.dir ? DIR_NAME[S.furnish.dir] : null, name: S.map.rooms[S.furnish.to].name, stairs: !!S.map.rooms[S.furnish.to].stairs };
     return out;
   }
 
   // ---------- the Dungeon Master's map ----------
-  const waitingFor = () => (S.mode === 'furnish' ? S.furnish.to : null);
-  // nothing can be planned until the story has begun (the opening is written first)
-  function editable() { return S.role === 'dm' && S.map && S.mode !== 'prologue' ? editableRooms(S.map, waitingFor()) : []; }
+  function editable() { return S.role === 'dm' && S.map ? editableRooms(S.map) : []; }
   // Replace one room's plan; returns the plan as it now stands (anything not allowed dropped),
   // or null if that room cannot be planned now.
   function setPlan(roomId, plan) {
@@ -1041,17 +980,16 @@ export function createDelve({ saved = null, seed = 1, rnd = Math.random, on = ()
   return {
     get S() { return S; }, choices, act, facts, room: () => (S.map ? room() : null),
     ac: () => (S.hero ? ac() : 0), poolMax: () => (S.hero ? poolMax() : 0), prof: () => (S.hero ? prof() : 0),
-    xpFor: (lvl) => XP_AT[lvl], note(page) { S.page = page; },
+    xpFor: (lvl) => XP_AT[lvl],
     newRun(seed, role = S.role) { S = fresh(seed, S.record, role); return S; },
     // who tells the story: 'hero' (you play) or 'dm' (you fill the rooms, an AI plays the
     // hero); only before a delve begins
     setRole(role) { if (S.mode === 'create' && (role === 'hero' || role === 'dm')) S.role = role; return S.role; },
-    furnishMenu: (roomId = waitingFor()) => (S.map && roomId != null ? furnishMenu(S.map, roomId) : null),
+    furnishMenu: (roomId) => (S.map && roomId != null ? furnishMenu(S.map, roomId) : null),
     editable, setPlan,
     // what the hero faces right now (in a fight, the one they are fighting)
-    foe: () => (S.map && S.hero && S.mode !== 'prologue' ? foe() : null),
+    foe: () => (S.map && S.hero ? foe() : null),
     // a draft of a floor not yet entered, purely to build a menu for the Dungeon Master (or a
     // test) to plan from — touches no live state; bossKind defaults to the current quest's.
-    previewFloor(floor, bossKind) { return makeFloor(S.seed, floor, bossKind || (S.quest && S.quest.boss) || null); },
   };
 }
