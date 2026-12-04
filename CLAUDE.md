@@ -101,6 +101,11 @@ not in `notes/`, once it is general enough to use twice.
   builds, needs, the lake's creatures as data) and `models.js` (every mesh in code, no image files),
   and vendors its own three.js in `vendor/three/`, the same files as Hearthvale's. Willow Mere stays.
 
+On 2026-12-04 eight deleted games were restored from git and put back on the front page: Letters to
+Ashfield, The Garden Shed, The Wizard's Muddle, Blackout, Hollowmarch, Marble Run, Toy Racers and
+Lantern Deep (folders from `48d0ec6^` / `c516be4^`, tests and thumbnails from `5292e2c^`). The Games
+row is ordered by a design rating, best on the left, worst on the right (her call).
+
 ## A project folder
 
 Every project is split into a `sim.js` and a `view.js` (since 2026-10-07/08), except
@@ -199,7 +204,7 @@ the planner.
 
 Every folder is named after its game's display name, so the slug and the tile's `title`
 agree: `backing-band`, `blackout`, `creator-rooms`, `donut-works`, `hearthvale`, `hollowmarch`, `image-studio`, `lantern-deep`, `letters-to-ashfield`, `machine-imaginaire`, `marble-run`, `my-little-kitchen`, `neon-roll`, `physics-playground`, `pocket-express`, `pocket-pal`, `route-builder`,
-`the-wizards-muddle`, `tithe`, `toy-racers`, `wax-and-wane`, `willow-mere`, `wizz-delivery`, `reedwater`. Name a new folder the same way.
+`the-garden-shed`, `the-wizards-muddle`, `tithe`, `toy-racers`, `wax-and-wane`, `willow-mere`, `wizz-delivery`, `reedwater`. Name a new folder the same way.
 
 If a game is renamed, rename its folder, thumbnail and `test/` folder with it, and carry its
 `localStorage` keys across once on load (`store(newKey, { was: [oldKey] })`). The eight
