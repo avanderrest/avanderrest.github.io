@@ -97,13 +97,31 @@ blob with big eyes in a warm earthen cave): storybook-cosy rather than deep-sea 
   into dark plum further in; a lavender rim right on the surface, mixed in (not added) so it
   stays lilac. Lava as dark crust with glowing orange cracks; ice pale blue with facets; vents
   glowing hotter. Water darkens near rock and tints warm near lava, blue near ice.
-- Dressing, painted once into the rock texture: roots hanging from ceilings, pale glowing
-  mushrooms, grass tufts and pebbles on floors. Only on plain rock in roomy places (nothing
+- Since her third reference (2026-12-04, a mossy, glowing storybook cave): the brown band is
+  deeper (about 46 px) and knotted into soft lumps like bark (Worley cells, each lit on top,
+  a dark seam between); moss grows on whatever faces up, thick lumpy clumps that stand a few
+  px proud of the rock (dark green in shadow, yellow-green where lit), a thin fringe on steep
+  walls, and less lilac rim under it. The moss is only paint: collision is the distance field.
+- Dressing, painted once into the rock texture: glowing teal moss strands beaded with light and
+  a few roots hanging from ceilings; mushrooms with cream, pink, violet or cyan glowing caps,
+  ferns, violet crystals and pebbles on floors. Only on plain rock in roomy places (nothing
   but rock, water or drips within two cells, 44 px of open water off the surface), so they
-  never sit in a gap or on a puzzle piece.
+  never sit in a gap or on a puzzle piece, and 40 px clear of drips.
+- The blob leaves a trail of sparks as it moves, more the faster it goes.
 - Machinery glows warm: valves are a dark plate with a glowing ring, crank arm and knob in a
   halo (A orange, B gold, C pink); doors are glowing capsule bars of the same colour.
-- Spikes are drawn as sharp bone-pale triangles on top. Slits are a dark seam with lit lips.
+- Spikes (her references, 2026-12-04: pale glassy fangs and thin dark thorns hanging from a
+  rough ledge) are clusters of five or six needles a cell, uneven in length and lean, most
+  bone-white and glassy with a glint, a few long dark thorns behind, rooted in a row of rock
+  lumps with a lilac rim. They stay inside the sim's triangles, so what looks sharp hurts.
+  Slits are a dark seam with lit lips.
+- A drip stuck to rock is molten wax seeping over the rock face (her third reference): a
+  glowing splotch that lights the rock, glossy bubbles clustered in it, up to three thin
+  streams that lengthen, grow a bulb and drop it (painted once per drip from the
+  distance field, lumpy, dark red against the rock to glossy orange at the skin), with the
+  pickup bulging out of it on a fat neck, lobes along its underside that sag and swell, and
+  beads that ooze off its lowest lobe, stretch, let go and sink slowly away, lava-lamp style
+  (off a floor they rise instead). Decor keeps 40 px clear of drips.
 - The wax is golden to orange-red, glossy (a sheen up top, a sharp highlight, a darker rim
   below), with a wobble of three sines, a stretch along the velocity, a pinch in a squeeze;
   big round eyes close together with catchlights that look where you push, and a small smile

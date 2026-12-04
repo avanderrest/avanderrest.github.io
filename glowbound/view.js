@@ -18,6 +18,7 @@ const HINT_FADE = 10;            // s before the hint line dims
 const CARD_DELAY = 0.9;          // s after the glow before the card
 const VIEW_CELLS = { w: 36, h: 20 };   // about how much cave fits on screen
 const TEX_MAX = 9e6;             // most pixels the painted rock may take
+const SPIKE_CELL = { w: 1, m: 1, '[': 1, ']': 1 };
 const VALVE_COLOURS = { A: '#ff9a3c', B: '#ffd35a', C: '#ff6f9a' };
 const PAL = {
   waterTop: '#2a1d3e', waterBottom: '#120b1c',
@@ -107,7 +108,7 @@ function onLoad() {
   $('hint').classList.remove('faded');
   rockFor = ''; miniTex = null;
   fx.snow = [];
-  for (let i = 0; i < 140; i++) fx.snow.push({ x: Math.random() * S.map.W, y: Math.random() * S.map.H, r: 0.6 + Math.random() * 1.4, s: 4 + Math.random() * 10, ph: Math.random() * 6 });
+  for (let i = 0; i < 200; i++) fx.snow.push({ x: Math.random() * S.map.W, y: Math.random() * S.map.H, r: 0.6 + Math.random() * (i % 3 ? 1.4 : 2), s: 4 + Math.random() * 10, ph: Math.random() * 6 });
   layout();
   cam.x = S.map.start.x; cam.y = S.map.start.y;
   hud();
@@ -162,6 +163,28 @@ function tile() {
   return noiseTile;
 }
 
+// Worley noise: distances to the nearest and second-nearest jittered points on a grid of size s
+const CELL = [0, 0];
+function cells(x, y, s) {
+  const ix = Math.floor(x / s), iy = Math.floor(y / s);
+  let f1 = 1e9, f2 = 1e9;
+  for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+    let h = Math.imul(ix + i, 374761393) ^ Math.imul(iy + j, 668265263);
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    const px = (ix + i + ((h & 1023) / 1023)) * s, py = (iy + j + (((h >>> 10) & 1023) / 1023)) * s;
+    const dx = x - px, dy = y - py, d = dx * dx + dy * dy;
+    if (d < f1) { f2 = f1; f1 = d; } else if (d < f2) f2 = d;
+  }
+  CELL[0] = Math.sqrt(f1); CELL[1] = Math.sqrt(f2);
+  return CELL;
+}
+
+// moss: dark green in the shadows of its clumps, bright yellow-green where a clump is lit
+function mossColour(k, blob, lit) {
+  const h = Math.min(1, k * 0.6 + blob * 0.5 + lit * 0.4);
+  return [30 + 100 * h * h + 20 * k, 62 + 120 * h, 26 + 30 * h];
+}
+
 function paintRock(map, ks) {
   const W = Math.ceil(map.W * ks), H = Math.ceil(map.H * ks);
   const c = document.createElement('canvas'); c.width = W; c.height = H;
@@ -185,6 +208,19 @@ function paintRock(map, ks) {
       const o = (y * W + x) * 4;
       const wx = x / ks, wy = y / ks;
       const n = nz[((Math.floor(wy * 0.8) & (N - 1)) * N) + (Math.floor(wx * 0.8) & (N - 1))];
+      if (d > 0 && d < 4.5) {
+        const gr = gradAt(map, wx, wy);
+        const face = Math.max(0, Math.min(1, (-gr[1] - 0.25) / 0.45));
+        if (face > 0 && mat[Math.round(fy - gr[1] * 2) * FW + Math.round(fx - gr[0] * 2)] === MAT.rock) {
+          const [m1] = cells(wx, wy, 5), blob = Math.max(0, 1 - m1 / 4.5);
+          const out = face * (blob * 5 - 0.5);
+          if (d < out) {
+            const [mr, mg, mb] = mossColour(1, blob, Math.min(1, 1.2 - d / out));
+            px[o] = mr; px[o + 1] = mg; px[o + 2] = mb; px[o + 3] = 255 * Math.min(1, (out - d) * 1.5);
+            continue;
+          }
+        }
+      }
       if (d > 0) {
         // water: dark close to the rock, warm near lava, blue near ice
         const h = (heatS[k] * (1 - u) + heatS[k + 1] * u) * (1 - v) + (heatS[k + FW] * (1 - u) + heatS[k + FW + 1] * u) * v;
@@ -199,6 +235,7 @@ function paintRock(map, ks) {
         continue;
       }
       // rock: what kind, from the nearest sample
+      if (SPIKE_CELL[(map.grid[Math.floor(wy / T)] || '')[Math.floor(wx / T)]]) { px[o + 3] = 0; continue; }   // the needles are drawn over it
       const m = mat[Math.round(fy) * FW + Math.round(fx)] || MAT.rock;
       const depth = -d;
       const edge = Math.exp(-depth / 7);
@@ -219,21 +256,40 @@ function paintRock(map, ks) {
         gg = 12 + 10 * n + 130 * glow + 70 * edge * hot;
         b = 10 + 30 * glow;
       } else if (m === MAT.spike) {
-        r = 60 + 40 * edge; gg = 46 + 30 * edge; b = 58 + 36 * edge;
+        px[o + 3] = 0; continue;   // the needles are drawn over it
       } else {
         // earth: a warm brown band along the skin, grained in lines that follow the surface
         // like wood, with gold flecks, sinking into dark plum further in; a lavender rim
-        const band = Math.exp(-depth / 30);
+        const band = Math.exp(-depth / 46);
         const grain = 0.5 + 0.5 * Math.sin(depth * 0.55 + n * 16 + n2 * 7);
         const gline = band * Math.max(0, grain - 0.85) * 5;
         const fleck = depth > 3 && depth < 34 && n2 > 0.78 && ((Math.floor(wx * 0.9) * 7 + Math.floor(wy * 0.9) * 13) % 19 === 0) ? 1 : 0;
         const pit = n2 < 0.22 ? -6 : 0;
-        r = 22 + 14 * n + pit + band * (78 + 34 * n) + gline * 36;
-        gg = 13 + 9 * n + pit + band * (44 + 20 * n) + gline * 22;
-        b = 22 + 12 * n + pit + band * (28 + 8 * n) + gline * 10;
+        // lumpy cells like knotted bark (her third reference): each lump lit on top, a dark
+        // seam between them
+        let lump = 0, seam = 0;
+        if (depth < 80) {
+          const [f1, f2] = cells(wx + n * 10, wy + n2 * 10, 17);
+          lump = Math.pow(1 - Math.min(1, f1 / 15), 1.5) * band; seam = Math.max(0, 1 - (f2 - f1) / 3) * band * 0.6;
+        }
+        r = 22 + 14 * n + pit + band * (70 + 30 * n) + gline * 20 + lump * 46 - seam * 30;
+        gg = 13 + 9 * n + pit + band * (40 + 18 * n) + gline * 12 + lump * 28 - seam * 20;
+        b = 22 + 12 * n + pit + band * (26 + 8 * n) + gline * 6 + lump * 14 - seam * 12;
         if (fleck) { r = 240; gg = 182; b = 86; }
+        // moss on whatever faces up, thick and lumpy on floors, a thin fringe on steep walls
+        let moss = 0;
+        if (depth < 12) {
+          const gr = gradAt(map, wx, wy - 1);
+          const face = Math.max(0, Math.min(1, (-gr[1] - 0.15) / 0.5));
+          const mt = face * (4 + 9 * n + 3 * n2);
+          if (depth < mt) moss = 1 - depth / mt;
+          if (moss > 0) {
+            const [m1] = cells(wx, wy, 5), blob = Math.max(0, 1 - m1 / 4.5);
+            [r, gg, b] = mossColour(Math.min(1, moss * 1.3), blob, lit);
+          }
+        }
         // the rim: mixed toward lilac, not added, so it stays lavender over the brown
-        const rim = Math.exp(-depth / 2.4) * 0.85;
+        const rim = Math.exp(-depth / 2.4) * (moss > 0 ? 0.25 : 0.75);
         r += (196 - r) * rim; gg += (168 - gg) * rim; b += (236 - b) * rim;
       }
       r += lit * 70; gg += lit * 56; b += lit * 80;
@@ -300,7 +356,7 @@ function decorate(g, map) {
     const x = cx * T + 4 + rnd() * (T - 8), y = cy * T + T / 2;
     if (sdfAt(map, x, y) < 10) continue;
     for (const dy of [-1, 1]) {
-      if (map.grid[cy + dy][cx] !== '#') continue;
+      if (map.grid[cy + dy][cx] !== '#' && (map.grid[cy + 2 * dy] || '')[cx] !== '#') continue;
       const sy = surface(x, y, dy);
       if (sy === null || matAt(x, sy + dy * 3) !== MAT.rock) continue;
       const [nx, ny] = gradAt(map, x, sy - dy * 1.5);
@@ -311,10 +367,12 @@ function decorate(g, map) {
   }
   g.lineCap = 'round'; g.lineJoin = 'round';
   for (const it of items) {
-    if (it.ceil) { if (it.r < 0.42) drawRoots(g, it, rnd); }
-    else if (it.r < 0.16) drawMushrooms(g, it, rnd);
-    else if (it.r < 0.34) drawTuft(g, it, rnd);
-    else if (it.r < 0.46) drawPebbles(g, it, rnd);
+    if (map.drips.some((d) => Math.hypot(d.x - it.x, d.y - it.y) < 40)) continue;   // leave the wax room to drip
+    if (it.ceil) { if (it.r < 0.25) drawRoots(g, it, rnd); else if (it.r < 0.85) drawMossStrands(g, it, rnd); }
+    else if (it.r < 0.24) drawMushrooms(g, it, rnd);
+    else if (it.r < 0.5) drawFern(g, it, rnd);
+    else if (it.r < 0.64) drawCrystals(g, it, rnd);
+    else if (it.r < 0.72) drawPebbles(g, it, rnd);
   }
 }
 
@@ -349,12 +407,73 @@ function drawMushrooms(g, it, rnd) {
     const cr = 2.6 + h * 0.22;
     g.strokeStyle = '#c9b2a4'; g.lineWidth = 1.6;
     g.beginPath(); g.moveTo(x, it.y + 1); g.quadraticCurveTo(x, it.y - h * 0.5, x + lean, it.y - h); g.stroke();
-    g.shadowColor = 'rgba(255,214,160,0.9)'; g.shadowBlur = 6;
-    g.fillStyle = '#e8cdb6';
+    const cap = MUSH[Math.floor(it.r * 1000 + s) % MUSH.length];
+    g.shadowColor = cap[1]; g.shadowBlur = 7;
+    g.fillStyle = cap[0];
     g.beginPath(); g.ellipse(x + lean, it.y - h, cr, cr * 0.6, lean * 0.08, Math.PI, 0); g.closePath(); g.fill();
     g.shadowBlur = 0;
     g.fillStyle = 'rgba(255,246,230,0.8)';
     g.beginPath(); g.arc(x + lean - cr * 0.3, it.y - h - cr * 0.3, cr * 0.22, 0, Math.PI * 2); g.fill();
+  }
+}
+
+const MUSH = [['#f0d6be', 'rgba(255,214,160,0.9)'], ['#e88ac8', 'rgba(255,120,210,0.9)'], ['#9a8af0', 'rgba(150,130,255,0.9)'], ['#7ad8e8', 'rgba(110,230,255,0.9)']];
+
+// glowing teal moss hanging in strands from a ceiling, beaded with light
+function drawMossStrands(g, it, rnd) {
+  const n = 3 + Math.floor(rnd() * 4);
+  for (let s = 0; s < n; s++) {
+    const x0 = it.x + (s - (n - 1) / 2) * 3.2 + (rnd() - 0.5) * 2, len = 10 + rnd() * rnd() * 60;
+    let x = x0, y = it.y - 1;
+    const segs = 8, sway = (rnd() - 0.5) * 4;
+    g.lineCap = 'round';
+    for (let i = 0; i < segs; i++) {
+      const nx = x0 + Math.sin((i + 1) / segs * 2.2 + s) * sway, ny = y + len / segs;
+      g.strokeStyle = '#1f5a4e'; g.lineWidth = 1.8 * (1 - i / segs) + 0.6; line(g, x, y, nx, ny);
+      g.strokeStyle = 'rgba(90,230,200,0.75)'; g.lineWidth = 0.7; line(g, x, y, nx, ny);
+      x = nx; y = ny;
+    }
+    g.shadowColor = 'rgba(80,255,210,0.95)'; g.shadowBlur = 5; g.fillStyle = '#9ffff0';
+    g.beginPath(); g.arc(x, y + 0.8, 1 + rnd() * 0.8, 0, Math.PI * 2); g.fill();
+    if (rnd() < 0.5) { g.beginPath(); g.arc(x0 + sway * 0.3, it.y + len * 0.45, 0.8, 0, Math.PI * 2); g.fill(); }
+    g.shadowBlur = 0;
+  }
+  // a mossy lip where they hang from
+  g.fillStyle = '#3f6e2c';
+  for (let i = 0; i < 5; i++) { g.beginPath(); g.arc(it.x + (i - 2) * 4 + (rnd() - 0.5) * 2, it.y + 0.5, 2 + rnd() * 1.6, 0, Math.PI * 2); g.fill(); }
+}
+
+// a little green fern of curling fronds
+function drawFern(g, it, rnd) {
+  const n = 3 + Math.floor(rnd() * 3);
+  for (let i = 0; i < n; i++) {
+    const a = -Math.PI / 2 + (i - (n - 1) / 2) * 0.45 + (rnd() - 0.5) * 0.2, h = 7 + rnd() * 8;
+    const tx = it.x + Math.cos(a) * h, ty = it.y + Math.sin(a) * h;
+    g.strokeStyle = i % 2 ? '#5f9a3a' : '#7fbf4a'; g.lineWidth = 1.3;
+    g.beginPath(); g.moveTo(it.x, it.y + 1); g.quadraticCurveTo(it.x + Math.cos(a) * h * 0.5, it.y + Math.sin(a) * h * 0.9, tx, ty); g.stroke();
+    for (let k = 1; k < 4; k++) {
+      const px = it.x + (tx - it.x) * k / 4, py = it.y + (ty - it.y) * k / 4;
+      g.beginPath(); g.moveTo(px, py); g.lineTo(px - 2.2, py - 1.2); g.moveTo(px, py); g.lineTo(px + 2.2, py - 1.2); g.stroke();
+    }
+  }
+}
+
+// a cluster of violet crystals, glowing faintly
+function drawCrystals(g, it, rnd) {
+  const n = 2 + Math.floor(rnd() * 3);
+  for (let i = 0; i < n; i++) {
+    const x = it.x + (i - (n - 1) / 2) * 4.5 + (rnd() - 0.5) * 2, h = 7 + rnd() * 11, w = 2 + rnd() * 1.6;
+    const lean = (i - (n - 1) / 2) * 0.25 + (rnd() - 0.5) * 0.2;
+    const tx = x + Math.sin(lean) * h, ty = it.y - Math.cos(lean) * h;
+    const gr = g.createLinearGradient(x, it.y, tx, ty);
+    gr.addColorStop(0, '#4a2a7a'); gr.addColorStop(0.6, '#9a6ae0'); gr.addColorStop(1, '#e8d0ff');
+    g.shadowColor = 'rgba(170,110,255,0.8)'; g.shadowBlur = 6;
+    g.fillStyle = gr;
+    g.beginPath(); g.moveTo(x - w, it.y + 1); g.lineTo(x - w * 0.8 + (tx - x) * 0.75, it.y + (ty - it.y) * 0.75); g.lineTo(tx, ty);
+    g.lineTo(x + w * 0.8 + (tx - x) * 0.75, it.y + (ty - it.y) * 0.75); g.lineTo(x + w, it.y + 1); g.closePath(); g.fill();
+    g.shadowBlur = 0;
+    g.strokeStyle = 'rgba(255,240,255,0.7)'; g.lineWidth = 0.6;
+    g.beginPath(); g.moveTo(x - w * 0.2, it.y); g.lineTo(tx, ty); g.stroke();
   }
 }
 
@@ -397,21 +516,54 @@ function farCave() {
   return c;
 }
 
+// Spikes: a cluster of thin needles per cell, glassy bone-white fangs with a few dark
+// thorns among them, of uneven length and lean, rooted in a dark crust on the wall. They stay
+// inside the sim's two 24-tall triangles' reach, so what looks sharp is what hurts.
 function drawSpikes(g, cx, cy, dir) {
   const x0 = cx * T, y0 = cy * T;
-  for (let k = 0; k < 2; k++) {
-    // base on the wall side, tip out into the water
-    let b1, b2, tip;
-    const a = k * 12, m = a + 6;
-    if (dir === 'up') { b1 = [x0 + a, y0 + T]; b2 = [x0 + a + 12, y0 + T]; tip = [x0 + m, y0]; }
-    else if (dir === 'down') { b1 = [x0 + a, y0]; b2 = [x0 + a + 12, y0]; tip = [x0 + m, y0 + T]; }
-    else if (dir === 'right') { b1 = [x0, y0 + a]; b2 = [x0, y0 + a + 12]; tip = [x0 + T, y0 + m]; }
-    else { b1 = [x0 + T, y0 + a]; b2 = [x0 + T, y0 + a + 12]; tip = [x0, y0 + m]; }
-    const gr = g.createLinearGradient((b1[0] + b2[0]) / 2, (b1[1] + b2[1]) / 2, tip[0], tip[1]);
-    gr.addColorStop(0, '#3a2a36'); gr.addColorStop(0.6, '#a8909c'); gr.addColorStop(1, '#f4e8ee');
+  let h = (cx * 374761393 + cy * 668265263) >>> 0;
+  const rnd = () => { h = (h ^ (h >>> 13)) * 1274126177 >>> 0; h = (h ^ (h >>> 16)) >>> 0; return h / 4294967296; };
+  // map (u across, w out from the wall) to the page
+  const P = (u, w) => dir === 'up' ? [x0 + u, y0 + T - w] : dir === 'down' ? [x0 + u, y0 + w]
+    : dir === 'right' ? [x0 + w, y0 + u] : [x0 + T - w, y0 + u];
+  // the crust they grow from: a row of lumps, rock-brown with a lilac rim, ragged at both ends
+  g.fillStyle = '#6a3e34';
+  { g.beginPath(); const [ax, ay] = P(-1, -5), [bx, by] = P(T + 1, 1.5); g.rect(Math.min(ax, bx), Math.min(ay, by), Math.abs(bx - ax), Math.abs(by - ay)); g.fill(); }
+  for (let i = 0; i < 6; i++) {
+    const [x, y] = P(-1 + i * 5 + rnd() * 2, 1 + rnd() * 2), rr = 2.5 + rnd() * 2.5;
+    g.fillStyle = '#7a4a3c'; g.strokeStyle = 'rgba(200,170,236,0.7)'; g.lineWidth = 0.9;
+    g.beginPath(); g.arc(x, y, rr, 0, Math.PI * 2); g.fill(); g.stroke();
+  }
+  const needles = [];
+  const count = 5 + Math.floor(rnd() * 2);
+  for (let i = 0; i < count; i++) {
+    const u = (i + 0.5) * (T / count) + (rnd() - 0.5) * 2.5;
+    const dark = rnd() < 0.18;
+    const len = dark ? 21 + rnd() * 5 : 11 + rnd() * 14;
+    const wd = dark ? 0.9 + rnd() * 0.6 : 2.6 + rnd() * 2.4;
+    needles.push({ u, len, wd, dark, lean: (rnd() - 0.5) * 3 });
+  }
+  // the long dark thorns behind, the pale fangs in front
+  needles.sort((a, b) => b.dark - a.dark);
+  for (const n of needles) {
+    const [b1x, b1y] = P(n.u - n.wd, 1), [b2x, b2y] = P(n.u + n.wd, 1), [tx, ty] = P(n.u + n.lean, n.len);
+    const [mx, my] = P(n.u + n.lean * 0.3, n.len * 0.55);
+    const gr = g.createLinearGradient((b1x + b2x) / 2, (b1y + b2y) / 2, tx, ty);
+    if (n.dark) { gr.addColorStop(0, '#1e0e14'); gr.addColorStop(0.7, '#5a2a30'); gr.addColorStop(1, '#8a4a48'); }
+    else { gr.addColorStop(0, 'rgba(120,96,120,0.95)'); gr.addColorStop(0.45, 'rgba(214,206,228,0.92)'); gr.addColorStop(1, 'rgba(250,248,255,0.98)'); }
     g.fillStyle = gr;
-    g.beginPath(); g.moveTo(b1[0], b1[1]); g.lineTo(tip[0], tip[1]); g.lineTo(b2[0], b2[1]); g.closePath(); g.fill();
-    g.strokeStyle = 'rgba(10,4,10,0.6)'; g.lineWidth = 0.8; g.stroke();
+    // slightly concave flanks, so they read as fangs, not triangles
+    g.beginPath(); g.moveTo(b1x, b1y);
+    g.quadraticCurveTo((b1x + mx) / 2 + (mx - b1x) * 0.08, (b1y + my) / 2, tx, ty);
+    g.quadraticCurveTo((b2x + mx) / 2 + (mx - b2x) * 0.08, (b2y + my) / 2, b2x, b2y);
+    g.closePath(); g.fill();
+    g.strokeStyle = n.dark ? 'rgba(10,2,6,0.7)' : 'rgba(40,20,40,0.55)'; g.lineWidth = 0.6; g.stroke();
+    if (!n.dark) {
+      // a glassy glint down one side
+      const [hx, hy] = P(n.u - n.wd * 0.35, 3);
+      g.strokeStyle = 'rgba(255,255,255,0.75)'; g.lineWidth = 0.7;
+      g.beginPath(); g.moveTo(hx, hy); g.lineTo(tx + (hx - tx) * 0.12, ty + (hy - ty) * 0.12); g.stroke();
+    }
   }
 }
 
@@ -498,6 +650,18 @@ function draw(dt) {
   for (const k of S.rocks) drawBoulder(k);
   drawGlow(t);
   if (S.phase !== 'fizzled') drawBlob(dt, t);
+  // a trail of sparks behind the blob when it moves, like the reference's comet
+  if (S.phase === 'play' && dt > 0) {
+    const b = S.blob, sp = Math.hypot(b.vx, b.vy);
+    fx.sparkAcc = (fx.sparkAcc || 0) + dt * Math.min(60, sp * 0.3);
+    const rb = radius(S.size);
+    while (fx.sparkAcc >= 1) {
+      fx.sparkAcc -= 1;
+      const a = Math.random() * Math.PI * 2, k = rb * 0.7;
+      fx.parts.push({ kind: 'spark', x: b.x + Math.cos(a) * k - b.vx / sp * rb * 0.5, y: b.y + Math.sin(a) * k - b.vy / sp * rb * 0.5,
+        vx: -b.vx * 0.25 + (Math.random() - 0.5) * 30, vy: -b.vy * 0.25 + (Math.random() - 0.5) * 30 + 10, life: 0.5 + Math.random() * 0.6, t: 0, r: 0.8 + Math.random() * 1.6 });
+    }
+  }
   drawParts(dt);
   drawTexts(dt);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -608,25 +772,163 @@ function waxFill(x, y, r) {
   return g;
 }
 
+// A drip on the rock is molten wax seeping out over the rock face (Amber's reference,
+// 2026-12-04): a glowing splotch, thickest where it is anchored, spilling over the edge of the
+// rock, with glossy bubbles clustered in it, long thin streams hanging off its underside that
+// grow a bulb and let it fall and sink slowly away, lava-lamp style (off a floor, beads rise
+// instead), and the pickup bulging out of it on a fat neck. It lights the rock around it.
+const coats = new WeakMap();
+function coatFor(d) {
+  let c = coats.get(d);
+  if (c) return c;
+  const map = S.map, Rp = 26 + 6 * d.amt, th0 = 6 + 2 * d.amt, in0 = 18 + 5 * d.amt, step = 0.5;
+  const x0 = Math.floor(d.ax - Rp - 4), y0 = Math.floor(d.ay - Rp - 4), n = Math.ceil((2 * Rp + 8) / step);
+  const cv = document.createElement('canvas'); cv.width = n; cv.height = n;
+  const g = cv.getContext('2d'), img = g.createImageData(n, n), px = img.data;
+  const seed = typeof d.id === 'number' ? d.id * 13 + 5 : 77;
+  let top = null;
+  const cols = [], inner = [];
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const x = x0 + i * step, y = y0 + j * step;
+    const q = Math.hypot(x - d.ax, y - d.ay) / Rp;
+    if (q >= 1) continue;
+    const s = sdfAt(map, x, y);
+    const lump = 0.4 + 0.8 * valueNoise(x * 0.14, y * 0.14, seed) + 0.3 * valueNoise(x * 0.4, y * 0.4, seed + 3);
+    const th = th0 * Math.sqrt(1 - q * q) * lump - 1.5;      // how far it bulges into the water
+    const inset = in0 * (1 - q * q) * lump - 2;               // how far it spreads over the rock face
+    if (s > th || s < -inset) continue;
+    const e = Math.min(th - s, s + inset);                   // distance in from its edge
+    const hot = Math.min(1, e / 4.5);
+    const up = sdfAt(map, x, y - 3) - s;
+    const gloss = s > 0 ? Math.max(0, Math.min(1, up / 3)) * Math.max(0, (s / Math.max(1, th) - 0.6) * 2.5) : 0;
+    const speck = valueNoise(x * 0.7, y * 0.7, seed + 9) > 0.8 ? 0.35 : 0;
+    // deep orange-red at the edge, molten yellow inside, near-white specks and gloss
+    const w = Math.min(1, hot * 0.85 + speck + gloss);
+    const o = (j * n + i) * 4;
+    px[o] = 215 + 40 * w; px[o + 1] = 58 + 170 * w * w; px[o + 2] = 14 + 140 * w * w * w;
+    px[o + 3] = 255 * Math.min(1, e * 0.9);
+    if (s > 0 && th - s < 1.5) {
+      if (sdfAt(map, x, y + 10) > 9) { const b = Math.floor((x - x0) / 5); if (!cols[b] || y > cols[b].y) cols[b] = { x, y }; }
+      if (sdfAt(map, x, y - 10) > 9 && (!top || y < top.y)) top = { x, y };
+    }
+    if (e > 3 && ((i * 7 + j * 13) % 23 === 0)) inner.push({ x, y });
+  }
+  g.putImageData(img, 0, 0);
+  // seeded picks: bubbles inside the splotch, streams off the lowest lips, clear of the pickup
+  let h = (seed * 2654435761) >>> 0;
+  const rnd = () => { h = (h ^ (h >>> 15)) * 2246822519 >>> 0; h = (h ^ (h >>> 13)) >>> 0; return h / 4294967296; };
+  const bubbles = [];
+  for (let k = 0; k < 120 && bubbles.length < 5 + 3 * d.amt && inner.length; k++) {
+    const p = inner[Math.floor(rnd() * inner.length)], r = 1.8 + rnd() * rnd() * (5 + 2 * d.amt);
+    if (bubbles.some((b) => Math.hypot(b.x - p.x, b.y - p.y) < (b.r + r) * 0.8)) continue;
+    if (Math.hypot(p.x - d.x, p.y - d.y) < 9) continue;
+    bubbles.push({ x: p.x, y: p.y, r, ph: rnd() * 6 });
+  }
+  const streams = [];
+  for (const p of cols.filter(Boolean).sort((a, b) => b.y - a.y)) {
+    if (Math.abs(p.x - d.x) < 8 || streams.some((q) => Math.abs(q.x - p.x) < 6)) continue;
+    // as long as the water below allows, up to about a cell and a half
+    let room = 0; while (room < 40 && sdfAt(map, p.x, p.y + room + 8) > 6) room += 2;
+    streams.push({ x: p.x, y: p.y - 3, len: Math.min(room, 10 + rnd() * 26), P: 3.2 + rnd() * 2.6, ph: rnd() * 10, w: 1.6 + rnd() * 1.6 + 0.4 * d.amt });
+    if (streams.length >= 3) break;
+  }
+  c = { cv, x0, y0, w: n * step, top, bubbles, streams, seed, R: Rp };
+  coats.set(d, c);
+  return c;
+}
+
+function moltenFill(x, y, r) {
+  const g = ctx.createRadialGradient(x - r * 0.3, y - r * 0.35, Math.max(0.3, r * 0.08), x, y, r * 1.1);
+  g.addColorStop(0, '#fffbe0'); g.addColorStop(0.35, '#ffd35a'); g.addColorStop(0.8, '#ff9a24'); g.addColorStop(1, '#e8561a');
+  return g;
+}
+
+function drawOoze(d, c, t) {
+  // the streams: a thin tapered string that slowly lengthens, grows a bulb and drops it
+  for (const s of c.streams) {
+    const u = ((t + s.ph) % s.P) / s.P;
+    const grow = u < 0.8 ? u / 0.8 : 1 - (u - 0.8) / 0.2 * 0.25;
+    const L = s.len * (0.55 + 0.45 * grow);
+    const bulb = s.w * (u < 0.8 ? 0.9 + 0.9 * grow : 0.9);
+    const sway = Math.sin(t * 0.9 + s.ph) * 0.8;
+    const tx = s.x + sway, ty = s.y + L;
+    ctx.fillStyle = moltenFill(s.x, s.y + L * 0.5, L * 0.6 + 4);
+    ctx.beginPath();
+    ctx.moveTo(s.x - s.w * 1.8, s.y - 1);   // the root sits in the splotch
+    ctx.quadraticCurveTo(s.x - s.w * 0.85, s.y + L * 0.45, tx - s.w * 0.5, ty - bulb * 0.6);
+    ctx.lineTo(tx + s.w * 0.45, ty - bulb * 0.6);
+    ctx.quadraticCurveTo(s.x + s.w * 0.85, s.y + L * 0.45, s.x + s.w * 1.8, s.y - 1);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = moltenFill(tx, ty, bulb);
+    ctx.beginPath(); ctx.ellipse(tx, ty, bulb, bulb * 1.15, 0, 0, Math.PI * 2); ctx.fill();
+    if (u >= 0.8) {
+      // the bulb that let go, sinking slowly, shrinking and fading
+      const v = (u - 0.8) / 0.2, fall = 4 + 46 * v * (0.5 + 0.5 * v);
+      const fy = ty + fall, rr = s.w * 1.8 * (1 - 0.5 * v);
+      if (sdfAt(S.map, tx, fy) > rr) {
+        ctx.globalAlpha = 1 - v * v;
+        ctx.fillStyle = moltenFill(tx, fy, rr);
+        ctx.beginPath(); ctx.ellipse(tx, fy, rr * (1 - 0.1 * Math.sin(v * 9)), rr * (1.1 + 0.1 * Math.sin(v * 9)), 0, 0, Math.PI * 2); ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+    }
+  }
+  // off a floor: beads swell on top and rise away
+  if (!c.streams.length && c.top) {
+    const L = c.top, P = 4 + (c.seed % 3), u = ((t + c.seed) % P) / P, rb = 2.2 + 0.5 * d.amt;
+    const by = L.y - (u < 0.6 ? rb * (0.5 + u) : rb + 50 * ((u - 0.6) / 0.4) ** 1.4);
+    if (sdfAt(S.map, L.x, by) > rb) {
+      ctx.globalAlpha = u < 0.6 ? 1 : 1 - ((u - 0.6) / 0.4) ** 2;
+      ctx.fillStyle = moltenFill(L.x, by, rb);
+      ctx.beginPath(); ctx.arc(L.x, by, rb * (u < 0.6 ? 0.5 + u : 1), 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+  }
+}
+
 function drawDrip(d, t) {
   const r = 6 + 2.5 * Math.min(3, d.amt - 1);
   const seed = typeof d.id === 'number' ? d.id : 50 + parseInt(String(d.id).slice(1), 10);
   const wob = Math.sin(t * 2.2 + seed * 1.7);
   let dx = d.x, dy = d.y;
   if (d.hang) {
-    // a smear on the rock, and a thread that stretches to the drop, which sags a little
-    const nx = d.x - d.ax, ny = d.y - d.ay, m = Math.hypot(nx, ny) || 1;
-    dx = d.x + (nx / m) * wob * 1.5; dy = d.y + (ny / m) * wob * 1.5 + 1.5;
-    ctx.fillStyle = PAL.waxEdge;
-    ctx.beginPath(); ctx.ellipse(d.ax, d.ay, r * 1.1, r * 1.1, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = PAL.waxMid; ctx.lineCap = 'round'; ctx.lineWidth = 2.2 + 0.4 * wob;
-    line(ctx, d.ax, d.ay, dx, dy);
+    const c = coatFor(d);
+    // it lights the rock around it, breathing slowly
+    const breathe = 0.85 + 0.15 * Math.sin(t * 1.3 + seed);
+    ctx.globalCompositeOperation = 'lighter';
+    const halo = ctx.createRadialGradient(d.ax, d.ay, 2, d.ax, d.ay, c.R * 2.2);
+    halo.addColorStop(0, `rgba(255,150,50,${0.38 * breathe})`); halo.addColorStop(0.5, `rgba(255,110,30,${0.12 * breathe})`); halo.addColorStop(1, 'rgba(255,90,20,0)');
+    ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(d.ax, d.ay, c.R * 2.2, 0, Math.PI * 2); ctx.fill();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.shadowColor = 'rgba(255,130,40,0.9)'; ctx.shadowBlur = 12;
+    ctx.drawImage(c.cv, c.x0, c.y0, c.w, c.w);
+    drawOoze(d, c, t);
+    ctx.shadowBlur = 6;
+    for (const b of c.bubbles) {
+      const rr = b.r * (1 + 0.06 * Math.sin(t * 1.7 + b.ph));
+      ctx.fillStyle = moltenFill(b.x, b.y, rr);
+      ctx.beginPath(); ctx.arc(b.x, b.y, rr, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    for (const b of c.bubbles) { ctx.beginPath(); ctx.arc(b.x - b.r * 0.35, b.y - b.r * 0.4, b.r * 0.22, 0, Math.PI * 2); ctx.fill(); }
+    // the pickup bulges out of the splotch on a fat neck that breathes
+    const nx = d.x - d.ax, ny = d.y - d.ay, m = Math.hypot(nx, ny) || 1, ux = nx / m, uy = ny / m;
+    dx = d.x + ux * wob * 1.5; dy = d.y + uy * wob * 1.5 + 1.5;
+    const w0 = r * 1.15, w1 = r * (0.38 + 0.08 * wob), mx = (d.ax + dx) / 2, my = (d.ay + dy) / 2;
+    ctx.fillStyle = moltenFill(mx, my, r * 1.6);
+    ctx.beginPath();
+    ctx.moveTo(d.ax - uy * w0, d.ay + ux * w0);
+    ctx.quadraticCurveTo(mx - uy * w1, my + ux * w1, dx - uy * r * 0.8, dy + ux * r * 0.8);
+    ctx.lineTo(dx + uy * r * 0.8, dy - ux * r * 0.8);
+    ctx.quadraticCurveTo(mx + uy * w1, my - ux * w1, d.ax + uy * w0, d.ay - ux * w0);
+    ctx.closePath(); ctx.fill();
   }
-  ctx.fillStyle = waxFill(dx, dy, r);
-  ctx.shadowColor = 'rgba(255,140,60,0.8)'; ctx.shadowBlur = 10;
+  ctx.fillStyle = d.hang ? moltenFill(dx, dy, r) : waxFill(dx, dy, r);
+  ctx.shadowColor = 'rgba(255,140,60,0.9)'; ctx.shadowBlur = 12;
   ctx.beginPath(); ctx.arc(dx, dy, r, 0, Math.PI * 2); ctx.fill();
   ctx.shadowBlur = 0;
-  ctx.fillStyle = 'rgba(255,255,255,0.6)';
+  ctx.fillStyle = 'rgba(255,255,255,0.7)';
   ctx.beginPath(); ctx.arc(dx - r * 0.35, dy - r * 0.35, r * 0.22, 0, Math.PI * 2); ctx.fill();
   if (d.amt > 1) { ctx.fillStyle = '#3a0f10'; ctx.font = `700 ${r}px Fredoka, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(d.amt), dx, dy + 1); }
 }
@@ -808,7 +1110,7 @@ function drawParts(dt) {
     p.vx *= 0.96; p.vy *= 0.96;
     p.x += p.vx * dt; p.y += p.vy * dt;
     const a = 1 - p.t / p.life;
-    ctx.fillStyle = p.kind === 'ice' ? `rgba(200,240,255,${a})` : p.kind === 'glow' ? `rgba(255,241,184,${a})` : p.kind === 'ember' ? `rgba(255,${120 + 100 * a | 0},40,${a})` : `rgba(255,150,60,${a})`;
+    ctx.fillStyle = p.kind === 'ice' ? `rgba(200,240,255,${a})` : p.kind === 'glow' ? `rgba(255,241,184,${a})` : p.kind === 'ember' || p.kind === 'spark' ? `rgba(255,${120 + 110 * a | 0},${40 + 60 * a * a | 0},${a})` : `rgba(255,150,60,${a})`;
     ctx.beginPath(); ctx.arc(p.x, p.y, p.r * (0.5 + a * 0.5), 0, Math.PI * 2); ctx.fill();
   }
 }
