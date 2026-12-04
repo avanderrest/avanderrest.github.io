@@ -1,4 +1,4 @@
-/* Hollowmarch: the rules. A village at a crossroads, and a keep at the end of the roads.
+/* Hollowmarch: the rules. A keep at the end of three roads, and the horde that walks them.
 
    Everything that decides what happens lives here and nothing here touches the page: the
    board, the economy, the horde's pathing, waves, knights and the chronicle. view.js draws
@@ -25,15 +25,24 @@ import { streamFor } from '../lib/rng.js';
 // ---------------------------------------------------------------------------
 export const W = 8;
 export const H = 8;
-export const CASTLE_HP = 20;
-export const KEEP_MEND = 2;      // the keep's masons patch this much between waves, up to CASTLE_HP
+export const CASTLE_HP = 20;     // the keep's walls at level 1; KEEP_LEVELS raises them
+export const KEEP_MEND = 2;      // the keep's masons patch this much between waves, up to its most
 export const START_GOLD = 100;
-// The keep pays a wage at the end of every wave, on top of what the village earns: a run
-// once starved on one farm's 5g against a 40g tower and fell on wave 3 whatever was built.
-export const keepWage = (n) => 8 + 2 * n;
+// The keep is the only purse (2026-12-04, Amber: no city builder, just hold the keep). It pays
+// a wage at the end of every wave on top of the loot.
+export const keepWage = (n) => 14 + 2 * n;
+// Raising the keep: each level is taller walls (hit points), more archers on them (damage,
+// rate) and a higher wall-walk (range). `cost` is what it takes to reach that level.
+export const KEEP_LEVELS = [
+  { hp: 20, dmg: 4, rate: 0.8,  range: 2.5, cost: 0 },
+  { hp: 28, dmg: 5, rate: 0.75, range: 2.7, cost: 80 },
+  { hp: 36, dmg: 7, rate: 0.7,  range: 2.9, cost: 140 },
+  { hp: 45, dmg: 9, rate: 0.6,  range: 3.1, cost: 200 },
+];
+export const keepLevel = (s) => KEEP_LEVELS[Math.max(1, Math.min(KEEP_LEVELS.length, s.keepLvl || 1)) - 1];
+export const keepMax = (s) => keepLevel(s).hp;
 export const SUBSTEP = 0.05;      // simulation step in seconds
 const BATTER = 3;                 // building damage per second per point of monster strength
-const MARAUD = 1.5;               // tiles a ground monster will leave the road for to burn a village
 const LOG_MAX = 40;
 
 export const idx = (x, y) => y * W + x;
@@ -43,7 +52,8 @@ export const GATES = [idx(0, 0), idx(W - 1, 0), idx(0, H - 1)];
 export const GATE_NAMES = { [idx(0, 0)]: 'the old road', [idx(W - 1, 0)]: 'the north road', [idx(0, H - 1)]: 'the west road' };
 
 // Buildable tiles. `kind` decides behaviour: wall (obstacle), defence (shoots),
-// barracks (trains knights), village (earns gold), buff (only boosts neighbours).
+// barracks (trains knights), buff (only boosts neighbours). `keep` is not a tile: it is the
+// tool that raises the keep a level.
 // What each one looks like is view.js's business (ICON there).
 export const BUILD = {
   wall:     { name: 'Wall',         cost: 8,  hp: 120, kind: 'wall', cat: 'defence',
@@ -53,23 +63,15 @@ export const BUILD = {
   barracks: { name: 'Barracks',     cost: 50, hp: 60,  kind: 'barracks', cat: 'defence',
               desc: 'Trains 2 knights who march out to meet anything within 2½ tiles and hold it there while they fight. Click a built barracks with this tool to upgrade it (3, then 4 knights).' },
   smithy:   { name: 'Smithy',       cost: 45, hp: 40,  kind: 'buff', cat: 'defence',
-              desc: 'Sharpens the blades: each tower, barracks or keep beside it deals +50% damage, a ballista +40%. A well beside the smithy is a quenching trough — it works 20% faster.' },
-  tavern:   { name: 'Tavern',       cost: 35, hp: 40,  kind: 'village', cat: 'village', gold: 1,
-              desc: 'Ale and song. Knights from a barracks beside it fight 30% faster; houses beside it pay +2g and markets +2g. It drinks well water and buys the farm’s barley, so it earns more with either beside it.' },
-  farm:     { name: 'Farm',         cost: 20, hp: 40,  kind: 'village', cat: 'village', gold: 5,
-              desc: 'Earns 5g a wave. Each well beside it adds +3g, each market +2g. It pays back what it is given: a market beside a farm earns +2g and a tavern +1g.' },
-  house:    { name: 'House',        cost: 25, hp: 40,  kind: 'village', cat: 'village', gold: 3,
-              desc: 'Earns 3g a wave. A market, tavern, chapel or well beside it adds more, and the people in it shop: a market beside a house earns +1g.' },
-  market:   { name: 'Market',       cost: 40, hp: 40,  kind: 'village', cat: 'village', gold: 2,
-              desc: 'Earns 2g, and every farm, house or tavern beside it earns more. It only earns anything itself if there is a farm, a house or a tavern beside it to trade with.' },
-  well:     { name: 'Well',         cost: 20, hp: 40,  kind: 'buff', cat: 'village',
-              desc: 'Farms beside it earn +3g, houses +1g, taverns +2g, and a smithy beside it works 20% faster. Earns nothing itself.' },
+              desc: 'Sharpens the blades: each tower, barracks or keep beside it deals +50% damage, a ballista +40%.' },
   ballista: { name: 'Ballista',     cost: 70, hp: 40, kind: 'defence', cat: 'defence', range: 4.6, dmg: 30, rate: 2.2, noAir: true,
               desc: 'Sees half the board and hits like a falling tree, once every couple of seconds. Cannot be brought to bear on anything in the air.' },
   mage:     { name: 'Mage Tower',   cost: 60, hp: 40, kind: 'defence', cat: 'defence', range: 3.0, dmg: 3, rate: 1.2, slow: 0.45,
               desc: 'Little damage, but whatever it touches wades for three seconds afterwards. Works on wraiths and dragons.' },
   chapel:   { name: 'Chapel',       cost: 45, hp: 40, kind: 'buff', cat: 'defence',
-              desc: 'Knights from a barracks beside it fight for something: +25% damage, and back on their feet in half the time. Houses beside it pay +2g.' },
+              desc: 'Knights from a barracks beside it fight for something: +25% damage, and back on their feet in half the time. The keep beside it fights 25% harder.' },
+  keep:     { name: 'Raise the Keep', cost: 0, cat: 'keep',
+              desc: 'Click the keep to raise it a level: taller walls (more to lose before it falls), more archers on them, and a higher wall-walk to shoot from. Three levels above the first.' },
   demolish: { name: 'Demolish',     cost: 0, cat: 'tool',
               desc: 'Clear a tile. Refunds half the build cost.' },
 };
@@ -79,8 +81,6 @@ export const FIXED = {
 };
 export const info = (t) => BUILD[t] || FIXED[t];
 
-// The village economy: the soft gold farms the horde stops to pillage.
-export const VILLAGE_TYPES = new Set(['farm', 'tavern', 'house', 'market', 'well']);
 
 // A bonus as a little badge on the board: a class for its colour and the text.
 export function toTokens(bf) {
@@ -96,26 +96,12 @@ export function toTokens(bf) {
 // Adjacency buffs: a tile of type `from` boosts every neighbouring tile whose
 // type is in `to`. Buffs stack per neighbour.
 export const BUFFS = [
-  // the village pays the village
-  { from: 'well',     to: ['farm'],                          gold: 3 },
-  { from: 'well',     to: ['house'],                         gold: 1 },
-  { from: 'well',     to: ['tavern'],                        gold: 2 },
-  { from: 'market',   to: ['farm', 'house'],                 gold: 2 },
-  { from: 'market',   to: ['tavern'],                        gold: 3 },
-  { from: 'tavern',   to: ['house'],                         gold: 2 },
-  { from: 'tavern',   to: ['market'],                        gold: 2 },
-  { from: 'farm',     to: ['market'],                        gold: 2 },
-  { from: 'farm',     to: ['tavern'],                        gold: 1 },
-  { from: 'house',    to: ['market'],                        gold: 1 },
-  { from: 'chapel',   to: ['house'],                         gold: 2 },
-  // the smithy sharpens, the well quenches
+  // the smithy sharpens
   { from: 'smithy',   to: ['tower', 'barracks', 'castle'],   power: 0.5 },
   { from: 'smithy',   to: ['ballista'],                      power: 0.4 },
-  { from: 'well',     to: ['smithy'],                        haste: 0.2 },
   // and the chapel is what the knights are for
   { from: 'chapel',   to: ['barracks'],                      power: 0.25, revive: 0.5 },
   { from: 'chapel',   to: ['castle'],                        power: 0.25 },
-  { from: 'tavern',   to: ['barracks'],                      haste: 0.3 },
   // towers spot for each other, and the mage tower speeds the loosing
   { from: 'tower',    to: ['tower'],                         range: 0.4 },
   { from: 'tower',    to: ['ballista'],                      range: 0.6 },
@@ -146,24 +132,24 @@ export const ENEMIES = {
   siege:    { name: 'Siege Ram', icon: '🛞', hp: 150, speed: 0.45, dmg: 3,  bounty: 34, batter: 2, reach: 3.2, note: 'stands off and pounds your buildings from further than a tower can shoot' },
 };
 
-const VILLAGERS = ['Old Tam', 'Wren the Tinker', 'Brother Aldous', 'Pip Hollowell', 'Marta Cobb', 'Dunstan the Drover',
+const GARRISON = ['Old Tam', 'Wren the Tinker', 'Brother Aldous', 'Pip Hollowell', 'Marta Cobb', 'Dunstan the Drover',
   'Nell Ashby', 'Sister Ysolde', 'Barnaby Quill', 'Hob Thatcher', 'Ida Fernsby', 'Corin the Piper', 'Gudrun Pell',
   'Tobin Marsh', 'Lark Dunmore', 'Edda Greenhollow'];
-const TRADES = ['farmer', 'miller', 'cooper', 'ostler', 'brewer', 'shepherd', 'weaver', 'reeve', 'smith\'s boy', 'goose girl'];
+const TRADES = ['archer', 'sergeant', 'mason', 'sentry', 'bowyer', 'squire', 'gatewarden', 'fletcher', 'quartermaster', 'chaplain'];
 
 const LINES = {
-  flawless: ['Not one of them reached the gate. The tavern sang till dawn.',
+  flawless: ['Not one of them reached the gate. The garrison sang till dawn.',
              'We watched from the walls with our arms folded.',
              'Arrows in the morning mist, and then quiet.',
-             'The children counted the goblins from the well. Nobody counted ours.'],
-  held:     ['They got close enough to smell the bread.',
+             'The squires counted the goblins from the wall-walk. Nobody counted ours.'],
+  held:     ['They got close enough to smell the cookfires.',
              'A few reached the gate. The gate held.',
              'We put out the fires and counted heads. All present.'],
   costly:   ['They tore down the {lost}. We will build it back.',
              'Lost the {lost} to the trolls. Rebuilt it by noon, mostly.',
              'The {lost} is kindling. The keep still stands.'],
   bloody:   ['The keep shook. We are still here.',
-             'Half the village hid in the cellar. The other half threw stones.',
+             'We ran out of arrows on the west wall and threw the stones.',
              'There is blood on the keep\'s door. Not all of it ours.'],
   knights:  ['The knights held the road until the arrows finished it.',
              'Sir Somebody went down twice and got up twice. The barracks cook is furious.'],
@@ -194,7 +180,8 @@ export function tileStats(s, i, type) {
   if (!t) return null;
   const b = info(t);
   const lvl = t === 'barracks' ? Math.max(1, s.lvl[i] || 1) : 0;
-  const st = { type: t, gold: b.gold || 0, dmg: b.dmg || 0, rate: b.rate || 0, range: b.range || 0, slow: b.slow || 0, noAir: !!b.noAir, power: 0, haste: 0, revive: 0, got: [], buffs: [], lvl };
+  const k = t === 'castle' ? keepLevel(s) : b;
+  const st = { type: t, gold: 0, dmg: k.dmg || 0, rate: k.rate || 0, range: k.range || 0, slow: b.slow || 0, noAir: !!b.noAir, power: 0, haste: 0, revive: 0, got: [], buffs: [], lvl };
   if (t === 'barracks') {
     st.dmg = KNIGHT.dmg + (lvl - 1) * KNIGHT.dmgPerLevel;
     st.rate = KNIGHT.rate;
@@ -208,7 +195,6 @@ export function tileStats(s, i, type) {
     for (const bf of BUFFS) {
       if (bf.from !== g || !bf.to.includes(t)) continue;
       st.buffs.push(...toTokens(bf));
-      if (bf.gold) { st.gold += bf.gold; st.got.push(`+${bf.gold}g from ${info(g).name.toLowerCase()}`); }
       if (bf.power) { st.power += bf.power; st.got.push(`+${Math.round(bf.power * 100)}% damage from ${info(g).name.toLowerCase()}`); }
       if (bf.haste) { st.haste += bf.haste; st.got.push(`+${Math.round(bf.haste * 100)}% speed from ${info(g).name.toLowerCase()}`); }
       if (bf.range) { st.range += bf.range; st.got.push(`+${bf.range} tiles of range from ${info(g).name.toLowerCase()}`); }
@@ -230,17 +216,10 @@ export function givesTo(s, i, type) {
   return names;
 }
 
+// What the keep pays after the wave being fought (the only income there is).
 export function income(s) {
-  let total = 0;
-  const from = {};
-  for (let i = 0; i < W * H; i++) {
-    const st = tileStats(s, i);
-    if (st && st.gold) { total += st.gold; from[st.type] = (from[st.type] || 0) + st.gold; }
-  }
-  // the keep's wage for the wave just fought (s.wave is the next one by the time it is paid)
   const wage = keepWage(Math.max(1, s.wave));
-  total += wage; from.castle = wage;
-  return { total, from };
+  return { total: wage, from: { castle: wage } };
 }
 
 // ---------------------------------------------------------------------------
@@ -288,18 +267,6 @@ function nearestBuilding(s, x, y, r) {
   return best;
 }
 
-// The nearest village building within maraud range of a point, or -1.
-function nearestVillage(s, x, y) {
-  let best = -1, bd = MARAUD;
-  for (let i = 0; i < W * H; i++) {
-    if (!VILLAGE_TYPES.has(s.grid[i])) continue;
-    const [bx, by] = coords(i);
-    const d = Math.hypot(bx - x, by - y);
-    if (d < bd) { bd = d; best = i; }
-  }
-  return best;
-}
-
 // ---------------------------------------------------------------------------
 // Waves
 // ---------------------------------------------------------------------------
@@ -326,7 +293,7 @@ export function waveComposition(n, rnd = Math.random) {
   for (const g of groups) g.forEach((type, k) => list.push({ type, gap: k < g.length - 1 ? 0.25 : gap }));
   return list;
 }
-export const hpScale = (n) => 1 + 0.1 * (n - 1);
+export const hpScale = (n) => 1 + 0.16 * (n - 1);
 const spawnGap = (n) => Math.max(0.5, 1.8 - n * 0.08);
 
 export function waveSummary(n) {
@@ -335,13 +302,15 @@ export function waveSummary(n) {
   return Object.entries(counts).map(([t, k]) => ({ type: t, count: k, hp: Math.round(ENEMIES[t].hp * hpScale(n)) }));
 }
 
+const OLD_PRICES = { tavern: 35, farm: 20, house: 25, market: 40, well: 20 };
+
 export function freshState() {
   const grid = new Array(W * H).fill(null);
   const hp = new Array(W * H).fill(0);
   const lvl = new Array(W * H).fill(0);
   grid[CASTLE] = 'castle';
   for (const g of GATES) grid[g] = 'gate';
-  return { wave: 1, gold: START_GOLD, grid, hp, lvl, castleHp: CASTLE_HP, log: [], best: 0, fallen: false };
+  return { wave: 1, gold: START_GOLD, grid, hp, lvl, castleHp: CASTLE_HP, keepLvl: 1, log: [], best: 0, fallen: false };
 }
 
 // A saved state, checked and brought up to date; null if it is not a Hollowmarch save.
@@ -352,6 +321,13 @@ export function restoreState(s) {
   if (!Array.isArray(s.log)) s.log = [];
   // Older saves predate barracks levels.
   if (!Array.isArray(s.lvl) || s.lvl.length !== W * H) s.lvl = s.grid.map((t) => (t === 'barracks' ? 1 : 0));
+  // The village went on 2026-12-04: anything of it in an older save comes off the board and
+  // its full price goes back in the purse.
+  for (let i = 0; i < W * H; i++) {
+    const t = s.grid[i];
+    if (t && !BUILD[t] && !isFixed(t)) { s.gold += OLD_PRICES[t] || 0; s.grid[i] = null; s.hp[i] = 0; s.lvl[i] = 0; }
+  }
+  if (!s.keepLvl) s.keepLvl = 1;
   return s;
 }
 
@@ -462,7 +438,21 @@ export function createGame({ saved = null, rnd = Math.random, seed = null, on = 
   function place(i, tool) {
     if (state.fallen) return { ok: false, msg: '' };
     const t = state.grid[i];
-    if (isFixed(t)) return { ok: false, msg: t === 'castle' ? 'That is the keep. Defend it.' : 'The roads stay open; build beside them.' };
+    if (tool === 'keep') {
+      if (t !== 'castle') return { ok: false, msg: 'Click the keep itself to raise it.' };
+      const lvl = state.keepLvl || 1;
+      if (lvl >= KEEP_LEVELS.length) return { ok: false, msg: 'The keep stands as tall as it can.' };
+      const next = KEEP_LEVELS[lvl];
+      if (state.gold < next.cost) return { ok: false, msg: `Not enough gold. Raising the keep costs ${next.cost}g.` };
+      state.gold -= next.cost;
+      state.keepLvl = lvl + 1;
+      // the new courses of stone are whole: the keep gains every point the level adds
+      state.castleHp += next.hp - KEEP_LEVELS[lvl - 1].hp;
+      reflow();
+      on('changed');
+      return { ok: true, msg: '' };
+    }
+    if (isFixed(t)) return { ok: false, msg: t === 'castle' ? 'That is the keep. Choose Raise the Keep to build it up.' : 'The roads stay open; build beside them.' };
     if (tool === 'demolish') {
       if (!t) return { ok: false, msg: '' };
       state.grid[i] = null;
@@ -495,12 +485,7 @@ export function createGame({ saved = null, rnd = Math.random, seed = null, on = 
     if (sim || state.fallen) return { ok: false, msg: '' };
     const n = state.wave;
     if (n === 1) {
-      let tower = false, farm = false;
-      for (let i = 0; i < W * H; i++) {
-        if (state.grid[i] === 'tower') tower = true;
-        else if (state.grid[i] === 'farm') farm = true;
-      }
-      if (!tower || !farm) return { ok: false, msg: 'Raise an archer tower and a farm before you sound the alarm.' };
+      if (!state.grid.includes('tower')) return { ok: false, msg: 'Raise an archer tower before you sound the alarm.' };
     }
     dice = diceFor(n);
     sim = {
@@ -537,7 +522,7 @@ export function createGame({ saved = null, rnd = Math.random, seed = null, on = 
       id: sim.nextId++, type, hp, maxHp: hp, x, y, cell: gate, next: -1, speed: base.speed, dmg: base.dmg, bounty: base.bounty,
       flying: !!base.flying, regen: base.regen || 0, batter: base.batter || 1, reassemble: !!base.reassemble, reassembled: false,
       sapper: !!base.sapper, healAura: base.healAura || 0, reach: base.reach || 0, slowT: 0, slowK: 0,
-      pile: 0, swingT: 0.4, attacking: false, blocked: false, blockers: [], dead: false, pillage: -1,
+      pile: 0, swingT: 0.4, attacking: false, blocked: false, blockers: [], dead: false,
     });
   }
 
@@ -672,18 +657,6 @@ export function createGame({ saved = null, rnd = Math.random, seed = null, on = 
         }
         continue;
       }
-      if (!e.flying) {
-        let v = e.pillage;
-        if (v < 0 || !VILLAGE_TYPES.has(s.grid[v])) v = nearestVillage(s, e.x, e.y);
-        if (v >= 0 && VILLAGE_TYPES.has(s.grid[v])) {
-          e.pillage = v;
-          e.attacking = true;
-          s.hp[v] -= e.dmg * e.batter * BATTER * dt;
-          if (s.hp[v] <= 0) destroyTile(v);
-          continue;
-        }
-        e.pillage = -1;
-      }
       const field = e.flying ? flowAir : e.sapper ? flowSap : flow;
       if (e.next < 0) e.next = field.next[e.cell];
       if (e.next < 0) continue;
@@ -791,12 +764,12 @@ export function createGame({ saved = null, rnd = Math.random, seed = null, on = 
     const entry = {
       wave: state.wave, slain: sm.slain, leaked: sm.leaked, bounty: sm.bounty, income: inc.total, from: inc.from,
       lost: sm.lost, castleHp: state.castleHp, castleAtStart: sm.castleAtStart, bossSlain: sm.bossSlain, knightsFallen: sm.knightsFallen,
-      who: rand(VILLAGERS), trade: rand(TRADES),
+      who: rand(GARRISON), trade: rand(TRADES),
     };
     entry.text = chronicleLine(entry);
     state.log = [entry].concat(state.log).slice(0, LOG_MAX);
     // the masons patch the keep once the chronicle has recorded what the wave cost it
-    entry.mended = Math.min(KEEP_MEND, CASTLE_HP - state.castleHp);
+    entry.mended = Math.max(0, Math.min(KEEP_MEND, keepMax(state) - state.castleHp));
     state.castleHp += entry.mended;
     state.best = Math.max(state.best, state.wave);
     state.wave += 1;

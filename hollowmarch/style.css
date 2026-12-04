@@ -1,15 +1,13 @@
 /* Hollowmarch. Dusk over the marches.
 
-   This used to lay out like a web page — a header, three boxed columns, the
-   board one card among several. It plays like a tower defence, so it now looks
-   like one: the whole viewport is the field, the board sits in the middle of a
-   lit world under a slight tilt, and everything else is heads-up display
-   floating over it — a status bar along the top, two glass rails at the sides,
-   a hotbar of build tools across the bottom.
+   A tower defence played on a table: the board is a three.js diorama (board3d.js) and
+   everything you play with stands round it — the tray of pieces to build, the next wave on
+   a plank beyond the board, the purse of coins. The page around it is only a top bar of
+   stats, a bar of buttons along the bottom, and the overlays; the labels on the table
+   (prices, counts, badges) are laid over the scene by view.js.
 
-   Colours: cold stone and night blue for the chrome, banner gold for anything
-   the player owns, a green field for the ground. Every building carries its own
-   tint, shared between its tile on the board and its slot in the hotbar. */
+   Colours: dark wood and banner gold for the chrome, the keep's stone and the field's
+   grass in the scene. Every building keeps its own tint here for its labels. */
 :root {
   --bg: #0a1120;
   --bg-sky: #1c2c4c;
@@ -34,8 +32,6 @@
   --road: #6f5837;
   --road-wash: rgba(168, 134, 78, 0.32);
 
-  --rail-l: 246px;
-  --rail-r: 296px;
   --gap: 4px;
   /* The board is the thing that has to fit the screen, so its cell size is
      driven off the viewport minus the chrome around it: the rails and the
@@ -55,12 +51,7 @@
 .t-barracks { --tint: #5f2f3b; --edge: #e0808f; }
 .t-smithy   { --tint: #5c3a1c; --edge: #f5913c; }
 .t-chapel   { --tint: #3a3d68; --edge: #9fa8ec; }
-.t-tavern   { --tint: #5a4321; --edge: #e8b055; }
-.t-farm     { --tint: #3d5c1c; --edge: #b0d24d; }
-.t-house    { --tint: #59452c; --edge: #d5a96c; }
-.t-market   { --tint: #68302c; --edge: #ef6a5c; }
-.t-well     { --tint: #1c4850; --edge: #55b5c2; }
-.t-castle   { --tint: #5b4720; --edge: var(--accent); }
+.t-castle, .t-keep { --tint: #5b4720; --edge: var(--accent); }
 .t-gate     { --tint: var(--road); --edge: #a58a5f; }
 .t-demolish { --tint: #3a3f4d; --edge: #8b93a3; }
 
@@ -146,21 +137,15 @@ body {
   inset: 0;
   z-index: 1;
   display: grid;
-  grid-template-columns: var(--rail-l) minmax(0, 1fr) var(--rail-r);
-  grid-template-rows: auto minmax(0, 1fr) auto auto;
-  grid-template-areas:
-    "top   top    top"
-    "left  arena  right"
-    "left  status right"
-    "dock  dock   dock";
+  /* the top bar, the table (everything you play with is on it), the bar of buttons */
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas: "top" "arena" "dock";
   gap: 10px;
   padding: 10px;
 }
 .topbar { grid-area: top; }
-.rail-left { grid-area: left; }
 .arena { grid-area: arena; }
-.rail-right { grid-area: right; }
-.statusline { grid-area: status; }
 .dock { grid-area: dock; }
 
 /* Shared HUD plate: smoked glass, a gold hairline, corners cut off the way a
@@ -332,20 +317,6 @@ h2::after {
 .btn-speed.active { background: linear-gradient(180deg, rgba(255, 200, 92, 0.3), rgba(255, 200, 92, 0.12)); border-color: var(--accent); color: var(--accent); }
 
 /* ---------------------------------------------------------------------------
-   Rails
-   --------------------------------------------------------------------------- */
-.rail {
-  align-self: start;
-  max-height: 100%;
-  padding: 12px 12px 10px;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  overflow: hidden;
-}
-.rail-right .hint { margin-top: auto; padding-top: 8px; border-top: 1px solid var(--border); }
-
-/* ---------------------------------------------------------------------------
    Arena and board
    --------------------------------------------------------------------------- */
 .arena {
@@ -354,94 +325,55 @@ h2::after {
   min-height: 0;
   min-width: 0;
 }
-/* A shallow tilt puts the board on the ground instead of on the page. .grid and
-   .fx are both inside the transformed wrapper, so the live layer's pixel maths
-   is untouched — it is projected along with the tiles it is measured against. */
+/* The board is a three.js scene (board3d.js) filling the arena: a slab of countryside on the
+   table, drawn on a see-through canvas so the wood shows round it. */
 .board-wrap {
   position: relative;
-  width: max-content;
-  transform: perspective(1900px) rotateX(var(--tilt));
-  transform-style: preserve-3d;
-  filter: drop-shadow(0 26px 34px rgba(0, 0, 0, 0.6));
+  /* zoomed in, the cell buttons of tiles off screen must not widen the page */
+  overflow: hidden;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
 }
-.grid {
-  display: grid;
-  grid-template-columns: repeat(8, var(--cell));
-  grid-auto-rows: var(--cell);
-  gap: var(--gap);
-  padding: 9px;
-  background: var(--field);
-  border-radius: 12px;
-  border: 2px solid #46586f;
-  box-shadow:
-    inset 0 0 54px rgba(0, 0, 0, 0.5),
-    0 0 0 6px rgba(10, 16, 28, 0.55),
-    0 0 60px rgba(255, 190, 110, 0.13);
+.board3d {
+  position: absolute;
+  inset: 0;
+  display: block;
+  /* the board takes every gesture: a drag pans the view, a pinch zooms, a tap builds */
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
 }
+/* One button per cell, laid over its tile by view.js (layoutCells). The scene takes the
+   pointer; these are for the keyboard, and carry the tile's label, badges and hp bar. */
+.grid { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
 .cell {
-  position: relative;
-  border: 1px dashed rgba(228, 240, 210, 0.18);
-  border-radius: 6px;
-  /* open ground: a lit patch of grass with a couple of tufts in it */
-  background-color: var(--grass);
-  background-image:
-    radial-gradient(circle at 22% 72%, rgba(190, 230, 150, 0.16) 1.4px, transparent 2px),
-    radial-gradient(circle at 74% 34%, rgba(190, 230, 150, 0.13) 1.6px, transparent 2.2px),
-    radial-gradient(circle at 52% 88%, rgba(190, 230, 150, 0.11) 1.2px, transparent 1.8px),
-    radial-gradient(circle at 50% 32%, var(--grass-lit), transparent 72%);
-  cursor: pointer;
+  position: absolute;
+  pointer-events: none;
+  background: none;
+  border: 0;
+  padding: 0 0 2px;
+  margin: 0;
+  font: inherit;
+  color: var(--text);
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 2px;
-  font: inherit;
-  color: var(--text);
-  padding: 2px;
-  transition: background-color 0.12s, border-color 0.12s, box-shadow 0.12s;
+  justify-content: flex-end;
 }
-/* Alternate squares are cut a shade lighter, so the open field reads as mown
-   ground rather than a flat sheet. Tied to the eight-column board in view.js. */
-.cell:nth-child(16n+1), .cell:nth-child(16n+3), .cell:nth-child(16n+5), .cell:nth-child(16n+7),
-.cell:nth-child(16n+10), .cell:nth-child(16n+12), .cell:nth-child(16n+14), .cell:nth-child(16n+16) {
-  --grass: #406934;
-  --grass-lit: #4e7c40;
+.cell:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 4px; }
+.cell .lbl {
+  font-size: 0.62rem;
+  font-weight: 700;
+  line-height: 1.25;
+  padding: 0 5px;
+  border-radius: 4px;
+  color: #f3edde;
+  background: rgba(24, 14, 6, 0.72);
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.6);
+  white-space: nowrap;
 }
-.cell:hover { border-color: var(--accent); box-shadow: inset 0 0 0 1px rgba(255, 200, 92, 0.35), 0 0 16px rgba(255, 200, 92, 0.25); }
-/* the cell a finger has picked, waiting for the second tap (view.js armCell) */
-.cell.armed { border-color: var(--accent); box-shadow: inset 0 0 0 2px rgba(255, 200, 92, 0.6), 0 0 18px rgba(255, 200, 92, 0.4); }
-.cell.built {
-  border-style: solid;
-  background-image: none;
-  background-color: var(--tint, var(--panel-2));
-  border-color: var(--edge, var(--border));
-  box-shadow: inset 0 -6px 12px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.12);
-}
-.cell .icon { font-size: calc(var(--cell) * 0.42); line-height: 1; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55)); }
+.cell.t-gate .lbl { font-weight: 400; font-style: italic; color: #e8dcc0; }
 .icon svg { display: block; width: 1em; height: 1em; pointer-events: none; }
-.cell .lbl { font-size: 0.6rem; color: #e9f0fb; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75); text-align: center; line-height: 1.1; }
-.cell.t-castle { border-width: 2px; cursor: default; animation: torch 3.4s ease-in-out infinite alternate; }
-.cell.t-castle .icon { font-size: calc(var(--cell) * 0.52); }
-.cell.t-castle.hit { background-color: #a8402c; border-color: var(--bad); animation: none; }
-.cell.t-gate { border-style: dashed; cursor: default; }
-.cell.t-gate .icon { opacity: 0.85; }
-@keyframes torch {
-  from { box-shadow: 0 0 10px rgba(255, 200, 92, 0.2), inset 0 0 12px rgba(255, 200, 92, 0.12); }
-  to   { box-shadow: 0 0 26px rgba(255, 200, 92, 0.5), inset 0 0 16px rgba(255, 200, 92, 0.24); }
-}
-
-/* Raider path preview: the road they wear into the grass, dotted with the
-   direction of travel. */
-.cell.path {
-  background-color: var(--grass);
-  background-image:
-    radial-gradient(circle, rgba(255, 226, 166, 0.34) 2.4px, transparent 3px),
-    linear-gradient(var(--road-wash), var(--road-wash));
-  background-size: 24px 24px, auto;
-  background-position: center, center;
-  border-color: rgba(255, 222, 158, 0.22);
-}
-.cell.path-bash { border-color: var(--bad); box-shadow: inset 0 0 0 2px rgba(255, 123, 106, 0.5); }
 
 /* Buff badges, like the old noisy/peaceful flags */
 .cell.flag-sharp::before, .cell.flag-haste::after {
@@ -488,100 +420,10 @@ h2::after {
 .cell .buffs.preview i { border-style: dashed; animation: buffpulse 1.1s ease-in-out infinite alternate; }
 @keyframes buffpulse { from { opacity: 0.7; } to { opacity: 1; } }
 
-.tile-hp { position: absolute; left: 4px; right: 4px; bottom: 3px; height: 3px; background: rgba(0, 0, 0, 0.55); border-radius: 2px; display: none; }
+.tile-hp { position: absolute; left: 18%; right: 18%; top: -6px; height: 3px; background: rgba(0, 0, 0, 0.55); border-radius: 2px; display: none; }
 .tile-hp.show { display: block; }
 .tile-hp i { display: block; height: 100%; background: var(--bad); border-radius: 2px; }
 
-/* ---------------------------------------------------------------------------
-   Live layer: enemies, knights and shots, positioned over the grid
-   --------------------------------------------------------------------------- */
-.fx { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
-.enemy {
-  position: absolute; left: 0; top: 0;
-  width: 34px; height: 34px; margin: -17px 0 0 -17px;
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  will-change: transform;
-  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.7));
-}
-.enemy .e-icon { font-size: 1.25rem; line-height: 1; }
-.enemy.e-warlord .e-icon { font-size: 1.7rem; }
-.enemy.e-wolf .e-icon { font-size: 1.05rem; }
-.enemy .e-hp { display: block; width: 24px; height: 3px; margin-top: 2px; background: rgba(0, 0, 0, 0.7); border-radius: 2px; overflow: hidden; }
-.enemy .e-hp i { display: block; height: 100%; background: var(--bad); }
-.enemy.attacking { animation: batter 0.35s ease-in-out infinite alternate; }
-.enemy.fighting .e-icon { animation: clash 0.3s ease-in-out infinite alternate; }
-.enemy.flying { z-index: 3; }
-.enemy.flying .e-icon { animation: hover 1.1s ease-in-out infinite alternate; opacity: 0.9; }
-.enemy.pile .e-icon { opacity: 0.6; }
-.enemy.e-ogre .e-icon, .enemy.e-dragon .e-icon { font-size: 1.8rem; }
-.enemy.e-troll .e-icon { font-size: 1.5rem; }
-.enemy.e-goblin .e-icon { font-size: 1.05rem; }
-@keyframes batter { from { margin-left: -19px; } to { margin-left: -15px; } }
-@keyframes clash { from { transform: translateX(-2px) rotate(-6deg); } to { transform: translateX(2px) rotate(6deg); } }
-@keyframes hover { from { transform: translateY(-3px); } to { transform: translateY(3px); } }
-
-/* Knights */
-.knight {
-  position: absolute; left: 0; top: 0;
-  width: 26px; height: 32px; margin: -18px 0 0 -13px;
-  display: flex; flex-direction: column; align-items: center;
-  will-change: transform; z-index: 2;
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.7));
-}
-.knight.dead { display: none; }
-.k-fig { position: relative; width: 14px; height: 18px; transform: scale(1.35); transform-origin: 50% 100%; margin-bottom: 3px; }
-.k-fig.flip { transform: scale(-1.35, 1.35); }
-.k-helm { position: absolute; left: 3px; top: 0; width: 8px; height: 7px; border-radius: 4px 4px 2px 2px; background: #dfe6ee; border: 1px solid #6b7480; box-sizing: border-box; }
-.k-helm::after { content: ""; position: absolute; left: 1px; right: 1px; top: 3px; height: 1px; background: #4a525c; }
-.k-body { position: absolute; left: 2px; top: 7px; width: 10px; height: 10px; border-radius: 2px 2px 3px 3px; background: #8fb6ea; border: 1px solid #3f5a80; box-sizing: border-box; }
-.k-body::after { content: ""; position: absolute; left: 3px; top: 1px; width: 2px; height: 6px; background: var(--accent); }
-.k-sword { position: absolute; left: 11px; top: 5px; width: 2px; height: 11px; background: #fbf6ea; border-radius: 1px; transform-origin: 50% 90%; transform: rotate(20deg); }
-.knight.swing .k-sword { animation: swing 0.25s ease-out; }
-.knight.fighting .k-fig { animation: lunge 0.35s ease-in-out infinite alternate; }
-.knight.marching .k-fig { animation: walk 0.3s ease-in-out infinite alternate; }
-@keyframes swing { 0% { transform: rotate(-70deg); } 100% { transform: rotate(20deg); } }
-@keyframes lunge { from { margin-left: -1px; } to { margin-left: 2px; } }
-@keyframes walk { from { margin-top: 0; } to { margin-top: -1.5px; } }
-.k-pips { display: flex; gap: 1px; margin-top: 1px; }
-.k-pips i { display: block; width: 3px; height: 3px; border-radius: 1px; background: rgba(0, 0, 0, 0.55); }
-.k-pips i.on { background: var(--good); }
-
-.shot { position: absolute; left: 0; top: 0; will-change: transform; }
-.shot.arrow { width: 14px; height: 2px; margin: -1px 0 0 -7px; background: var(--text); border-radius: 1px; box-shadow: 0 0 3px rgba(0, 0, 0, 0.6); }
-.shot.arrow::after { content: ""; position: absolute; right: -2px; top: -2px; border: 3px solid transparent; border-left: 5px solid var(--accent); }
-.shot.bolt { width: 20px; height: 4px; margin: -2px 0 0 -10px; background: #cfd6df; border-radius: 2px; box-shadow: 0 0 5px rgba(0, 0, 0, 0.7); }
-.shot.bolt::after { content: ""; position: absolute; right: -3px; top: -3px; border: 5px solid transparent; border-left: 7px solid #98a1ad; }
-.shot.hex { width: 10px; height: 10px; margin: -5px 0 0 -5px; background: radial-gradient(circle, #f2ecff 0%, #9c86e8 70%, transparent 100%); border-radius: 50%; box-shadow: 0 0 8px rgba(156, 134, 232, 0.7); }
-.shot.stone { width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; background: #9c9488; border-radius: 50% 50% 45% 55%; box-shadow: inset -1px -1px 2px rgba(0, 0, 0, 0.5); }
-
-/* ---------------------------------------------------------------------------
-   Wave roster
-   --------------------------------------------------------------------------- */
-.guests { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; min-height: 0; padding-right: 4px; }
-.guest {
-  background: linear-gradient(90deg, rgba(9, 15, 28, 0.62), rgba(9, 15, 28, 0.3));
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  padding: 7px 9px;
-  font-size: 0.82rem;
-  border-left: 3px solid var(--border);
-}
-.guest.e-goblin { border-left-color: #8fd45f; }
-.guest.e-wolf { border-left-color: #b6a48c; }
-.guest.e-orc { border-left-color: #74a83f; }
-.guest.e-skeleton { border-left-color: #dfe6ee; }
-.guest.e-troll { border-left-color: #d08f68; }
-.guest.e-wraith { border-left-color: #b3a8e0; }
-.guest.e-sapper { border-left-color: #e8a24a; }
-.guest.e-shaman { border-left-color: #7ad9c4; }
-.guest.e-siege { border-left-color: #b08a5e; }
-.guest.e-ogre, .guest.e-dragon { border-left-color: var(--bad); }
-.guest.tally { border-left-color: var(--accent); background: var(--accent-dim); }
-.guest .row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-.guest .name { font-weight: 700; }
-.guest .tier { font-size: 0.8rem; color: var(--accent); font-weight: 700; }
-.guest .line { color: var(--muted); font-size: 0.74rem; margin-top: 3px; line-height: 1.3; }
-.empty { color: var(--muted); font-style: italic; font-size: 0.82rem; }
 
 /* ---------------------------------------------------------------------------
    Chronicle
@@ -615,41 +457,14 @@ h2::after {
 .review .who small { display: block; font-weight: 400; color: var(--muted); font-size: 0.68rem; line-height: 1.3; }
 .review .text { font-style: italic; color: var(--muted); font-size: 0.76rem; }
 
-/* Scrollbars, so the rails don't sprout a chrome-coloured slab */
-.reviews::-webkit-scrollbar, .guests::-webkit-scrollbar { width: 6px; }
-.reviews::-webkit-scrollbar-track, .guests::-webkit-scrollbar-track { background: rgba(0, 0, 0, 0.25); border-radius: 3px; }
-.reviews::-webkit-scrollbar-thumb, .guests::-webkit-scrollbar-thumb { background: rgba(140, 168, 214, 0.35); border-radius: 3px; }
+/* Scrollbars, so the chronicle doesn't sprout a chrome-coloured slab */
+.reviews::-webkit-scrollbar { width: 6px; }
+.reviews::-webkit-scrollbar-track { background: rgba(0, 0, 0, 0.25); border-radius: 3px; }
+.reviews::-webkit-scrollbar-thumb { background: rgba(140, 168, 214, 0.35); border-radius: 3px; }
 
 /* ---------------------------------------------------------------------------
-   Status line: what the tile under the cursor would cost you
-   --------------------------------------------------------------------------- */
-.statusline {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 0 6px;
-  min-height: 22px;
-  font-size: 0.78rem;
-}
-.statusline .capacity {
-  flex: none;
-  color: var(--muted);
-  font-size: 0.72rem;
-  letter-spacing: 0.04em;
-}
-.statusline .hint {
-  margin: 0;
-  flex: 1;
-  text-align: center;
-  color: var(--text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.statusline .hint b { color: var(--accent); }
-
-/* ---------------------------------------------------------------------------
-   Hotbar
+   The bar along the bottom: what the pointer is on, how the wave is going, and the
+   buttons that run it
    --------------------------------------------------------------------------- */
 .dock {
   display: flex;
@@ -658,135 +473,52 @@ h2::after {
   padding: 9px 14px;
   border-radius: 12px;
 }
-.palette { display: flex; gap: 0; flex-wrap: nowrap; flex: 1; justify-content: center; }
-.palette-group {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 10px;
-}
-.palette-group + .palette-group { border-left: 1px solid var(--border); }
-.palette-label {
-  font-size: 0.56rem;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-.palette-group .tools { display: flex; gap: 6px; align-items: flex-start; }
-/* Each tool is a slot: the building's own colours, its cost stamped on the
-   corner, its keyboard number in the other, and its description popping up
-   over the board rather than taking a paragraph of the page. */
-.tool {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  flex: 0 0 auto;
-  width: clamp(52px, 4.2vw, 66px);
-  padding: 6px 2px 5px;
-  margin: 0;
-  border-radius: 9px;
-  background: linear-gradient(180deg, rgba(46, 62, 92, 0.7), rgba(16, 25, 40, 0.8));
-}
-.tool .icon {
-  font-size: 1.5rem;
-  width: 38px;
-  height: 38px;
-  display: grid;
-  place-items: center;
-  border-radius: 8px;
-  background: var(--tint, var(--panel-2));
-  border: 1px solid var(--edge, var(--border));
-  box-shadow: inset 0 -4px 8px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.14);
-}
-.tool .name {
-  font-size: 0.6rem;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  line-height: 1.05;
-  text-align: center;
-  color: var(--muted);
-  max-width: 100%;
-  height: 2.1em;
-  overflow: hidden;
-}
-/* cost stamped over the bottom-right of the slot's icon */
-.tool .cost {
-  position: absolute;
-  right: 3px;
-  top: 30px;
-  font-size: 0.62rem;
-  font-weight: 700;
-  color: var(--accent);
-  background: rgba(6, 10, 18, 0.88);
-  border: 1px solid var(--trim);
-  border-radius: 5px;
-  padding: 0 3px;
-  line-height: 1.3;
-}
-.tool .cost:empty { display: none; }
-.tool .cost.short { color: var(--bad); border-color: rgba(255, 123, 106, 0.5); }
-/* the keyboard shortcut, set by view.js */
-.tool .key {
-  position: absolute;
-  left: 4px;
-  top: 3px;
-  font-size: 0.58rem;
-  color: var(--muted);
-  background: rgba(6, 10, 18, 0.7);
-  border-radius: 3px;
-  padding: 0 3px;
-  line-height: 1.4;
-}
-.tool:hover { border-color: var(--accent); }
-.tool:hover .name, .tool.active .name { color: var(--text); }
-.tool.active {
-  border-color: var(--accent);
-  background: linear-gradient(180deg, rgba(255, 200, 92, 0.3), rgba(255, 200, 92, 0.06));
-  box-shadow: 0 0 20px rgba(255, 200, 92, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.2);
-}
-.tool.active .icon { box-shadow: 0 0 0 1px var(--accent), inset 0 -4px 8px rgba(0, 0, 0, 0.4); }
-/* description as a tooltip above the slot */
-.tool-desc {
-  position: absolute;
-  bottom: calc(100% + 9px);
-  left: 50%;
-  transform: translateX(-50%) translateY(4px);
-  width: 208px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: rgba(8, 13, 24, 0.97);
-  border: 1px solid var(--trim);
-  color: var(--muted);
-  font-size: 0.74rem;
-  line-height: 1.35;
-  text-align: left;
-  white-space: normal;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 0.12s, transform 0.12s;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
-  z-index: 5;
-}
-.tool:hover .tool-desc, .tool:focus-visible .tool-desc { opacity: 1; transform: translateX(-50%) translateY(0); }
-/* keep the leftmost and rightmost tooltips on screen */
-.palette .palette-group:first-child .tools .tool:first-child .tool-desc { left: 0; transform: translateX(0) translateY(4px); }
-.palette .palette-group:first-child .tools .tool:first-child:hover .tool-desc { transform: translateX(0) translateY(0); }
-.palette .palette-group:last-child .tools .tool:last-child .tool-desc { left: auto; right: 0; transform: translateX(0) translateY(4px); }
-.palette .palette-group:last-child .tools .tool:last-child:hover .tool-desc { transform: translateX(0) translateY(0); }
-/* a finger cannot hover: on a touch screen picking a tool (view.js adds .just-picked) shows what it does for a few
-   seconds, then gets out of the way of the board */
-@media (any-pointer: coarse) {
-  .tool.just-picked .tool-desc { animation: hm-desc-flash 3.2s ease forwards; }
-}
-@keyframes hm-desc-flash {
-  0%, 85% { opacity: 1; }
-  100% { opacity: 0; }
-}
-
+/* Three lines of one line each, cut short with an ellipsis rather than wrapped, so the bar is
+   the same height whatever the hint says (Amber, 2026-12-04). */
+.dock-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; font-size: 0.8rem; }
+.dock-text > span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.3; height: 1.3em; }
+.dock-text .hint { color: var(--text); }
+.dock-text .hint b { color: var(--accent); }
+.dock-text .capacity, .dock-text .night { color: var(--muted); font-size: 0.72rem; }
 .dock-go { display: flex; align-items: center; gap: 10px; flex: none; }
+.dock-go .btn { white-space: nowrap; }
+
+/* ---------------------------------------------------------------------------
+   Labels on the table: a price under each piece on the tray, a count under each monster
+   on the plank, the gold on the purse. view.js puts them where the scene says.
+   --------------------------------------------------------------------------- */
+.palette, .lineup { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+.piece {
+  position: absolute;
+  transform: translate(-50%, 2px);
+  pointer-events: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  display: flex;
+  justify-content: center;
+  font: inherit;
+}
+.piece:focus-visible .cost { outline: 2px solid var(--accent); }
+.piece .cost, .foe-count, .purse-lbl {
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1.35;
+  padding: 0 6px;
+  border-radius: 9px;
+  color: #f6e7c4;
+  background: rgba(30, 17, 8, 0.82);
+  border: 1px solid rgba(255, 200, 92, 0.35);
+  white-space: nowrap;
+}
+.piece .cost:empty { display: none; }
+.piece .cost.short { color: var(--bad); border-color: rgba(255, 123, 106, 0.5); }
+.piece.active .cost { color: #2a1806; background: var(--accent); border-color: var(--accent); }
+.foe-count { position: absolute; transform: translate(-50%, 2px); }
+.purse-lbl { position: absolute; z-index: 1; transform: translate(-50%, 2px); color: var(--accent); font-size: 0.8rem; pointer-events: none; }
+
+/* the chronicle, in its overlay */
+.overlay-card.log .reviews { text-align: left; max-height: 60vh; max-height: 60dvh; overflow-y: auto; }
 
 /* ---------------------------------------------------------------------------
    Overlay
@@ -824,17 +556,16 @@ h2::after {
 .overlay-card .btn { margin-top: 16px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .cell.t-castle, .scene-embers, .stat-castle .value.low { animation: none; }
+  .scene-embers, .stat-castle .value.low { animation: none; }
 }
 
 /* ---------------------------------------------------------------------------
-   Smaller screens: shed the rails, then drop out of the fixed stage entirely
+   Smaller screens: drop out of the fixed stage and let the page scroll
    --------------------------------------------------------------------------- */
 @media (max-width: 1420px) {
   .btn-primary { padding: 12px 20px; font-size: 0.94rem; }
 }
 @media (max-width: 1240px) {
-  :root { --rail-l: 200px; --rail-r: 248px; --cell: clamp(30px, min((100vw - 550px) / 8.6, (100vh - 290px) / 8), 112px); }
   .brand .sub { display: none; }
 }
 @media (max-width: 1000px) {
@@ -842,18 +573,14 @@ h2::after {
   body { overflow: auto; }
   .stage {
     position: static;
-    grid-template-columns: 1fr;
     grid-template-rows: none;
-    grid-template-areas: "top" "arena" "status" "dock" "right" "left";
   }
-  .palette-group + .palette-group { border-left: none; }
-  .rail { max-height: 300px; }
+  /* on a tall screen the tray stands in front of the board, so the table is nearly square */
+  .board-wrap { height: auto; aspect-ratio: 1 / 1.02; max-height: 78vh; max-height: 78dvh; }
   .topbar { flex-wrap: wrap; row-gap: 8px; gap: 12px; }
   .stats { position: static; transform: none; margin: 0; }
   .topbar-btns { flex-direction: row; }
   .dock { flex-wrap: wrap; }
-  .palette { flex-wrap: wrap; }
-  .rail { align-self: stretch; }
   .dock-go { width: 100%; }
   .btn-primary { flex: 1; }
 }
@@ -862,85 +589,18 @@ h2::after {
      the stage's 4px each side: the board runs edge to edge on a phone */
   :root { --cell: clamp(30px, (100vw - 70px) / 8, 62px); }
   .stage { padding: 4px; gap: 8px; grid-template-columns: minmax(0, 1fr); }
-  /* a long tool row or a hidden tooltip must not widen the page, or the whole
-     layout — board included — is laid out wider than the phone */
-  .palette-group { flex: 1 1 auto; padding: 2px 0; }
-  .palette-group:first-child { width: 100%; }
-  .palette-group:last-child { flex: none; padding-left: 4px; }
-  .tool .name { margin-top: 5px; font-size: 0.56rem; letter-spacing: -0.01em; }
-  .palette-group .tools {
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(0, 1fr);
-    gap: 4px;
-    width: 100%;
-  }
-  .palette-group .tools .tool { width: auto; min-width: 0; }
-  .tool .icon { width: min(38px, 9vw); height: min(38px, 9vw); }
-  .tool .icon .spr { width: 84%; height: 84%; }
   .topbar-btns { flex-wrap: wrap; }
-  .dock { overflow-x: clip; padding: 8px; }
-  /* a tapped tool's description is a strip across the top of the screen rather
-     than a bubble that the wrapped rows would push off one edge or the other;
-     !important because the edge-tool nudges above are far more specific */
-  .tool-desc {
-    position: fixed;
-    top: 8px; bottom: auto; left: 8px; right: 8px;
-    width: auto;
-    transform: none !important;
-  }
+  .dock { padding: 8px; }
   .cell .lbl { display: none; }
   .cell .buffs { display: none; }
   .stat { min-width: 0; padding: 4px 10px; }
   .stat-castle { min-width: 120px; }
-  .statusline .hint { white-space: normal; font-size: 0.72rem; }
-  .tool { width: 54px; }
-}
-
-/* ---------------------------------------------------------------------------
-   Painted sprites — the art sheets in assets/, laid over the drawn SVG
-   --------------------------------------------------------------------------- */
-/* Each sprite is an <img class="spr"> dropped into the same .icon span the SVG
-   used, so it inherits that span's font-size and every per-type size rule above
-   still bites. Sizes are in em for that reason. `contain` is what keeps the
-   tall towers and the wide gatehouse in proportion inside a square box. */
-.spr {
-  display: block;
-  object-fit: contain;
-  pointer-events: none;
-  -webkit-user-drag: none;
-  user-select: none;
-}
-
-/* On the board. A shade under the cell so the buff badges stay readable at the
-   corners, and bottom-anchored: these are buildings, they should sit on the
-   ground rather than float in the middle of the tile. */
-.cell .icon .spr { width: 1.95em; height: 1.95em; object-position: 50% 100%; }
-.cell.t-castle .icon .spr { width: 1.75em; height: 1.75em; }
-.cell.t-gate .icon .spr { width: 2.1em; height: 1.5em; }
-.cell.t-wall .icon .spr { width: 2.1em; height: 1.3em; }
-.cell.t-tower .icon .spr, .cell.t-mage .icon .spr, .cell.t-barracks .icon .spr { width: 1.7em; height: 2em; }
-
-/* In the dock. The tool button's icon is a fixed 38px well. */
-.tool .icon .spr { width: 32px; height: 32px; }
-
-/* On the field, over the grid. `.enemy` is a 34px box with an HP pip under it. */
-.enemy .e-icon .spr { width: 1.7em; height: 1.7em; }
-.enemy.e-wolf .e-icon .spr { width: 2em; height: 1.4em; }
-.enemy.e-skeleton .e-icon .spr { width: 1.4em; height: 1.8em; }
-.enemy.e-dragon .e-icon .spr { width: 2.2em; height: 1.5em; }
-.enemy.e-siege .e-icon .spr { width: 2em; height: 1.8em; }
-.enemy.e-wraith .e-icon .spr { width: 1.4em; height: 1.9em; }
-
-/* In the rail. The portraits are already round medallions with their own rim,
-   so they need no frame from us — just a size and a baseline nudge. */
-.guest .name .spr {
-  display: inline-block;
-  vertical-align: -0.62em;
-  width: 2em;
-  height: 2em;
-  margin-right: 0.3em;
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6));
+  .dock-text .hint { font-size: 0.74rem; }
+  /* one line, like the rest of the bar: smaller, and cut short rather than taller */
+  .dock-go .btn { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .btn-primary { font-size: 0.82rem; padding: 12px 10px; letter-spacing: 0.06em; }
+  .btn-primary .wave-no { display: none; }
+  .board-wrap { aspect-ratio: 1 / 1.12; }
 }
 
 /* ---------------------------------------------------------------------------
@@ -972,84 +632,8 @@ body {
   -webkit-backdrop-filter: none;
 }
 
-/* The rails: torn sheets, no frame of their own — the paper is the edge. */
-.panel.rail {
-  background: url("assets/ui/parchment.jpg") no-repeat center / 100% 100%;
-  border: none;
-  clip-path: none;
-  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.5);
-  color: #3b2a17;
-  padding: 20px 20px 18px;
-}
-.rail h2 { color: #5d3a17; border-bottom-color: rgba(93, 58, 23, 0.3); }
-.rail .review, .rail .guest {
-  background: rgba(120, 84, 40, 0.09);
-  border-color: rgba(120, 84, 40, 0.28);
-  color: #3b2a17;
-}
-.rail .muted,
-.rail .hint,
-.rail .review .text,
-.rail .review .pay,
-.rail .review .who small,
-.rail .guest .line { color: #6d5638; }
-.rail .review .stars { color: #8d5a18; }
-.rail .review .stars.high { color: #4d6b2a; }
-.rail .review .stars.low { color: #9b3b2a; }
-.rail .review .pay.plus { color: #4d6b2a; }
-.rail .review.fresh { border-color: #a9762c; }
-.rail .reviews::-webkit-scrollbar-track, .rail .guests::-webkit-scrollbar-track { background: rgba(93, 58, 23, 0.12); }
-.rail .reviews::-webkit-scrollbar-thumb, .rail .guests::-webkit-scrollbar-thumb { background: rgba(93, 58, 23, 0.4); }
-
-/* The board: her painted field. The cells stop drawing grass of their own and
-   are only the surveyor's grid over it, so the painting reads as one piece. */
-.grid {
-  background: url("assets/ui/board-grass.jpg") no-repeat center / 100% 100%;
-  border-color: #6d4b28;
-  box-shadow:
-    inset 0 0 54px rgba(20, 10, 0, 0.38),
-    0 0 0 6px rgba(38, 22, 10, 0.75),
-    0 0 60px rgba(255, 190, 110, 0.1);
-}
-.cell {
-  background-color: transparent;
-  background-image: none;
-  border-color: rgba(38, 30, 10, 0.22);
-}
-/* Keep the mown-field alternation, now as a wash over the painting. */
-.cell:nth-child(16n+1), .cell:nth-child(16n+3), .cell:nth-child(16n+5), .cell:nth-child(16n+7),
-.cell:nth-child(16n+10), .cell:nth-child(16n+12), .cell:nth-child(16n+14), .cell:nth-child(16n+16) {
-  background-color: rgba(255, 255, 255, 0.05);
-}
-
 /* Corrections once the plate was actually on screen. */
-
-/* The rails are sheets pinned to the table, not labels that shrink to their
-   text — they run the height of the board whether or not there is much on them. */
-.panel.rail { align-self: stretch; }
-
-/* The chronicle's empty line is the one piece of body text that was still
-   reaching for the old light-on-dark muted colour. */
-.rail .empty { color: #6d5638; }
-
-/* Tool wells and building tiles: the painted sprites bring their own ground, so
-   the flat per-type tint behind them drops back to a hint of one. Buildings
-   still drawn as SVG keep the full tint — that is what separates them. */
-.tool .icon {
-  background-image: url("assets/ui/slot.jpg");
-  background-size: cover;
-  background-blend-mode: multiply;
-  border-color: rgba(104, 70, 38, 0.8);
-}
-.cell.built:has(.spr) {
-  background-color: rgba(28, 18, 8, 0.22);
-  border-color: rgba(120, 84, 40, 0.55);
-  box-shadow: inset 0 -6px 12px rgba(0, 0, 0, 0.28);
-}
 
 /* The header buttons sit in one row beside the stats, not stacked. */
 .topbar-btns { flex-direction: row; align-items: center; }
 
-/* Demolish is a group with no label over it, so its slot rode up above the
-   others. Sit every group's tools on the same baseline. */
-.palette-group { justify-content: flex-end; }

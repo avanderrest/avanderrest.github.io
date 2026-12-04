@@ -1,6 +1,6 @@
 /* A saved keep comes back exactly as it was, and plays on exactly as it would have.
 
-   Builds a village, plays three waves, saves through JSON the way localStorage does, loads
+   Builds a defence, plays three waves, saves through JSON the way localStorage does, loads
    the copy into a second game, then runs the same seeded wave in both. The two have to end
    identical: same gold, same keep, same buildings standing, same chronicle. A field the
    save forgets, or one it brings back in a different shape, shows up as the two diverging. */
@@ -12,7 +12,7 @@ const strip = (s) => JSON.stringify(s);
 export default function () {
   const a = createGame({ rnd: mulberry32(5) });
   a.state.gold = 400;
-  for (const [x, y, t] of [[6, 6, 'tower'], [5, 7, 'tower'], [1, 4, 'farm'], [2, 4, 'well'], [5, 5, 'barracks'], [4, 6, 'wall']]) a.place(y * W + x, t);
+  for (const [x, y, t] of [[6, 6, 'tower'], [5, 7, 'tower'], [1, 4, 'smithy'], [2, 4, 'chapel'], [5, 5, 'barracks'], [4, 6, 'wall']]) a.place(y * W + x, t);
   for (let n = 0; n < 3; n++) { a.startWave(); while (a.sim) a.step(1); }
 
   const saved = JSON.parse(JSON.stringify(a.serialize()));

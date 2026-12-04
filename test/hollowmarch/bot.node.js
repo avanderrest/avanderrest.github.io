@@ -2,11 +2,11 @@
 
    A plain bot plays whole games against the real sim, in Node, with seeded dice. It plays
    the way the help screen says to: walls bend the road the long way round (never sealing
-   it), towers go where they cover the most road, farms where the road cannot reach, a
-   barracks beside the road near the keep once there is one to spare. Every wave has to
+   it), towers go where they cover the most road, a barracks beside the road near the keep
+   once there is one to spare, and the keep raised a level whenever the purse allows after
+   that. (Farms went with the village on 2026-12-04: the keep's wage is the only income.) Every wave has to
    finish, the run has to end (a keep that can never fall is a game with no stakes), and
-   building must never do worse than the do-nothing village of teeth.js, which falls on
-   wave 3. Three seeds, so one lucky gate order cannot carry it.
+   building must never do worse than the lone tower of teeth.js. Three seeds, so one lucky gate order cannot carry it.
 
    On 2026-10-07 this bot, and every variation tried on it, fell on wave 3 or 4: the waves
    outgrew a starting economy of one farm. Rebalanced on 2026-10-14 (100 starting gold, a
@@ -14,7 +14,7 @@
    goblin packs and orcs growing more slowly, archers hitting 7): the same bot, which now
    saves for a tower instead of spending every 8g on a wall, reaches wave 14-15. It has to
    reach wave 8 here. */
-import { createGame, W, H, CASTLE, GATES, BUILD, isBuilding } from '../../hollowmarch/sim.js';
+import { createGame, W, H, CASTLE, GATES, BUILD, KEEP_LEVELS, isBuilding } from '../../hollowmarch/sim.js';
 import { mulberry32 } from '../../lib/rng.js';
 
 const d = (i, j) => Math.hypot(i % W - j % W, Math.floor(i / W) - Math.floor(j / W));
@@ -67,12 +67,7 @@ function play(seed) {
       const count = (t) => s().grid.filter((x) => x === t).length;
       const road = roads(game).cells;
       let want = null;
-      if (count('farm') < Math.min(4, 1 + count('tower') / 2) && g >= BUILD.farm.cost) {
-        const c = free().filter((i) => !road.has(i)).sort((a, b) =>
-          Math.min(...[...road].map((r) => d(r, b))) - Math.min(...[...road].map((r) => d(r, a))))[0];
-        if (c !== undefined) want = [c, 'farm'];
-      }
-      if (!want && !count('tower')) {
+      if (!count('tower')) {
         // the first wave will not start without one
         if (g < BUILD.tower.cost) return;
         const c = bestTower();
@@ -86,6 +81,8 @@ function play(seed) {
         const c = free().filter((i) => !road.has(i) && [...road].some((r) => d(r, i) <= 1)).sort((a, b) => d(a, CASTLE) - d(b, CASTLE))[0];
         if (c !== undefined) want = [c, 'barracks'];
       }
+      const kl = s().keepLvl || 1;
+      if (!want && count('tower') >= 2 + 2 * kl && kl < KEEP_LEVELS.length && g >= KEEP_LEVELS[kl].cost) want = [CASTLE, 'keep'];
       if (!want && g >= BUILD.tower.cost) {
         const c = bestTower();
         if (c !== null) want = [c, 'tower'];
@@ -104,7 +101,7 @@ function play(seed) {
     if (game.sim) { stuck = `wave ${s().wave} still running after ${t}s`; break; }
   }
   const count = (t) => s().grid.filter((x) => x === t).length;
-  return { seed, reached: s().wave, fell: s().fallen, stuck, kit: `${count('tower')} towers, ${count('wall')} walls, ${count('farm')} farms, path ${roads(game).steps}` };
+  return { seed, reached: s().wave, fell: s().fallen, stuck, kit: `${count('tower')} towers, ${count('wall')} walls, keep ${s().keepLvl}, path ${roads(game).steps}` };
 }
 
 const MUST_REACH = 8;
@@ -115,7 +112,7 @@ export default function () {
   for (const r of runs) {
     if (r.stuck) problems.push(`seed ${r.seed}: ${r.stuck}`);
     else if (!r.fell) problems.push(`seed ${r.seed}: still standing at wave ${r.reached}; the horde never wins`);
-    else if (r.reached < MUST_REACH) problems.push(`seed ${r.seed}: a built-up village fell on wave ${r.reached}; it should see wave ${MUST_REACH}`);
+    else if (r.reached < MUST_REACH) problems.push(`seed ${r.seed}: a built-up keep fell on wave ${r.reached}; it should see wave ${MUST_REACH}`);
   }
   return {
     pass: !problems.length,

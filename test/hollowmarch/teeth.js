@@ -1,4 +1,4 @@
-/* A village that never builds a defence has to lose, and not straight away.
+/* A keep that never builds a defence has to lose, and not straight away.
 
    The other side of the opening case. The waves grow on a formula — more packs,
    tougher monsters, hit points scaled by the wave — and a change to any of it can
@@ -14,7 +14,6 @@ return (() => {
   K.newGame();
   const s = () => K.state();
   K.place(6, 6, 'tower');
-  K.place(1, 4, 'farm');
 
   const MUST_LAST = 2, MUST_FALL = 12;
   const hp = [];

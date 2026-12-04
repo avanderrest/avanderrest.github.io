@@ -2,84 +2,21 @@
    verbs. Nothing in here changes the rules of the game. */
 
 import {
-  W, H, CASTLE, CASTLE_HP, GATES, GATE_NAMES, BUILD, ENEMIES, BUFFS, KNIGHT, UPGRADE_COST, MAX_LEVEL, SUBSTEP,
-  idx, coords, info, isFixed, isBuilding, neighbours, toTokens, waveSummary, waveComposition, createGame,
+  W, H, CASTLE, KEEP_LEVELS, keepMax, GATES, GATE_NAMES, BUILD, ENEMIES, BUFFS, KNIGHT, UPGRADE_COST, MAX_LEVEL, SUBSTEP,
+  idx, coords, info, isFixed, isBuilding, neighbours, toTokens, waveSummary, waveComposition, hpScale, createGame,
 } from './sim.js';
 import { store } from '../lib/save.js';
 import { readSeed, writeSeed } from '../lib/seed.js';
 import { newSeed } from '../lib/rng.js';
 import { frameLoop } from '../lib/loop.js';
 import { expose } from '../lib/debug.js';
+import { createBoard } from './board3d.js';
 
 // ---------- constants ----------
 // The game lived in crossroads-inn/ until 2026-09-24; its save carries across once.
 const save = store('hollowmarch-save-v1', { was: ['crossroads-keep-v1'] });
 // The speed button steps through these: normal, fast, then slow for a close look.
 const SPEEDS = [1, 2, 0.5];
-
-// ---------------------------------------------------------------------------
-// Tile art. Emoji dragged the board towards the modern high street (the market read as a
-// corner shop), so every building is drawn instead: thatch, timber, stone and steel in one
-// palette. Inline SVG, no ids, sized in em by the CSS.
-// ---------------------------------------------------------------------------
-const ART = {
-  wall: `<svg viewBox="0 0 24 24" aria-hidden="true">
-    <g fill="#c3bcae"><rect x="1" y="8" width="22" height="12" rx="1"/>
-    <rect x="1" y="5" width="4" height="4"/><rect x="7" y="5" width="4" height="4"/>
-    <rect x="13" y="5" width="4" height="4"/><rect x="19" y="5" width="4" height="4"/></g>
-    <g fill="#8b8376"><rect x="1" y="11.6" width="22" height="1"/><rect x="1" y="15.6" width="22" height="1"/>
-    <rect x="8" y="8" width="1" height="3.6"/><rect x="16" y="8" width="1" height="3.6"/>
-    <rect x="4.5" y="12.6" width="1" height="3"/><rect x="12" y="12.6" width="1" height="3"/><rect x="19" y="12.6" width="1" height="3"/>
-    <rect x="8" y="16.6" width="1" height="3.4"/><rect x="16" y="16.6" width="1" height="3.4"/></g></svg>`,
-  ballista: `<svg viewBox="0 0 24 24" aria-hidden="true">
-    <g fill="#8a5f38"><path d="M11 12.6h2v8.4h-2z"/><path d="M6.2 21h11.6l-1 1.4H7.2z"/>
-    <path d="M7.4 14.6h9.2l-1.1 2.4H8.5z"/></g>
-    <g fill="none" stroke="#6d4a2c" stroke-width="1.8" stroke-linecap="round"><path d="M3.4 4.2c4 3.2 13.2 3.2 17.2 0"/></g>
-    <g stroke="#c3bcae" stroke-width="1" stroke-linecap="round"><path d="M3.4 4.2 12 9.4"/><path d="M20.6 4.2 12 9.4"/></g>
-    <g fill="#98a1ad"><path d="M12 2.2 13.3 6 12 12.4 10.7 6z"/></g>
-    <g fill="#4a3f34"><rect x="2.6" y="3" width="1.6" height="2.6" rx="0.5"/><rect x="19.8" y="3" width="1.6" height="2.6" rx="0.5"/></g></svg>`,
-  well: `<svg viewBox="0 0 24 24" aria-hidden="true">
-    <path d="M12 1.4 21.6 7.4H2.4z" fill="#8a5f38"/>
-    <path d="M12 3.6 18 7.4H6z" fill="#a06d40"/>
-    <g fill="#6d4a2c"><rect x="4.6" y="7.4" width="1.8" height="9"/><rect x="17.6" y="7.4" width="1.8" height="9"/>
-    <rect x="5.4" y="9.2" width="13.2" height="1.6" rx="0.8"/></g>
-    <rect x="11.6" y="10.8" width="0.9" height="3" fill="#e6d9bd"/>
-    <path d="M9.9 13.4h4.2l-.6 3.2h-3z" fill="#8a5f38"/>
-    <path d="M3.6 15.8h16.8v4.6a1.2 1.2 0 0 1-1.2 1.2H4.8a1.2 1.2 0 0 1-1.2-1.2z" fill="#c3bcae"/>
-    <g fill="#8b8376"><rect x="3.6" y="18.1" width="16.8" height="0.9"/><rect x="8" y="15.8" width="0.9" height="2.3"/><rect x="15.1" y="15.8" width="0.9" height="2.3"/>
-    <rect x="11.6" y="19" width="0.9" height="2.6"/></g></svg>`,
-  chapel: `<svg viewBox="0 0 24 24" aria-hidden="true">
-    <rect x="11.4" y="0.6" width="1.2" height="4.4" fill="#e6d9bd"/>
-    <rect x="9.8" y="2" width="4.4" height="1.2" fill="#e6d9bd"/>
-    <path d="M12 4.8 19.4 11H4.6z" fill="#b5453c"/>
-    <rect x="5.4" y="11" width="13.2" height="10" fill="#e6d9bd"/>
-    <path d="M12 12.6a2.6 2.6 0 0 1 2.6 2.6V19h-5.2v-3.8A2.6 2.6 0 0 1 12 12.6z" fill="#7fa6d8"/>
-    <g fill="#6d4a2c"><rect x="5.4" y="19.4" width="13.2" height="1.6"/><rect x="7" y="14" width="1.6" height="3.4" rx="0.6"/>
-    <rect x="15.4" y="14" width="1.6" height="3.4" rx="0.6"/></g>
-    <g fill="#8b8376"><rect x="4.2" y="21" width="15.6" height="1.4" rx="0.4"/></g></svg>`,
-  demolish: `<svg viewBox="0 0 24 24" aria-hidden="true">
-    <g transform="rotate(-38 12 11)"><rect x="11" y="4" width="2.1" height="13" rx="1" fill="#8a5f38"/>
-    <rect x="6.4" y="2.2" width="11.2" height="5" rx="1" fill="#8f98a4"/>
-    <rect x="6.4" y="2.2" width="2.6" height="5" rx="1" fill="#6f7883"/></g>
-    <g fill="#9d9587"><rect x="2.4" y="18.6" width="6" height="3.2" rx="0.8"/><rect x="9.6" y="19.8" width="4.6" height="2" rx="0.6"/>
-    <rect x="15.4" y="18.8" width="3.4" height="3" rx="0.7"/></g></svg>`,
-};
-
-// Painted sprites, cut from the Hollowmarch art sheets (see ASSETS.md). Anything without one
-// keeps its drawing above, so the board never has a hole in it.
-const spr = (dir, file) => `<img class="spr" src="assets/${dir}/${file}.png" alt="" draggable="false">`;
-const ICON = Object.assign({}, ART);
-for (const t of ['castle', 'gate', 'wall', 'tower', 'barracks', 'smithy', 'tavern', 'farm', 'house', 'market', 'mage']) ICON[t] = spr('build', t);
-// All eleven of the horde are painted: a portrait for the rail, a token for the field.
-// A new type without art keeps its emoji, so every render site reads `portrait || icon`.
-const PORTRAIT = {}, SPRITE = {};
-for (const t of ['goblin', 'orc', 'skeleton', 'wolf', 'troll', 'wraith', 'ogre', 'dragon', 'sapper', 'shaman', 'siege']) {
-  PORTRAIT[t] = spr('enemy', `portrait-${t}`);
-  SPRITE[t] = spr('enemy', t);
-}
-const icon = (t) => ICON[t] || '';
-const portrait = (t) => PORTRAIT[t] || ENEMIES[t].icon;
-const sprite = (t) => SPRITE[t] || ENEMIES[t].icon;
 
 // ---------------------------------------------------------------------------
 // State that only the screen cares about
@@ -93,11 +30,8 @@ let previewCell = -1;
 // would (the hint and the buff preview) and a second tap on the same cell does it.
 let armed = -1;
 let lastPointer = 'mouse';
-let castleFlash = 0;
 let escapable = false;
 let cellEls = [];
-let centers = [];
-const unitEls = new Map();   // 'e'+id / 'k'+id / 's'+id -> element on the fx layer
 
 // The waves come from a seed kept in the address (#seed=123), so a run can be shared as a
 // link and a bad night reported as one. A link to another seed while a keep of your own is
@@ -108,9 +42,24 @@ const game = createGame({ saved, seed: pendingSeed != null ? pendingSeed : newSe
 function takeSeed() { const s = pendingSeed; pendingSeed = null; return s != null ? s : newSeed(); }
 const S = () => game.state;
 const loop = frameLoop(frame, { maxDt: 0.1 });
+// The board is a three.js scene; a tap or a hover on it comes back as a cell, a piece taken
+// from the tray as its tool, and a piece pointed at (a monster on the plank, the purse) as
+// a thing to say something about.
+const board = createBoard(document.getElementById('board'), {
+  onTap: (i, type) => cellTap(i, type),
+  onTool: (key) => pickTool(key),
+  onPoint: (thing) => pointAt(thing),
+  onHover: (i) => {
+    if (i === previewCell) return;
+    previewCell = i;
+    if (i >= 0) hoverCell(i); else $('cell-hint').innerHTML = '&nbsp;';
+    paintBuffs();
+    showPreview();
+  },
+});
 
 function onEvent(ev, data) {
-  if (ev === 'keep-hit') castleFlash = 0.4;
+  if (ev === 'keep-hit') board.keepHit();
   else if (ev === 'tile-lost') renderGrid();
   else if (ev === 'wave-end') waveEnded(data);
   else if (ev === 'game-over') fell(data);
@@ -128,58 +77,123 @@ function renderTop() {
   $('stat-wave').textContent = game.sim ? `${s.wave}` : `${s.wave}${s.best ? ` · best ${s.best}` : ''}`;
   $('stat-gold').textContent = `${s.gold}g`;
   const hp = s.castleHp;
+  board.setPurse(s.gold);
   const v = $('stat-castle');
-  v.innerHTML = `${hp} / ${CASTLE_HP}<span class="hp-bar"><i style="width:${(hp / CASTLE_HP) * 100}%"></i></span>`;
-  v.className = `value${hp <= CASTLE_HP / 4 ? ' low' : ''}`;
+  const max = keepMax(s);
+  v.innerHTML = `${hp} / ${max}<span class="hp-bar"><i style="width:${(hp / max) * 100}%"></i></span>`;
+  v.className = `value${hp <= max / 4 ? ' low' : ''}`;
 }
 
-// Hotbar shortcuts. The buildings take the number row in the order they are
-// declared; demolish takes X, wherever it happens to sit in the list.
+// Shortcuts. The buildings take the number row in the order they are declared; demolish
+// takes X and raising the keep K.
 const HOTKEYS = (() => {
   const row = '1234567890qwe';
   const map = {};
   let n = 0;
-  for (const key of Object.keys(BUILD)) map[key] = key === 'demolish' ? 'x' : row[n++];
+  for (const key of Object.keys(BUILD)) map[key] = key === 'demolish' ? 'x' : key === 'keep' ? 'k' : row[n++];
   return map;
 })();
 
-const PALETTE_GROUPS = [['defence', 'Defence'], ['village', 'Village'], ['tool', null]];
+// what a tool costs now: the keep's next level, or a building's price
+const toolCost = (key) => (key === 'keep' ? ((S().keepLvl || 1) < KEEP_LEVELS.length ? KEEP_LEVELS[S().keepLvl || 1].cost : null) : BUILD[key].cost);
+const toolLine = (key) => {
+  const b = BUILD[key], c = toolCost(key);
+  return `<b>${b.name}</b>${key === 'demolish' ? '' : c == null ? ' · as tall as it goes' : ` · ${c}g`} (${HOTKEYS[key].toUpperCase()}) · ${b.desc}`;
+};
 
+// The pieces to build stand on a tray beside the board (board3d.js). Each has a button laid
+// over it for the keyboard, carrying its price.
 function renderPalette() {
+  const keys = Object.keys(BUILD);
+  board.setTray(keys, tool);
   const host = $('palette');
   host.innerHTML = '';
-  for (const [cat, label] of PALETTE_GROUPS) {
-    const keys = Object.keys(BUILD).filter((k) => BUILD[k].cat === cat);
-    if (!keys.length) continue;
-    const group = el('div', 'palette-group');
-    if (label) group.appendChild(el('span', 'palette-label', label));
-    const tools = el('div', 'tools');
-    for (const key of keys) {
-      const b = BUILD[key];
-      const btn = el('button', `btn tool t-${key}${tool === key ? ' active' : ''}`);
-      btn.title = `${b.name} — ${HOTKEYS[key].toUpperCase()}`;
-      btn.innerHTML = `<span class="icon">${icon(key)}</span><span class="name">${b.name}</span>` +
-        `<span class="key">${HOTKEYS[key].toUpperCase()}</span>` +
-        `<span class="cost${key !== 'demolish' && S().gold < b.cost ? ' short' : ''}">${key === 'demolish' ? '' : `${b.cost}g`}</span>` +
-        `<span class="tool-desc"><b>${b.name}</b> &middot; ${b.desc}</span>`;
-      btn.addEventListener('click', () => {
-        tool = key;
-        renderPalette();
-        // .just-picked flashes the tool's description on a touch screen (style.css)
-        const now = document.querySelector('#palette .tool.active');
-        if (now) now.classList.add('just-picked');
-        if (armed >= 0) armCell(armed);
-      });
-      tools.appendChild(btn);
-    }
-    group.appendChild(tools);
-    host.appendChild(group);
+  for (const key of keys) {
+    const b = BUILD[key];
+    const c = toolCost(key);
+    const btn = el('button', `piece tool t-${key}${tool === key ? ' active' : ''}`);
+    btn.setAttribute('aria-label', `${b.name}${key === 'demolish' ? '' : c == null ? ', at its tallest' : `, ${c} gold`}`);
+    btn.innerHTML = `<span class="cost${key !== 'demolish' && c != null && S().gold < c ? ' short' : ''}">${key === 'demolish' ? '' : c == null ? 'max' : `${c}g`}</span>`;
+    btn.addEventListener('click', () => pickTool(key));
+    btn.addEventListener('focus', () => { $('cell-hint').innerHTML = toolLine(key); });
+    host.appendChild(btn);
   }
+  layoutPieces();
   paintBuffs();
 }
 
+function pickTool(key) {
+  if (!BUILD[key]) return;
+  tool = key;
+  renderPalette();
+  $('cell-hint').innerHTML = toolLine(key);
+  if (armed >= 0) armCell(armed);
+  showPreview();
+}
+
+// What a piece on the table says when it is pointed at.
+function pointAt(thing) {
+  if (!thing) { $('cell-hint').innerHTML = '&nbsp;'; return; }
+  if (thing.tool) { $('cell-hint').innerHTML = toolLine(thing.tool); return; }
+  if (thing.purse) { $('cell-hint').innerHTML = `<b>${S().gold}g</b> in the purse · the keep pays ${game.income().total}g after this wave, and every monster killed is loot`; return; }
+  const e = ENEMIES[thing.foe];
+  const row = lineupRows().find((r) => r.type === thing.foe);
+  $('cell-hint').innerHTML = `<b>${e.name}</b>${row ? ` ×${row.count}` : ''} · ${Math.round(e.hp * hpScale(S().wave))} hp · ${e.note} · ${e.dmg} damage to the keep`;
+}
+
+// The labels on the table: a price under each piece, a count under each monster, the gold on
+// the purse. Put where the scene says those pieces are.
+function layoutPieces() {
+  const put = (node, r) => {
+    if (!node) return;
+    if (!r) { node.style.display = 'none'; return; }
+    node.style.display = '';
+    node.style.left = `${r.x}px`;
+    node.style.top = `${r.y}px`;
+    node.style.width = `${Math.max(24, r.w)}px`;
+  };
+  for (const n of $('palette').children) put(n, board.thingRect('tool', [...n.classList].find((c) => c.startsWith('t-')).slice(2)));
+  for (const n of $('lineup').children) put(n, board.thingRect('foe', n.dataset.type));
+  const pr = board.thingRect('purse');
+  const p = $('purse-lbl');
+  p.textContent = `${S().gold}g`;
+  if (pr) { p.style.left = `${pr.x}px`; p.style.top = `${pr.y}px`; }
+}
+
+// Each cell's button sits over its tile in the scene, the size of the tile's near edge; it
+// carries the tile's label, buff badges and hp bar. The scene takes the pointer; the buttons
+// are there for the keyboard (and a screen reader).
 function layoutCells() {
-  centers = cellEls.map((c) => [c.offsetLeft + c.offsetWidth / 2, c.offsetTop + c.offsetHeight / 2]);
+  board.resize();
+  layoutPieces();
+  for (let i = 0; i < cellEls.length; i++) {
+    const r = board.cellRect(i);
+    const c = cellEls[i];
+    c.style.left = `${r.x - r.w / 2}px`;
+    c.style.top = `${r.y - r.h / 2}px`;
+    c.style.width = `${r.w}px`;
+    c.style.height = `${r.h}px`;
+  }
+}
+
+// What the scene shows under the pointer (or the armed cell): a see-through copy of the
+// chosen building on an empty tile, and the ring of whatever there would shoot.
+function showPreview() {
+  const at = armed >= 0 ? armed : previewCell;
+  if (at < 0) { board.setHover(-1); board.setPreview(null, 0); return; }
+  board.setHover(previewCell);
+  const t = S().grid[at];
+  if (!t) {
+    const b = BUILD[tool];
+    const ok = b && b.cat !== 'tool' && b.cat !== 'keep';
+    board.setPreview(ok ? tool : null, ok && b.range ? game.tileStats(at, tool).range : 0);
+  } else if (t === 'castle' && tool === 'keep' && (S().keepLvl || 1) < KEEP_LEVELS.length) {
+    // the wall-walk the next level would give
+    board.setPreview(null, KEEP_LEVELS[S().keepLvl || 1].range);
+  } else {
+    const st = game.tileStats(at);
+    board.setPreview(null, st && info(t).range ? st.range : t === 'barracks' ? KNIGHT.rally : 0);
+  }
 }
 
 function renderGrid() {
@@ -197,14 +211,12 @@ function renderGrid() {
       const st = game.tileStats(i);
       if (st.power) c.classList.add('flag-sharp');
       if (st.haste) c.classList.add('flag-haste');
-      if (b.kind === 'village' && st.gold > b.gold) c.classList.add('flag-rich');
-      c.innerHTML = `<span class="icon">${icon(t)}</span>`;
-      let lbl = b.name;
-      if (b.kind === 'village') lbl = `${st.gold}g`;
-      else if (t === 'barracks') lbl = `Barracks ${'I'.repeat(st.lvl)}`;
-      else if (t === 'castle') lbl = 'The Keep';
+      // the model says what it is; the label only says what the model cannot
+      let lbl = '';
+      if (t === 'barracks') lbl = 'I'.repeat(st.lvl);
+      else if (t === 'castle') lbl = 'I'.repeat(S().keepLvl || 1);
       else if (t === 'gate') lbl = GATE_NAMES[i].replace('the ', '');
-      c.appendChild(el('span', 'lbl', lbl));
+      if (lbl) c.appendChild(el('span', 'lbl', lbl));
       if (isBuilding(t)) {
         const bar = el('span', 'tile-hp');
         bar.appendChild(el('i'));
@@ -212,14 +224,11 @@ function renderGrid() {
       }
     }
     if (i === armed) c.classList.add('armed');
+    const [x, y] = coords(i);
+    c.setAttribute('aria-label', `${t ? info(t).name : 'Open ground'}, column ${x + 1}, row ${y + 1}`);
     c.addEventListener('pointerdown', (e) => { lastPointer = e.pointerType; });
-    c.addEventListener('click', () => {
-      if (lastPointer === 'touch' && armed !== i) { armCell(i); return; }
-      armCell(-1);
-      onCell(i);
-    });
-    c.addEventListener('mouseenter', () => { previewCell = i; hoverCell(i); paintBuffs(); });
-    c.addEventListener('mouseleave', () => { if (previewCell === i) previewCell = -1; $('cell-hint').innerHTML = '&nbsp;'; paintBuffs(); });
+    c.addEventListener('click', () => { cellTap(i, lastPointer); lastPointer = 'mouse'; });
+    c.addEventListener('focus', () => { previewCell = i; hoverCell(i); paintBuffs(); showPreview(); });
     host.appendChild(c);
     cellEls.push(c);
   }
@@ -227,20 +236,25 @@ function renderGrid() {
   renderPath();
   renderTileHp();
   paintBuffs();
+  showPreview();
   renderUnits();
   const built = s.grid.filter(isBuilding).length;
   const k = game.knights.length;
-  $('capacity').textContent = `${built} tile${built === 1 ? '' : 's'} · ${game.income().total}g a wave · ${k} knight${k === 1 ? '' : 's'}`;
+  $('capacity').textContent = `${built} defence${built === 1 ? '' : 's'} · the keep pays ${game.income().total}g a wave · ${k} knight${k === 1 ? '' : 's'}`;
 }
 
+// The roads are painted into the scene's grass along the flow; a building on one is the tile
+// the horde will batter through, and gets a red edge.
 function renderPath() {
   const on = game.pathCells();
+  const bash = new Set();
   for (let i = 0; i < W * H; i++) {
-    const c = cellEls[i];
     const t = S().grid[i];
-    c.classList.toggle('path', on.has(i) && !isBuilding(t));
-    c.classList.toggle('path-bash', on.has(i) && isBuilding(t));
+    if (on.has(i) && isBuilding(t)) bash.add(i);
+    cellEls[i].classList.toggle('path', on.has(i) && !isBuilding(t));
+    cellEls[i].classList.toggle('path-bash', on.has(i) && isBuilding(t));
   }
+  board.setBoard(S(), game.flow.next, on, bash);
 }
 
 function renderTileHp() {
@@ -308,8 +322,7 @@ function hoverCell(i) {
     const b = info(t);
     const st = game.tileStats(i);
     const bits = [];
-    if (b.kind === 'village') bits.push(`earns ${st.gold}g a wave`);
-    if (b.kind === 'defence') bits.push(`${st.dmg.toFixed(0)} damage every ${st.rate.toFixed(1)}s, range ${b.range}`);
+    if (b.kind === 'defence') bits.push(`${st.dmg.toFixed(0)} damage every ${st.rate.toFixed(1)}s, range ${+st.range.toFixed(1)}`);
     if (t === 'barracks') {
       bits.push(`level ${st.lvl} · ${st.squad} knights with ${st.hp} hp, ${st.dmg.toFixed(0)} damage every ${st.rate.toFixed(1)}s, rally ${KNIGHT.rally} tiles`);
       if (st.lvl < MAX_LEVEL) bits.push(`click with the Barracks tool to upgrade for ${UPGRADE_COST[st.lvl]}g`);
@@ -319,15 +332,21 @@ function hoverCell(i) {
     const gives = game.givesTo(i, t);
     if (gives.length) bits.push(`boosting ${gives.join(', ')}`);
     if (t === 'gate') bits.push(`the horde arrives by ${GATE_NAMES[i]}`);
-    if (t === 'castle') bits.push('hold it or the game ends');
+    if (t === 'castle') {
+      const kl = S().keepLvl || 1;
+      bits.push(`level ${kl} of ${KEEP_LEVELS.length}`);
+      if (kl < KEEP_LEVELS.length) bits.push(`raise it with the Raise the Keep tool (K) for ${KEEP_LEVELS[kl].cost}g: ${KEEP_LEVELS[kl].hp} walls, ${KEEP_LEVELS[kl].dmg} damage`);
+      bits.push('hold it or the game ends');
+    }
     msg = `<b>${b.name}</b>${bits.length ? ' · ' + bits.join(' · ') : ''}`;
   } else if (tool === 'demolish') {
     msg = 'Nothing to demolish here.';
+  } else if (tool === 'keep') {
+    msg = 'Click <b>the keep</b> to raise it a level.';
   } else {
     const b = BUILD[tool];
     const st = game.tileStats(i, tool);
     const bits = [];
-    if (b.kind === 'village') bits.push(`would earn ${st.gold}g a wave`);
     if (st.got.length) bits.push(...st.got);
     const gives = game.givesTo(i, tool);
     if (gives.length) bits.push(`would boost ${gives.join(', ')}`);
@@ -340,15 +359,26 @@ function hoverCell(i) {
 function armCell(i) {
   if (armed >= 0 && cellEls[armed]) cellEls[armed].classList.remove('armed');
   armed = i;
-  if (i < 0) return;
+  board.setArmed(i);
+  if (i < 0) { showPreview(); return; }
   cellEls[i].classList.add('armed');
   previewCell = i;
   hoverCell(i);
   paintBuffs();
+  showPreview();
   const t = S().grid[i];
-  const verb = !t ? (tool === 'demolish' ? '' : 'build') : tool === 'demolish' ? 'demolish'
-    : (t === 'barracks' && tool === 'barracks') ? 'upgrade' : '';
+  const verb = !t ? (tool === 'demolish' || tool === 'keep' ? '' : 'build') : tool === 'demolish' ? 'demolish'
+    : (t === 'barracks' && tool === 'barracks') ? 'upgrade' : (t === 'castle' && tool === 'keep') ? 'raise the keep' : '';
   if (verb) $('cell-hint').innerHTML += ` · <b>tap again to ${verb}</b>`;
+}
+
+// A finger has no hover: on a touch screen the first tap on a cell arms it (the hint and the
+// preview), and a second tap on the same cell builds. A mouse builds on one click.
+function cellTap(i, pointerType) {
+  // a piece carried off the tray and let go over a tile is built there, finger or not
+  if (pointerType === 'touch' && armed !== i) { armCell(i); return; }
+  armCell(-1);
+  onCell(i);
 }
 
 function onCell(i) {
@@ -362,6 +392,33 @@ function onCell(i) {
 
 function flash(id, msg) { $(id).innerHTML = msg; }
 
+// The next wave as rows of { type, count }: between waves the whole wave to come, during one
+// what is still to march out of the gates.
+function lineupRows() {
+  const sm = game.sim;
+  if (!sm) return waveSummary(S().wave);
+  const counts = {};
+  for (const q of sm.queue) counts[q.type] = (counts[q.type] || 0) + 1;
+  return sm.preview.filter((r) => counts[r.type]).map((r) => ({ type: r.type, count: counts[r.type], hp: r.hp }));
+}
+let lineupKey = '';
+function renderLineup() {
+  const rows = lineupRows();
+  board.setLineup(rows);
+  const key = rows.map((r) => r.type + r.count).join();
+  if (key === lineupKey) return;
+  lineupKey = key;
+  const host = $('lineup');
+  host.innerHTML = '';
+  for (const r of rows) {
+    const n = el('span', `foe-count e-${r.type}`, `&times;${r.count}`);
+    n.dataset.type = r.type;
+    n.title = ENEMIES[r.type].name;
+    host.appendChild(n);
+  }
+  layoutPieces();
+}
+
 function tallyText() {
   const sm = game.sim;
   return `${sm.slain} slain · ${sm.leaked} reached the keep${sm.knightsFallen ? ` · ${sm.knightsFallen} knights down` : ''}${sm.lost.length ? ` · lost ${sm.lost.length}` : ''}`;
@@ -370,166 +427,63 @@ function tallyText() {
 function renderWave() {
   const s = S();
   const sm = game.sim;
-  const host = $('guests');
-  host.innerHTML = '';
   const n = s.wave;
-  if (sm) {
-    $('guest-count').textContent = `${sm.enemies.length} on the field, ${sm.queue.length} to come`;
-    for (const row of sm.preview) {
-      const card = el('div', `guest e-${row.type}`);
-      card.innerHTML = `<div class="row"><span class="name">${portrait(row.type)} ${ENEMIES[row.type].name}</span><span class="tier">&times;${row.count}</span></div>`;
-      host.appendChild(card);
-    }
-    const tally = el('div', 'guest tally');
-    tally.innerHTML = `<div class="line">${tallyText()}</div>`;
-    host.appendChild(tally);
-  } else {
-    const rows = waveSummary(n);
-    const total = rows.reduce((a, r) => a + r.count, 0);
-    $('guest-count').textContent = `wave ${n} · ${total} monsters`;
-    for (const row of rows) {
-      const e = ENEMIES[row.type];
-      const card = el('div', `guest e-${row.type}`);
-      card.innerHTML = `<div class="row"><span class="name">${portrait(row.type)} ${e.name}</span><span class="tier">&times;${row.count}</span></div>` +
-        `<div class="line">${row.hp} hp · ${e.note} · ${e.dmg} damage to the keep</div>`;
-      host.appendChild(card);
-    }
-  }
+  renderLineup();
   const btn = $('btn-night');
   btn.disabled = !!sm || s.fallen;
-  btn.textContent = sm ? `Wave ${n} in progress…` : `Sound the alarm: wave ${n}`;
+  // the wave number is the part a phone drops (style.css); the top bar has it anyway
+  btn.innerHTML = sm ? `Wave ${n}<span class="wave-no"> in progress…</span>` : `Sound the alarm<span class="wave-no">: wave ${n}</span>`;
   $('btn-speed').textContent = `Speed ×${speed === 0.5 ? '½' : speed}`;
   $('btn-speed').classList.toggle('active', speed !== 1);
   const hint = $('night-hint');
   if (sm) hint.textContent = 'You can still build while they come. Knights hold monsters in place; that is when your archers earn their keep.';
-  else if (!s.grid.some(isBuilding) && n === 1) hint.textContent = 'The village is empty. Raise an archer tower and a farm, then sound the alarm. Ground monsters will stop to pillage any undefended farm, house, market, tavern or well that borders the road.';
+  else if (!s.grid.some(isBuilding) && n === 1) hint.textContent = 'The keep stands alone. Raise an archer tower by the road, then sound the alarm. Everything you earn comes from what you kill and the keep’s wage, so spend it on holding the road.';
   else if (game.sealedRoad()) hint.textContent = 'The horde will batter through the red-edged tile: every way round it is longer. Leave a road open or they will make one.';
-  else hint.textContent = `The horde follows the dotted path from the ${GATES.length} roads to the keep. Walls bend it; knights from a barracks beside it stall it; towers finish it.`;
+  else hint.textContent = `Wave ${n}: ${lineupRows().reduce((a, r) => a + r.count, 0)} monsters stand beyond the board. They follow the road from the ${GATES.length} gates to the keep. Walls bend it; knights stall it; towers finish it.`;
+  if (sm) hint.textContent = tallyText() + ' · ' + hint.textContent;
 }
 
-function renderLog(freshWave) {
-  const host = $('reviews');
-  host.innerHTML = '';
+// The chronicle: what the garrison wrote after each wave, behind the Chronicle button.
+function showLog() {
   const log = S().log;
-  if (!log.length) { host.appendChild(el('p', 'empty', 'Nothing written yet. The first goblins are on the road.')); return; }
-  for (const r of log) {
-    const row = el('div', `review${r.wave === freshWave ? ' fresh' : ''}`);
+  const rows = log.map((r) => {
     const cls = r.castleAtStart - r.castleHp >= 5 ? 'low' : (r.leaked === 0 ? 'high' : '');
-    const gain = r.bounty + r.income;
-    row.innerHTML = `<span class="stars ${cls}">Wave ${r.wave}</span>` +
+    return `<div class="review"><span class="stars ${cls}">Wave ${r.wave}</span>` +
       `<span><span class="who">${esc(r.who)}<small>${esc(r.trade)} · ${r.slain} slain${r.leaked ? `, ${r.leaked} through` : ''}${r.knightsFallen ? ` · ${r.knightsFallen} knights down` : ''}${r.lost.length ? ` · lost ${esc(r.lost.join(', '))}` : ''}</small></span> ` +
       `<span class="text">&ldquo;${esc(r.text)}&rdquo;</span></span>` +
-      `<span class="pay plus">+${gain}g</span>`;
-    host.appendChild(row);
-  }
+      `<span class="pay plus">+${r.bounty + r.income}g</span></div>`;
+  }).join('');
+  showOverlay(`<h2>Chronicle of the siege</h2>` +
+    `<div class="reviews">${rows || '<p class="empty">Nothing written yet. The first goblins are on the road.</p>'}</div>` +
+    `<button class="btn btn-primary" id="btn-log-close">Back to the walls</button>`, 'log', true);
+  $('btn-log-close').addEventListener('click', hideOverlay);
 }
 
-function renderAll(freshWave) {
+function renderAll() {
   renderTop();
   renderPalette();
   renderGrid();
   renderWave();
-  renderLog(freshWave);
 }
 
-// Live layer: enemies, knights and shots, positioned over the grid.
-function clearFx() {
-  $('fx').innerHTML = '';
-  unitEls.clear();
-  if (cellEls[CASTLE]) cellEls[CASTLE].classList.remove('hit');
-}
-
-function toPx(x, y) {
-  const cw = cellEls[0].offsetWidth;
-  const i = idx(Math.max(0, Math.min(W - 1, Math.round(x))), Math.max(0, Math.min(H - 1, Math.round(y))));
-  const [cx, cy] = centers[i];
-  const [ix, iy] = coords(i);
-  const pitch = cellEls.length > 1 ? centers[1][0] - centers[0][0] : cw;
-  return [cx + (x - ix) * pitch, cy + (y - iy) * pitch];
-}
-
-// Each live thing in the sim has an element on the fx layer; anything the sim no longer has
-// loses its element here, so the sim never has to know elements exist.
-function unitEl(key, make) {
-  let e = unitEls.get(key);
-  if (!e) { e = make(); $('fx').appendChild(e); unitEls.set(key, e); }
-  return e;
-}
-function sweep(alive) {
-  for (const [key, e] of unitEls) if (!alive.has(key)) { e.remove(); unitEls.delete(key); }
-}
-
-// Knights are drawn in and out of waves.
-function renderUnits(alive = new Set()) {
-  if (!cellEls.length) return;
-  for (const k of game.knights) {
-    const key = 'k' + k.id;
-    alive.add(key);
-    const e = unitEl(key, () => {
-      const n = el('div', 'knight');
-      n.innerHTML = `<span class="k-fig"><span class="k-helm"></span><span class="k-body"></span><span class="k-sword"></span></span><span class="k-pips"></span>`;
-      return n;
-    });
-    const [x, y] = toPx(k.x, k.y);
-    e.style.transform = `translate(${x}px, ${y}px)`;
-    e.classList.toggle('fighting', k.state === 'fight');
-    e.classList.toggle('swing', k.swing > 0);
-    e.classList.toggle('dead', k.state === 'dead');
-    e.classList.toggle('marching', k.state === 'march' || k.state === 'return');
-    e.querySelector('.k-fig').classList.toggle('flip', k.facing < 0);
-    const pips = e.querySelector('.k-pips');
-    const total = Math.ceil(k.maxHp / 10);
-    if (pips.children.length !== total) { pips.innerHTML = ''; for (let p = 0; p < total; p++) pips.appendChild(el('i')); }
-    const lit = Math.ceil(k.hp / 10);
-    for (let p = 0; p < total; p++) pips.children[p].classList.toggle('on', p < lit);
-  }
-  if (!game.sim) sweep(alive);
+// Enemies, knights and shots are models in the scene; it keeps one for each live thing in the
+// sim and lets go of any the sim no longer has.
+function renderUnits() {
+  board.sync(game.sim, game.knights);
 }
 
 function renderSim() {
   const sm = game.sim;
-  const cw = cellEls[0].offsetWidth;
-  if (Math.abs(centers[0][0] - cw / 2 - cellEls[0].offsetLeft) > 1) layoutCells();
-  const alive = new Set();
-  for (const e of sm.enemies) {
-    const key = 'e' + e.id;
-    alive.add(key);
-    const n = unitEl(key, () => {
-      const m = el('div', `enemy e-${e.type}${e.flying ? ' flying' : ''}`);
-      m.innerHTML = `<span class="e-icon">${sprite(e.type)}</span><span class="e-hp"><i></i></span>`;
-      return m;
-    });
-    const [x, y] = toPx(e.x, e.y);
-    n.style.transform = `translate(${x}px, ${y}px)`;
-    n.classList.toggle('attacking', e.attacking && !e.blocked);
-    n.classList.toggle('fighting', e.blocked);
-    const pile = e.pile > 0;
-    if (pile !== n.classList.contains('pile')) {
-      n.classList.toggle('pile', pile);
-      n.querySelector('.e-icon').innerHTML = pile ? '🦴' : sprite(e.type);
-    }
-    n.querySelector('i').style.width = `${Math.max(0, e.hp / e.maxHp) * 100}%`;
-  }
-  for (const p of sm.shots) {
-    const key = 's' + p.id;
-    alive.add(key);
-    const n = unitEl(key, () => el('div', `shot ${p.kind}`));
-    const k = Math.min(1, p.t / p.dur);
-    const [x, y] = toPx(p.x0 + (p.x1 - p.x0) * k, p.y0 + (p.y1 - p.y0) * k);
-    const ang = Math.atan2(p.y1 - p.y0, p.x1 - p.x0);
-    n.style.transform = `translate(${x}px, ${y}px) rotate(${ang}rad)`;
-  }
-  renderUnits(alive);
-  sweep(alive);
   renderTileHp();
-  if (castleFlash > 0) { cellEls[CASTLE].classList.add('hit'); castleFlash -= 0.016; }
-  else cellEls[CASTLE].classList.remove('hit');
   const s = S();
   $('stat-gold').textContent = `${s.gold}g`;
-  $('stat-castle').innerHTML = `${s.castleHp} / ${CASTLE_HP}<span class="hp-bar"><i style="width:${(s.castleHp / CASTLE_HP) * 100}%"></i></span>`;
-  $('guest-count').textContent = `${sm.enemies.length} on the field, ${sm.queue.length} to come`;
-  const tally = $('guests').querySelector('.tally .line');
-  if (tally) tally.textContent = tallyText();
+  $('stat-castle').innerHTML = `${s.castleHp} / ${keepMax(s)}<span class="hp-bar"><i style="width:${(s.castleHp / keepMax(s)) * 100}%"></i></span>`;
+  board.setPurse(s.gold);
+  $('purse-lbl').textContent = `${s.gold}g`;
+  renderLineup();
+  const hint = $('night-hint');
+  const t = tallyText() + ` · ${sm.enemies.length} on the field, ${sm.queue.length} to come`;
+  if (hint.textContent !== t) hint.textContent = t;
 }
 
 // ---------------------------------------------------------------------------
@@ -539,7 +493,6 @@ function startWave() {
   const r = game.startWave();
   if (!r.ok) { if (r.msg) flash('cell-hint', r.msg); return; }
   renderAll();
-  loop.start();
 }
 
 // Paused, a wave holds still where it is; the frame loop keeps drawing it.
@@ -554,24 +507,24 @@ function cycleSpeed() {
   renderWave();
 }
 
+// The scene draws every frame, wave or no wave (flags, torches, the knights at ease); the
+// wave itself only moves while it is running and not paused.
 function frame(dt) {
-  if (!game.sim) { loop.stop(); return; }
-  if (!paused && speed) game.step(dt * speed);
+  if (game.sim && !paused && speed) game.step(dt * speed);
   if (game.sim) renderSim();
+  if (board.resize() | board.moved()) layoutCells();
+  renderUnits();
+  board.frame(dt);
 }
 
 function waveEnded(entry) {
-  loop.stop();
-  clearFx();
   save.save(game.serialize());
-  renderAll(entry.wave);
+  renderAll();
   const wage = entry.from.castle || 0;
-  const fromText = Object.entries(entry.from).filter(([t]) => BUILD[t]).map(([t, g]) => `${g}g ${BUILD[t].name.toLowerCase()}${g === 1 ? '' : 's'}`).join(', ');
   showOverlay(
     `<h2>Wave ${entry.wave} ${entry.leaked ? 'weathered' : 'held'}</h2>` +
     `<div class="big">${entry.slain} slain${entry.leaked ? ` · ${entry.leaked} reached the keep` : ''}</div>` +
-    `<p>+${entry.bounty}g in loot · +${entry.income - wage}g from the village${fromText ? ` (${fromText})` : ''}` +
-    `${wage ? ` · +${wage}g the keep's wage` : ''}${entry.mended ? `<br>The masons patch the keep: +${entry.mended}` : ''}` +
+    `<p>+${entry.bounty}g in loot · +${wage}g the keep's wage${entry.mended ? `<br>The masons patch the keep: +${entry.mended}` : ''}` +
     `${entry.knightsFallen ? `<br>${entry.knightsFallen} knight${entry.knightsFallen === 1 ? '' : 's'} fell and will be back on their feet by the next wave` : ''}` +
     `${entry.lost.length ? `<br>Lost: ${entry.lost.join(', ')}` : ''}</p>` +
     `<p class="quote">&ldquo;${esc(entry.text)}&rdquo;<br><span class="muted">&mdash; ${esc(entry.who)}, ${entry.trade}</span></p>` +
@@ -582,8 +535,6 @@ function waveEnded(entry) {
 }
 
 function fell({ slain }) {
-  loop.stop();
-  clearFx();
   save.save(game.serialize());
   renderAll();
   const s = S();
@@ -613,11 +564,13 @@ function hideOverlay() { $('overlay').hidden = true; escapable = false; }
 function showHelp() {
   showOverlay(
     `<h2>How to hold the marches</h2>` +
-    `<p>The horde walks the dotted road from the three gates to <b>the keep</b> in the far corner. Lose the keep and the game is over. Every wave you hold, the keep pays a wage on top of what the village earns, and its masons patch two points of its walls.</p>` +
-    `<p>Almost everything you build boosts something beside it, and a good deal of it boosts the thing that boosts it back &mdash; a well feeds the farm, the farm supplies the tavern, the tavern fills the market, and the market pays the farm. Hover a slot in the hotbar to see what it gives and what it takes.</p>` +
+    `<p>The horde walks the road from the three gates to <b>the keep</b> in the near corner. Lose the keep and the game is over. Every monster killed is loot, every wave you hold the keep pays a wage, and its masons patch two points of its walls.</p>` +
+    `<p>Everything is on the table. The <b>pieces to build</b> stand on the tray beside the board: click one to pick it up, then click a tile to put it there, or drag it straight onto the tile. The <b>next wave</b> stands on the plank beyond the board, one figure for each kind of monster with how many are coming; point at one to read what it does. Your <b>gold</b> is the stack of coins.</p>` +
+    `<p><b>Raise the keep</b> (the keep piece on the tray, or K, then click the keep) to give it taller walls, more archers and a higher wall-walk: three levels above the first, each dearer than the last.</p>` +
     `<p><b>Walls</b> bend the road the long way round. <b>Towers</b>, <b>ballistae</b> and <b>mage towers</b> shoot what walks past. A <b>barracks</b> sends knights out to hold monsters still, which is when your archers earn their keep &mdash; click a barracks with the barracks tool again to upgrade it.</p>` +
     `<p>Seal every road and the horde will simply batter through the red-edged tile instead. Leave them a way in and make it a long one.</p>` +
-    `<p>Everything on the hotbar is either <b>Defence</b> &mdash; walls, towers, ballistae, the mage tower, the barracks, the smithy and the chapel &mdash; or <b>Village</b> &mdash; the farm, tavern, house, market and well, the goldmakers. Ground monsters only want the keep, but anything of yours that borders the road they will stop and pillage. Burn a building and you simply build it again; losing the keep is the only defeat. Turn on <b>Buffs</b> in the top bar to see, on every tile, what its neighbours already give it, and hover a bare tile with a building chosen to preview what that spot would hand to the tiles beside it.</p>` +
+    `<p>The <b>smithy</b> sharpens the blades of the towers, barracks and keep beside it, and the <b>chapel</b> puts heart into the knights and the keep. Towers beside towers see further. Turn on <b>Buffs</b> in the top bar to see what each tile already gets from its neighbours, and hover a bare tile with a building chosen to preview what it would hand to the tiles beside it. A building the horde batters down can be built again; losing the keep is the only defeat.</p>` +
+    `<p><b>The view:</b> scroll the mouse wheel to zoom in and out, and drag with the wheel held down (or the left button) to look around. On a touch screen, drag one finger to look around and pinch to zoom. Scroll all the way out to see the whole board again.</p>` +
     `<p><b>Keys:</b> ${Object.entries(HOTKEYS).map(([k, ch]) => `${ch.toUpperCase()} ${BUILD[k].name}`).join(' &middot; ')} &middot; Space sounds the alarm &middot; S cycles speed (×1, ×2, ×½).</p>` +
     `<button class="btn btn-primary" id="btn-help-close">Back to the walls</button>`,
     'help', true);
@@ -625,10 +578,8 @@ function showHelp() {
 }
 
 function newGame() {
-  loop.stop();
   game.newGame(takeSeed());
   writeSeed(game.state.seed);
-  clearFx();
   tool = 'wall';
   previewCell = -1;
   save.save(game.serialize());
@@ -638,6 +589,7 @@ function newGame() {
 $('btn-night').addEventListener('click', startWave);
 $('btn-speed').addEventListener('click', () => { cycleSpeed(); });
 $('btn-help').addEventListener('click', showHelp);
+$('btn-log').addEventListener('click', showLog);
 $('btn-buffs').addEventListener('click', () => {
   showBuffs = !showBuffs;
   $('btn-buffs').classList.toggle('active', showBuffs);
@@ -652,7 +604,7 @@ window.addEventListener('keydown', (ev) => {
   if (!$('overlay').hidden) { if (ev.key === 'Escape' && escapable) hideOverlay(); return; }
   const k = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key;
   const pick = Object.keys(HOTKEYS).find((t) => HOTKEYS[t] === k);
-  if (pick) { tool = pick; renderPalette(); ev.preventDefault(); return; }
+  if (pick) { pickTool(pick); ev.preventDefault(); return; }
   // Space would also re-trigger whichever button still has focus.
   if (k === ' ') { ev.preventDefault(); if (document.activeElement !== $('btn-night')) startWave(); return; }
   if (k === 's') { cycleSpeed(); }
@@ -664,7 +616,7 @@ $('btn-new').addEventListener('click', () => {
   hideOverlay();
   newGame();
 });
-window.addEventListener('resize', () => { layoutCells(); renderUnits(); });
+window.addEventListener('resize', () => { layoutCells(); });
 
 {
   const untouched = S().wave === 1 && !S().grid.some(isBuilding);
@@ -676,6 +628,7 @@ window.addEventListener('resize', () => { layoutCells(); renderUnits(); });
 }
 save.save(game.serialize());
 renderAll();
+loop.start();
 if (pendingSeed != null) flash('cell-hint', 'That link is somebody else&rsquo;s waves. <b>New keep</b> plays it; yours carries on until then.');
 if (S().fallen) {
   showOverlay(`<h2>The keep has fallen</h2><div class="big">Wave ${S().wave}</div><p>Best stand: wave ${S().best}.</p>` +
@@ -693,5 +646,7 @@ expose('__hollowmarch', {
   // setSpeed(0) stops the frame loop moving a wave, so a test can step it by hand
   step: (sec) => { for (let t = 0; t < sec && game.sim; t += SUBSTEP) game.stepSim(SUBSTEP); },
   income: () => game.income(), waveComposition, BUILD, ENEMIES, CASTLE, GATES,
+  scene: () => board.count(), cellRect: (i) => board.cellRect(i), view: () => board.view(),
+  thingRect: (kind, key) => board.thingRect(kind, key), layout: () => board.layout(), tool: () => tool,
   text: () => JSON.stringify({ wave: S().wave, gold: S().gold, keep: S().castleHp, fallen: S().fallen, live: game.sim ? game.sim.enemies.length : null }),
 });

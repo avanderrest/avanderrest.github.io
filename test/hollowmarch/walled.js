@@ -19,7 +19,6 @@ return (() => {
   s().gold = 5000;
 
   K.place(5, 5, 'tower');
-  K.place(1, 4, 'farm');
   const walls = [[6, 7], [7, 6], [6, 6]];            // both cells touching the keep, and the corner
   for (const [x, y] of walls) K.place(x, y, 'wall');
   const sealed = walls.every(([x, y]) => s().grid[y * W + x] === 'wall');

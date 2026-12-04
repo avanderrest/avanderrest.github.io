@@ -98,6 +98,10 @@ not in `notes/`, once it is general enough to use twice.
   `the-garden-shed/` is 3D since 2026-12-04 (the garden, shed and stall one three.js scene along a lane):
   it adds `models.js` (every model in code; her painted stems are only on the packets and in the sheets)
   and vendors its own three.js in `vendor/three/`, the same files as Hearthvale's.
+  `hollowmarch/` (a three.js diorama since 2026-12-04) adds `board3d.js` (the scene, camera and
+  picking), `models.js` (the buildings) and `monsters.js` (the horde and knights), all built in
+  code, and vendors its own three.js in `vendor/three/`. Since 2026-12-04 it has no hotbar or
+  rails: the build pieces, the next wave and the gold stand on the table round the board.
   `reedwater/` (a one-person cosy life sim, tent to cabin, on a Willow Mere-sized lake rowed one oar
   at a time, with its litter, lost young and tangled birds, 2026-12-04; it replaced Driftwood Lake
   outright the same day, folder deleted, its saves not carried) adds `content.js` (items, recipes,

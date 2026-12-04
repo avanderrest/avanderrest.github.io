@@ -10,8 +10,8 @@ import { mulberry32 } from '../../lib/rng.js';
 const order = (g) => g.sim.queue.map((q) => q.type).join(',');
 function playTo(g, n) { while (g.state.wave < n) { g.startWave(); while (g.sim) g.step(1); } }
 function village(g, spots) { g.state.gold = 2000; for (const [x, y, t] of spots) g.place(y * W + x, t); }
-const A = [[6, 6, 'tower'], [5, 7, 'tower'], [1, 4, 'farm'], [2, 4, 'well']];
-const B = [[6, 6, 'tower'], [1, 4, 'farm'], [4, 6, 'wall'], [5, 5, 'barracks'], [2, 5, 'tower']];
+const A = [[6, 6, 'tower'], [5, 7, 'tower'], [1, 4, 'smithy'], [2, 4, 'mage']];
+const B = [[6, 6, 'tower'], [1, 4, 'chapel'], [4, 6, 'wall'], [5, 5, 'barracks'], [2, 5, 'tower']];
 
 export default function () {
   const bad = [], out = [];

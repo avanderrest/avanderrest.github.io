@@ -285,6 +285,32 @@ export default {
   },
 
   // ---------- Glowbound (Wax & Wane until 2026-12-04): one word of glowing wax over a warm cave ----------
+  // ---------- Hollowmarch: banner-gold capitals over a dusk sky, the table of the siege below ----------
+  'hollowmarch': {
+    fonts: ['900 100px Cinzel'],
+    async draw(host, { plate }) {
+      img(host, plate(), 'left:0;top:0;width:100%;height:100%;object-fit:cover;filter:saturate(1.06)');
+      // dusk over the table: night blue at the top, a last warm band, then the table itself
+      box(host, 'inset:0;background:linear-gradient(180deg,#141b33 0%,rgba(28,34,66,.96) 15%,rgba(74,48,58,.78) 25%,rgba(120,70,50,.25) 33%,rgba(0,0,0,0) 40%,rgba(0,0,0,0) 86%,rgba(16,10,6,.6) 100%)');
+      const svg = sheet(host);
+      const r = rand(17);
+      let sky = '';
+      for (let i = 0; i < 46; i++) sky += `<circle cx="${(r() * 720).toFixed(0)}" cy="${(r() * 200).toFixed(0)}" r="${(0.6 + r() * 1.6).toFixed(1)}" fill="#fff4d6" opacity="${(0.35 + r() * 0.6).toFixed(2)}"/>`;
+      // a crescent moon over the north road
+      sky += '<circle cx="612" cy="70" r="34" fill="#fff0c4" opacity=".95"/><circle cx="626" cy="60" r="31" fill="#18203c"/>';
+      svg.insertAdjacentHTML('beforeend', sky);
+      lettering(svg, {
+        text: 'HOLLOWMARCH', font: 'Cinzel', weight: 900, x: 360, y: 190, width: 650,
+        fill: ['#fff3c2', '#ffc85c', '#c9821f'],
+        outline: [[22, '#2a1408'], [10, '#8e2a22']],
+        extrude: { depth: 8, dx: 0, dy: 1, from: '#5a1a14', to: '#22100a' },
+        glow: { color: '#ffb04a', blur: 16, width: 4, passes: 1, opacity: 0.45 },
+        shadow: { dy: 6, blur: 10, color: 'rgba(0,0,0,.6)' },
+        sheen: 0.45,
+      });
+    },
+  },
+
   'glowbound': {
     fonts: ['900 100px "Fraunces Variable"', '600 30px Fredoka'],
     async draw(host, { plate }) {

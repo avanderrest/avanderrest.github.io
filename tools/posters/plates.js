@@ -175,6 +175,27 @@ module.exports = {
       return G.text();`,
     wait: 1200,
   },
+  'hollowmarch': {
+    canvas: 'canvas.board3d',
+    // the table mid-wave: towers along the roads, a wall bending them, the keep raised twice,
+    // the horde on the road and the next wave on its shelf
+    before: `const H = window.__hollowmarch;
+      document.getElementById('overlay').hidden = true;
+      H.newGame();
+      H.state().gold = 5000;
+      for (const [x, y, t] of [[5,6,'tower'],[6,6,'smithy'],[3,6,'barracks'],[4,5,'chapel'],[2,3,'wall'],[2,4,'wall'],[3,4,'wall'],[4,4,'wall'],[6,3,'ballista'],[1,5,'mage'],[6,1,'tower'],[5,3,'tower'],[1,2,'tower']]) H.place(x, y, t);
+      H.place(7, 7, 'keep'); H.place(7, 7, 'keep');
+      H.state().gold = 640;`,
+    drive: `const H = window.__hollowmarch;
+      // the scene's canvas is see-through over the page's wooden table, which the plate hides:
+      // lay the wood under the canvas itself
+      document.querySelector('canvas.board3d').style.background = 'url(assets/ui/wood.jpg) 0 0 / 530px 124px repeat';
+      H.setSpeed(0); H.state().wave = 10; H.startWave(); H.step(13); H.setSpeed(0.0001);
+      document.getElementById('overlay').hidden = true;
+      ${tick(1200)}
+      return H.text();`,
+    wait: 400,
+  },
   'glowbound': {
     canvas: '#screen',
     // Thorns: a grown blob drifting in the big right-hand cave, cold rock, a drip, lava and the glow
