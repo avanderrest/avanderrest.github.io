@@ -9,7 +9,8 @@
     {"game": "willow-mere", "title": "Willowmere"},
     {"game": "donut-works", "title": "Donut Works"},
     {"game": "wax-and-wane", "title": "Wax & Wane"},
-    {"game": "backing-band", "title": "Backing Band"}
+    {"game": "backing-band", "title": "Backing Band"},
+    {"game": "driftwood-lake", "title": "Driftwood Lake"}
   ],
   "toys": [
     {"toy": "garden", "title": "Paper Garden", "line": "tap to plant a flower"},

@@ -364,4 +364,34 @@ export default {
       line(host, 'pictures drawn by rules', `top:262px;font:500 21px "Syne Variable";letter-spacing:.3em;text-transform:uppercase;color:${ink}`);
     },
   },
+
+  // ---------- Driftwood Lake: a cosy golden-hour sky, soft serif over a ukulele-script Lake ----------
+  'driftwood-lake': {
+    fonts: ['900 100px "Fraunces Variable"', '100px "Mr Dafoe"', '600 30px Fredoka'],
+    async draw(host, { plate }) {
+      img(host, plate(), 'left:0;top:0;width:100%;height:100%;object-fit:cover;filter:saturate(1.08) sepia(.08)');
+      box(host, 'inset:0;background:linear-gradient(180deg,#f6c98f 0%,rgba(246,201,143,.92) 20%,rgba(246,201,143,.55) 31%,rgba(246,201,143,0) 40%,rgba(0,0,0,0) 86%,rgba(70,40,20,.35) 100%)');
+      const svg = sheet(host);
+      // a low sun behind the title, and a few birds
+      svg.insertAdjacentHTML('beforeend', `<defs><radialGradient id="dlsun" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#fff4d0"/><stop offset=".6" stop-color="#ffd27a" stop-opacity=".8"/><stop offset="1" stop-color="#ffb35a" stop-opacity="0"/></radialGradient></defs>
+        <circle cx="520" cy="120" r="120" fill="url(#dlsun)"/>
+        <g fill="none" stroke="#6b3f24" stroke-width="3" stroke-linecap="round">
+          <path d="M 120 70 q 10 -10 20 0 q 10 -10 20 0"/><path d="M 170 100 q 7 -7 14 0 q 7 -7 14 0"/><path d="M 600 270 q 8 -8 16 0 q 8 -8 16 0"/></g>`);
+      const soft = "'SOFT' 100, 'WONK' 1, 'opsz' 144";
+      lettering(svg, {
+        text: 'Driftwood', font: 'Fraunces Variable', weight: 900, variation: soft, x: 360, y: 160, width: 600,
+        fill: ['#fff7e6', '#ffe0a8', '#e8a35a'],
+        outline: [[22, '#fff1d8'], [12, '#5a3216']],
+        extrude: { depth: 9, dx: 0, dy: 1, from: '#5a3216', to: '#2e170a' },
+        shadow: { dy: 6, blur: 10, color: 'rgba(60,30,10,.4)' },
+        sheen: 0.4,
+      });
+      lettering(svg, {
+        text: 'Lake', font: 'Mr Dafoe', x: 380, y: 262, size: 150,
+        fill: '#2f6f86', outline: [[14, '#fff1d8']],
+        shadow: { dy: 4, blur: 8, color: 'rgba(30,40,50,.35)' },
+      });
+      line(host, 'from a tent to a home by the water', 'top:292px;font:600 28px Fredoka;color:#5a3216;letter-spacing:.02em');
+    },
+  },
 };

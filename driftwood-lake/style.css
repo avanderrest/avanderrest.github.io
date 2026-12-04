@@ -1,0 +1,216 @@
+/* Driftwood Lake — the lake fills the page under the topbar. Needs sit bottom left, the mood
+   top right, the queue top left, the menus bottom right; a panel (pack, build, cook, the
+   laptop, the stall) slides up from the bottom, and a tap opens a little menu where you tapped. */
+
+:root {
+  --paper: #fbf5ea;
+  --paper-2: #f3e9d6;
+  --edge: #e0d2b8;
+  --ink: #3b2f26;
+  --ink-soft: #7d6a58;
+  --card: rgba(251, 245, 234, 0.94);
+  --accent: #c8653d;
+  --accent-dark: #a24e2c;
+  --moss: #5f8a45;
+  --lake: #3f7f95;
+  --gold: #e0a83a;
+  --bad: #c8453d;
+  --radius: 14px;
+  --font: "Nunito", ui-rounded, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --hand: "Caveat", "Segoe Print", cursive;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: #f3d9b8;
+  color: var(--ink);
+  font-family: var(--font);
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+/* ---------- topbar ---------- */
+.topbar {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px;
+  padding: 7px 12px; background: var(--paper); border-bottom: 1px solid var(--edge); flex: 0 0 auto;
+}
+.topbar h1 { margin: 0; font-family: var(--hand); font-size: 1.7rem; font-weight: 600; line-height: 1; color: var(--accent-dark); }
+.topbar .home { color: var(--ink); text-decoration: none; font-size: 1.2rem; padding: 2px 8px; border-radius: 8px; }
+.topbar .home:hover { background: var(--edge); }
+.dl-clock { font-variant-numeric: tabular-nums; color: var(--ink-soft); font-size: 0.95rem; }
+.dl-money { font-weight: 800; color: var(--moss); font-variant-numeric: tabular-nums; }
+.spacer { flex: 1 1 auto; }
+.tiny {
+  font: inherit; font-size: 0.88rem; color: var(--ink); background: #fff;
+  border: 1px solid var(--edge); border-radius: 999px; padding: 4px 11px; cursor: pointer;
+}
+.tiny:hover { background: #fff8ea; }
+.tiny[aria-pressed="false"] { opacity: 0.6; }
+.short { display: none; }
+@media (max-width: 700px) {
+  .long { display: none; }
+  .short { display: inline; }
+  .topbar h1 { font-size: 1.35rem; }
+  #btn-new { display: none; }
+}
+
+/* ---------- stage ---------- */
+.stage { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; }
+#screen { display: block; width: 100%; height: 100%; touch-action: none; outline: none; }
+.dl-oops { position: absolute; inset: 30% 10% auto; background: var(--card); padding: 16px; border-radius: var(--radius); text-align: center; }
+
+.dl-btn {
+  font: inherit; font-weight: 700; color: var(--ink); background: var(--paper);
+  border: 1px solid var(--edge); border-radius: 12px; padding: 7px 12px; cursor: pointer;
+  box-shadow: 0 2px 0 var(--edge);
+}
+.dl-btn:hover { background: #fffaf0; }
+.dl-btn:disabled { opacity: 0.5; cursor: default; }
+.dl-btn.on { background: var(--accent); color: #fff; border-color: var(--accent-dark); box-shadow: 0 2px 0 var(--accent-dark); }
+
+/* the queue: what Wes will do next */
+.dl-queue {
+  position: absolute; left: 10px; top: 10px; margin: 0; padding: 0; list-style: none;
+  display: flex; gap: 6px; flex-wrap: wrap; max-width: min(60vw, 520px); pointer-events: none;
+}
+.dl-queue li {
+  pointer-events: auto; background: var(--card); border: 1px solid var(--edge); border-radius: 12px;
+  padding: 5px 10px 5px 8px; font-size: 0.85rem; display: flex; align-items: center; gap: 6px; cursor: pointer;
+  box-shadow: 0 2px 6px rgba(60, 40, 20, 0.12);
+}
+.dl-queue li.now { border-color: var(--accent); background: #fff4e6; font-weight: 700; }
+.dl-queue li .x { color: var(--ink-soft); font-size: 0.8rem; }
+.dl-queue li:hover .x { color: var(--bad); }
+.dl-queue .bar { width: 46px; height: 5px; border-radius: 3px; background: var(--edge); overflow: hidden; }
+.dl-queue .bar i { display: block; height: 100%; background: var(--accent); }
+
+/* mood, top right */
+.dl-mood {
+  position: absolute; right: 10px; top: 10px; background: var(--card); border: 1px solid var(--edge);
+  border-radius: var(--radius); padding: 8px 12px; min-width: 170px; max-width: 240px; font-size: 0.85rem;
+  box-shadow: 0 2px 8px rgba(60, 40, 20, 0.12);
+}
+.dl-mood .face { font-size: 1.5rem; vertical-align: middle; }
+.dl-mood b { font-size: 1rem; }
+.dl-mood .wx { float: right; font-size: 1.2rem; }
+.dl-mood ul { list-style: none; margin: 6px 0 0; padding: 0; color: var(--ink-soft); }
+.dl-mood li { display: flex; justify-content: space-between; gap: 8px; }
+.dl-mood li .pos { color: var(--moss); font-weight: 700; }
+.dl-mood li .neg { color: var(--bad); font-weight: 700; }
+
+/* needs, bottom left */
+.dl-needs {
+  position: absolute; left: 10px; bottom: 10px; background: var(--card); border: 1px solid var(--edge);
+  border-radius: var(--radius); padding: 8px 10px; display: grid; grid-template-columns: repeat(2, 132px); gap: 5px 12px;
+  box-shadow: 0 2px 8px rgba(60, 40, 20, 0.12);
+}
+.dl-need { display: grid; grid-template-columns: 22px 1fr; align-items: center; gap: 6px; font-size: 0.78rem; }
+.dl-need .ic { font-size: 1rem; text-align: center; }
+.dl-need .lab { display: flex; justify-content: space-between; color: var(--ink-soft); }
+.dl-need > span:last-child { display: block; min-width: 0; }
+.dl-need .lab { display: flex; }
+.dl-need .meter { display: block; height: 8px; border-radius: 4px; background: #e9dfcc; overflow: hidden; margin-top: 2px; }
+.dl-need .meter i { display: block; height: 100%; border-radius: 4px; background: var(--moss); transition: width 0.3s; }
+.dl-need.mid .meter i { background: var(--gold); }
+.dl-need.low .meter i { background: var(--bad); }
+.dl-need.low .ic { animation: dl-throb 1s infinite; }
+@keyframes dl-throb { 50% { transform: scale(1.25); } }
+
+/* the dock of menus, bottom right */
+.dl-dock { position: absolute; right: 10px; bottom: 10px; display: flex; gap: 8px; }
+.dl-dock .dl-btn { font-size: 1rem; padding: 9px 14px; }
+
+/* the tap menu, Sims style: a little stack of choices where you tapped */
+.dl-menu {
+  position: absolute; z-index: 20; min-width: 200px; max-width: 290px; background: var(--card);
+  border: 1px solid var(--edge); border-radius: var(--radius); padding: 6px; box-shadow: 0 6px 22px rgba(60, 40, 20, 0.25);
+}
+.dl-menu h3 { margin: 2px 6px 6px; font-size: 0.85rem; color: var(--ink-soft); font-weight: 700; }
+.dl-menu button {
+  display: block; width: 100%; text-align: left; font: inherit; font-weight: 700; font-size: 0.92rem;
+  background: transparent; border: 0; border-radius: 10px; padding: 8px 10px; cursor: pointer; color: var(--ink);
+}
+.dl-menu button:hover, .dl-menu button:focus-visible { background: #fbe7d3; outline: none; }
+.dl-menu button[aria-disabled="true"] { color: var(--ink-soft); font-weight: 500; cursor: default; }
+.dl-menu button[aria-disabled="true"]:hover { background: transparent; }
+.dl-menu button small { display: block; font-weight: 500; color: var(--ink-soft); font-size: 0.78rem; }
+
+/* panels slide up from the bottom */
+.dl-panel {
+  position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 15;
+  width: min(640px, calc(100% - 20px)); max-height: min(70%, 560px); overflow: auto;
+  background: var(--card); border: 1px solid var(--edge); border-radius: 18px; padding: 12px 14px 14px;
+  box-shadow: 0 8px 30px rgba(60, 40, 20, 0.28);
+}
+.dl-panel header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.dl-panel h2 { margin: 0; font-family: var(--hand); font-size: 1.7rem; font-weight: 600; color: var(--accent-dark); flex: 1; }
+.dl-panel .close { font-size: 1rem; }
+.dl-panel h4 { margin: 10px 0 4px; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-soft); }
+.dl-panel p { margin: 4px 0; font-size: 0.9rem; }
+.dl-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.dl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.dl-card {
+  display: flex; gap: 8px; align-items: flex-start; text-align: left; font: inherit; color: var(--ink);
+  background: #fff; border: 1px solid var(--edge); border-radius: 12px; padding: 7px 8px; cursor: pointer;
+}
+.dl-card:hover { background: #fff8ec; }
+.dl-card[aria-disabled="true"] { opacity: 0.55; cursor: default; }
+.dl-card .ic { font-size: 1.4rem; line-height: 1; }
+.dl-card b { display: block; font-size: 0.88rem; }
+.dl-card small { display: block; color: var(--ink-soft); font-size: 0.75rem; }
+.dl-card small .no { color: var(--bad); }
+.dl-card small .yes { color: var(--moss); }
+.dl-card .n { margin-left: auto; font-weight: 800; color: var(--ink-soft); }
+.dl-card.fine { border-color: var(--gold); box-shadow: inset 0 0 0 1px var(--gold); }
+.dl-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.dl-goal { display: flex; gap: 8px; font-size: 0.9rem; padding: 3px 0; }
+.dl-goal.done { color: var(--ink-soft); text-decoration: line-through; }
+.dl-note { font-family: var(--hand); font-size: 1.2rem; color: var(--accent-dark); }
+
+/* reel! */
+.dl-reel {
+  position: absolute; left: 50%; bottom: 22%; transform: translateX(-50%); z-index: 12;
+  font: inherit; font-weight: 800; font-size: 1.3rem; color: #fff; background: var(--accent);
+  border: 0; border-radius: 999px; padding: 14px 26px; cursor: pointer; box-shadow: 0 4px 0 var(--accent-dark), 0 8px 20px rgba(0, 0, 0, 0.25);
+  animation: dl-bob 0.5s infinite alternate;
+}
+.dl-reel small { font-weight: 600; font-size: 0.75rem; opacity: 0.8; }
+@keyframes dl-bob { to { transform: translateX(-50%) translateY(-6px); } }
+
+/* placing a build */
+.dl-buildbar {
+  position: absolute; left: 50%; top: 10px; transform: translateX(-50%); z-index: 14;
+  display: flex; gap: 6px; align-items: center; background: var(--card); border: 1px solid var(--edge);
+  border-radius: var(--radius); padding: 6px 8px; box-shadow: 0 4px 14px rgba(60, 40, 20, 0.2); flex-wrap: wrap; justify-content: center;
+}
+#dl-build-what { font-weight: 700; padding: 0 6px; }
+#dl-build-what small { display: block; font-weight: 500; color: var(--bad); }
+
+/* toasts */
+.dl-toasts { position: absolute; left: 50%; top: 56px; transform: translateX(-50%); display: flex; flex-direction: column; gap: 5px; align-items: center; pointer-events: none; z-index: 13; width: min(520px, 90%); }
+.dl-toast {
+  background: rgba(59, 47, 38, 0.88); color: #fff8ec; padding: 6px 12px; border-radius: 12px; font-size: 0.9rem;
+  animation: dl-in 0.25s ease-out; text-align: center;
+}
+.dl-toast.out { opacity: 0; transition: opacity 0.6s; }
+@keyframes dl-in { from { opacity: 0; transform: translateY(-6px); } }
+
+.dl-dialog { border: 1px solid var(--edge); border-radius: 18px; background: var(--paper); color: var(--ink); max-width: 560px; font-family: var(--font); }
+.dl-dialog h2 { font-family: var(--hand); font-size: 2rem; font-weight: 600; margin: 0 0 6px; color: var(--accent-dark); }
+.dl-dialog li { margin: 6px 0; }
+.dl-dialog::backdrop { background: rgba(40, 30, 20, 0.35); }
+
+@media (max-width: 700px) {
+  .dl-needs { grid-template-columns: repeat(2, 104px); padding: 6px 8px; gap: 3px 8px; bottom: 64px; }
+  .dl-dock { left: 10px; right: 10px; justify-content: center; }
+  .dl-mood { min-width: 0; max-width: 46vw; padding: 6px 9px; }
+  .dl-mood ul { display: none; }
+  .dl-mood.open ul { display: block; }
+  .dl-queue { top: 64px; max-width: calc(100% - 20px); }
+  .dl-panel { max-height: 78%; bottom: 6px; }
+}

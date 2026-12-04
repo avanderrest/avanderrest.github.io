@@ -210,4 +210,32 @@ module.exports = {
       return out;`,
     drive: `document.getElementById('art').style.objectFit = 'cover';`,
   },
+  'driftwood-lake': {
+    canvas: '#screen',
+    // golden hour at the camp: the cabin and porch up behind, the tent under its tarp, beds of
+    // tomatoes and pumpkins, Wes strumming by the fire, the lake beyond
+    before: `const L = window.__lake, w = L.w;
+      document.getElementById('dl-help').close();
+      w.newGame(4242); L.rebuild(true);
+      const c = w.S.camp;
+      for (const [k, n] of Object.entries({ wood: 120, stone: 60, stick: 30, nails: 80, glass: 10, tarp: 2 })) w.give(k, n);
+      w.S.money = 900;
+      const up = () => { for (const o of w.builds()) { o.done = true; o.left = 0; } };
+      w.place('frame', 0, 0); up(); w.place('cabin', 0, 0); up(); w.place('porch', 0, 0); w.place('kitchen', 0, 0); up();
+      w.place('campfire', c.x + 4, c.z + 1); w.place('seat', c.x + 4, c.z + 4);
+      Object.assign(w.place('bed', c.x - 4, c.z + 4).thing, { crop: 'tomato', grown: 5, ready: true });
+      Object.assign(w.place('bed', c.x - 7, c.z + 4).thing, { crop: 'pumpkin', grown: 7, ready: true });
+      w.things.find((o) => o.k === 'tent').tarp = true;
+      w.S.t = 18.6;
+      w.P.x = c.x + 4; w.P.z = c.z + 2.6; w.P.face = 0.2;
+      w.act('play');
+      for (let i = 0; i < 20; i++) w.step(0.05);
+      L.loop.stop();
+      L.rebuild(true);`,
+    drive: `const L = window.__lake;
+      L.cam.yaw = 0.45; L.cam.dist = 40; L.cam.pitch = 0.95;
+      for (let i = 0; i < 80; i++) L.frame(0.05); ${tick(500)}
+      return L.text();`,
+    wait: 400,
+  },
 };

@@ -93,6 +93,9 @@ not in `notes/`, once it is general enough to use twice.
   `wax-and-wane/` (the lava-lamp blob in deep caves, 2026-12-03) adds `levels.js` (the six caves as
   strings; the sim melts their blocky rock into organic shapes) and `solve.js` (the solver and
   plan-follower that prove every cave, three stars included; Node only, the page never loads it).
+  `driftwood-lake/` (a one-person cosy life sim by a lake, tent to cabin, 2026-12-04) adds `content.js`
+  (items, recipes, builds, needs as data) and `models.js` (every mesh in code, no image files), and
+  vendors its own three.js in `vendor/three/`, the same files as Hearthvale's.
 
 ## A project folder
 
@@ -190,7 +193,7 @@ the planner.
 
 Every folder is named after its game's display name, so the slug and the tile's `title`
 agree: `backing-band`, `blackout`, `creator-rooms`, `donut-works`, `hearthvale`, `hollowmarch`, `image-studio`, `lantern-deep`, `letters-to-ashfield`, `machine-imaginaire`, `marble-run`, `my-little-kitchen`, `neon-roll`, `physics-playground`, `pocket-express`, `pocket-pal`, `route-builder`,
-`the-wizards-muddle`, `tithe`, `toy-racers`, `wax-and-wane`, `willow-mere`, `wizz-delivery`. Name a new folder the same way.
+`the-wizards-muddle`, `tithe`, `toy-racers`, `wax-and-wane`, `willow-mere`, `wizz-delivery`, `driftwood-lake`. Name a new folder the same way.
 
 If a game is renamed, rename its folder, thumbnail and `test/` folder with it, and carry its
 `localStorage` keys across once on load (`store(newKey, { was: [oldKey] })`). The eight
