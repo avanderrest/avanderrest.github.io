@@ -504,4 +504,29 @@ export default {
       lettering(svg, { ...ink, text: 'Wizard’s Muddle', x: 360, y: 158, width: 620, arc: 1400 });
     },
   },
+  // ---------- Toy Racers: the pack round the bend on the workbench; the game's own logo
+  // face, Lilita One, as chunky moulded plastic, each letter in one of the cars' paints,
+  // under a chequered-flag band; no tagline (her call) ----------
+  'toy-racers': {
+    fonts: ['100px "Lilita One"'],
+    async draw(host, { plate }) {
+      // the picture lifted a little, so the pack is inside the top 720x480 the wall shows
+      img(host, plate(), 'left:0;top:-110px;width:100%;height:calc(100% + 110px);object-fit:cover;filter:saturate(1.1) brightness(1.04)');
+      // the warm dark of the room behind the desk, deepened so the letters sit on it
+      box(host, 'left:0;top:0;width:100%;height:320px;background:linear-gradient(180deg,rgba(34,22,14,.95) 0%,rgba(40,26,16,.8) 60%,rgba(40,26,16,0) 100%)');
+      // a strip of chequered flag across the top
+      const flag = box(host, 'left:0;top:0;width:100%;height:22px;background:repeating-conic-gradient(#f4f1ea 0 25%,#26262a 0 50%) 0 0/22px 22px;opacity:.9');
+      flag.style.boxShadow = '0 3px 8px rgba(0,0,0,.4)';
+      const svg = sheet(host);
+      const paint = ['#d2402d', '#2c7ecb', '#e9b02a', '#5aa73c', '#8a5cc4', '#2fa5a0', '#e2762a'];
+      const plastic = { font: 'Lilita One',
+        outline: [[18, '#fffaf0'], [9, '#1d1a22']],
+        extrude: { depth: 9, dx: 0, dy: 1, from: '#1d1a22', to: '#0d0b10' },
+        shadow: { dy: 8, blur: 12, color: 'rgba(0,0,0,.55)' }, sheen: 0.55 };
+      lettering(svg, { ...plastic, text: 'TOY', x: 360, y: 104, size: 78, letters: paint.slice(0, 3), fill: '#d2402d',
+        rotate: [-6, 3, -4], bounce: [0, -6, 2] });
+      lettering(svg, { ...plastic, text: 'RACERS', x: 360, y: 236, width: 560, letters: paint.slice(3).concat(paint), fill: '#5aa73c',
+        rotate: [-3, 2, -2, 3, -2, 2], bounce: [2, -3, 1, -4, 2, -2] });
+    },
+  },
 };

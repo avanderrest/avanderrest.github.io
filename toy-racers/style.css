@@ -1085,3 +1085,44 @@ kbd {
     padding: 4px 10px;
   }
 }
+
+/* ---------- the 3D race (view3d.js) ----------
+   The WebGL canvas goes under #desk, which then only carries the vignette and the
+   corner map; both are positioned, so they paint in document order. */
+.arena canvas.gl {
+  position: absolute;
+  display: block;
+  pointer-events: none;
+}
+.is-3d #desk {
+  position: relative;
+}
+
+/* the spinner between pressing Go and the countdown, while the race is got ready */
+.loading {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  pointer-events: none;
+  background: rgba(13, 10, 16, 0.35);
+  color: #fff;
+  font-family: var(--display);
+  font-size: 20px;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+}
+.loading[hidden] { display: none; }
+.loading i {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  border: 6px solid rgba(255, 255, 255, 0.25);
+  border-top-color: #ff9a3c;
+  animation: loading-spin 0.8s linear infinite;
+}
+@keyframes loading-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .loading i { animation-duration: 2.4s; } }

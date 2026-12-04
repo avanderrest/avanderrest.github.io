@@ -35,7 +35,8 @@ return (async () => {
   // Fixed dice, so a run is the same race every time. Unseeded, a track where the
   // plain driver was only field-average failed about one run in four, by luck alone;
   // the track's `pace` was the fix for that, not a reroll. Over 60 seeds in Node
-  // (2026-10-16) no track put this driver 4th or worse.
+  // (2026-10-16) no track put this driver 4th or worse; after the ramps and slopes went in
+  // (2026-12-04) The Long Rule did once in 60, off a bad landing.
   P.seedDice(7);
 
   const key = (code, down) => window.dispatchEvent(

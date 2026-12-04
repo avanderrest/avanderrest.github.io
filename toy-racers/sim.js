@@ -104,7 +104,37 @@ export function createRacers({ save = readSave(null), rnd, on = () => {} } = {})
 
   const G_AIR = 170;             // gravity for a jump, world units/s²
   const JUMP_MIN = 120;          // below this you just rattle over the ramp
-  const JUMP_VZ = 0.135;         // share of speed turned into lift
+  const JUMP_VZ = 0.2;           // share of speed turned into lift off a ramp's lip
+
+  // Height. A track node may carry a fifth figure, its height off the floor; the track
+  // eases between them, stands on supports where it is raised, and has walls all along
+  // a raised stretch so nobody drives off the edge. Down a slope is quicker, up one
+  // slower: SLOPE_G is how hard a 1-in-1 slope pulls, in units/s².
+  const SLOPE_G = 420;
+  const RAISED = 2;              // above this a stretch of track is walled
+  const UNDER = 10;              // a car this far below the track is underneath it, not on it
+
+  // The props as solid things: [length, width, height, angle in degrees] at s = 1, the
+  // long side along the angle (which matches how each is lying in her picture), so the
+  // physics and the 3D models (view3d.js) agree on where each one is. Anything lower than
+  // PROP_SOLID is driven over; anything not listed is flat on the floor (a spill, a card).
+  // The footprint is a row of circles down the long side, so a pen is a pen and not a disc.
+  const PROP_SOLID = 5;
+  const UNDER_R = 30;            // what a ramp rests on is this wide, so it stays under the track
+  const PROP_KINDS = {
+    plant: [120, 120, 95, 0], lamp: [130, 130, 140, 0], 'lamp-small': [110, 110, 118, 0],
+    toolbox: [150, 95, 70, 0], 'gamepad-snes': [200, 84, 16, 0], 'gamepad-ps': [190, 110, 20, 0],
+    pencil: [175, 11, 11, -36], 'pen-blue': [250, 14, 14, -30], 'pen-green': [250, 14, 14, -18],
+    screwdriver: [175, 18, 18, -50], pliers: [215, 60, 12, 38],
+    bolt: [64, 30, 26, -40], 'bolt-small': [56, 26, 22, -40], 'bolt-tall': [80, 34, 30, 90], 'bolt-wide': [66, 34, 30, -40],
+    eraser: [86, 42, 24, -25], paperclip: [150, 40, 2, -30], cables: [230, 170, 9, 0],
+    'chips-flat': [124, 60, 10, 0], 'chips-tall': [150, 75, 42, 0], ruler: [440, 60, 3, -16],
+    floppies: [150, 150, 30, 0], 'mug-spill': [96, 70, 70, -30],
+    'bath/hose': [170, 140, 28, 90], 'bath/rail': [430, 34, 34, 0], 'bath/file': [240, 44, 4, -55],
+    'bedroom/book': [200, 160, 60, 0], 'bench/trowel': [150, 150, 90, 0], 'bench/pipe': [300, 80, 50, 0],
+    'christmas/tinsel': [240, 50, 4, 0], 'craft/tape': [110, 110, 40, 0],
+    'kitchen/pin': [320, 46, 46, 45], 'kitchen/straw': [190, 14, 14, 0], 'kitchen/tray': [420, 125, 8, 0],
+  };
 
   const WET_TIME = 2.4;          // seconds your tyres stay coffee-soaked
   const WET_GRIP = 0.42;
@@ -117,7 +147,14 @@ export function createRacers({ save = readSave(null), rnd, on = () => {} } = {})
   const BOOST_POWER = 1.34;
 
   const CAR_LEN = 46, CAR_WID = 26;
-  const CAR_R = 17;              // collision radius
+  const CAR_R = 17;              // collision radius, for the AI's spacing
+  // For hits, a car is two circles down its length (front and back), so cars nose to tail
+  // and a nose into a prop stop where the bodies meet rather than 12 units inside each other.
+  const BODY_R = CAR_WID / 2, BODY_T = CAR_LEN / 2 - CAR_WID / 2;
+  const bodyOf = (c) => {
+    const ux = Math.cos(c.ang) * BODY_T, uy = Math.sin(c.ang) * BODY_T;
+    return [[c.x + ux, c.y + uy], [c.x - ux, c.y - uy]];
+  };
   const RESTITUTION = 0.42;
 
   const LAP_OPTS = [3, 5, 8];
@@ -337,6 +374,7 @@ export function createRacers({ save = readSave(null), rnd, on = () => {} } = {})
       id: 'workbench',
       name: 'Workbench Sprint',
       theme: 'desk',
+      pace: 0.98,   // since cars collide nose to tail (2026-12-04)
       blurb: 'The circuit off the plate — a coil of tubing, the floppy jump, then the rule all the way down.',
       nodes: [
         [840, 1269, 64, 'mat'],
@@ -351,7 +389,7 @@ export function createRacers({ save = readSave(null), rnd, on = () => {} } = {})
         [1887, 303, 58, 'tube'],
         [1662, 237, 58, 'tube'],
         [1374, 249, 58, 'tube'],
-        [1071, 312, 54, 'ramp'],
+        [1071, 312, 54, 'ramp', 30],   // up onto the floppy stack and off its lip
         [795, 474, 54, 'ruler'],
         [543, 660, 54, 'ruler'],
         [336, 861, 64, 'desk'],
@@ -365,31 +403,31 @@ export function createRacers({ save = readSave(null), rnd, on = () => {} } = {})
         // not solid — you drive over it
         { img: 'floppies', x: 1071, y: 312, s: 1.05, under: true },
         { img: 'mug-spill', x: 2250, y: 440, s: 1.1, r: 58 },   // the spill runs down onto the puddle on the coil
-        { img: 'pencil', x: 1059, y: 1404, s: 0.95, rot: 6 },
+        { img: 'pencil', x: 991, y: 1460, s: 0.95, rot: 6 },
         { img: 'chips-flat', x: 1450, y: 1453, s: 0.9, r: 34 },
-        { img: 'bolt', x: 1558, y: 1400, s: 0.8 },
-        { img: 'pliers', x: 2091, y: 1274, s: 1, rot: 24, r: 48 },
+        { img: 'bolt', x: 1555, y: 1414, s: 0.8 },
+        { img: 'pliers', x: 2110, y: 1299, s: 1, rot: 24, r: 48 },
         { img: 'lamp', x: 2326, y: 961, s: 1.1, r: 52 },
-        { img: 'bolt-wide', x: 1873, y: 189, s: 0.75 },
+        { img: 'bolt-wide', x: 1878, y: 177, s: 0.75 },
         { img: 'gamepad-snes', x: 1633, y: 71, s: 0.95, rot: -6, r: 60 },
-        { img: 'screwdriver', x: 829, y: 293, s: 1, rot: -30, r: 34 },
-        { img: 'eraser', x: 602, y: 494, s: 0.9 },
-        { img: 'pencil', x: 642, y: 514, s: 0.95, rot: -30 },   // across the eraser
+        { img: 'screwdriver', x: 819, y: 280, s: 1, rot: -30, r: 34 },
+        { img: 'eraser', x: 595, y: 485, s: 0.9 },
+        { img: 'pencil', x: 607, y: 452, s: 0.95, rot: -30 },   // across the eraser
         { img: 'lamp-small', x: 284, y: 680, s: 1, r: 46 },
         { img: 'chips-tall', x: 125, y: 1148, s: 0.95, r: 44 },
         { img: 'chips-flat', x: 147, y: 1222, s: 0.9, r: 34 },
         { img: 'toolbox', x: 1707, y: 1137, s: 1, r: 56 },
-        { img: 'bolt-small', x: 1621, y: 1161, s: 0.8 },   // spilt out of the toolbox
-        { img: 'bolt', x: 1659, y: 1213, s: 0.8, rot: 30 },
-        { img: 'cables', x: 1971, y: 706, s: 1, r: 74 },
+        { img: 'bolt-small', x: 1609, y: 1164, s: 0.8 },   // spilt out of the toolbox
+        { img: 'bolt', x: 1661, y: 1203, s: 0.8, rot: 30 },
+        { img: 'cables', x: 1968, y: 707, s: 1, r: 74 },
         { img: 'pliers', x: 1907, y: 762, s: 0.95, rot: -20 },   // dropped on the cables
         { img: 'pen-green', x: 1552, y: 362, s: 1, rot: 3, r: 30 },
-        { img: 'pen-blue', x: 1586, y: 396, s: 1, rot: -28, r: 30 },   // across the green one
+        { img: 'pen-blue', x: 1583, y: 430, s: 1, rot: -28, r: 30 },   // across the green one
         { img: 'paperclip', x: 1224, y: 358, s: 0.9, rot: 20 },
         { img: 'ruler', x: 1150, y: 800, s: 0.8, rot: -10 },
         { img: 'screwdriver', x: 1210, y: 834, s: 0.95, rot: 40 },   // on the rule
         { img: 'plant', x: 880, y: 960, s: 0.9, r: 48 },
-        { img: 'bolt-tall', x: 502, y: 1169, s: 0.8 },
+        { img: 'bolt-tall', x: 505, y: 1146, s: 0.8 },
         { img: 'floppies', x: 250, y: 220, s: 1.05, rot: -8, r: 62 },
         { img: 'eraser', x: 370, y: 280, s: 0.85, rot: 20 },
       ],
@@ -398,7 +436,7 @@ export function createRacers({ save = readSave(null), rnd, on = () => {} } = {})
       id: 'bedroom',
       name: 'Round the Rug',
       theme: 'bedroom',
-      pace: 0.97,
+      pace: 0.95,   // 0.97 until the book became a real ramp (2026-12-04)
       blurb: 'Off the train track, over the picture book and back round the rug before the honey gets you.',
       nodes: [
         [700, 1230, 64, 'mat'],
@@ -409,7 +447,7 @@ export function createRacers({ save = readSave(null), rnd, on = () => {} } = {})
         [2120, 540, 58, 'tube'],
         [1900, 300, 58, 'tube'],
         [1560, 240, 64, 'desk'],
-        [1300, 400, 54, 'ramp'],
+        [1300, 400, 54, 'ramp', 32],   // over the propped-open book
         [1060, 560, 64, 'desk'],
         [780, 480, 64, 'desk'],
         [520, 300, 58, 'tube'],
@@ -437,6 +475,7 @@ export function createRacers({ save = readSave(null), rnd, on = () => {} } = {})
       id: 'coffee',
       name: 'Bake Day',
       theme: 'kitchen',
+      pace: 0.98,   // the raised trays (2026-12-04) suit the AI's braking
       blurb: 'Two long runs on the baking trays and a straw hairpin at each end, with milk across the back.',
       nodes: [
         [690, 1123, 64, 'mat'],
@@ -445,10 +484,10 @@ export function createRacers({ save = readSave(null), rnd, on = () => {} } = {})
         [1998, 988, 58, 'tube'],
         [2073, 742, 58, 'tube'],
         [1905, 529, 58, 'tube'],
-        [1593, 466, 64, 'desk'],
-        [1230, 418, 54, 'ruler'],
-        [870, 373, 54, 'ruler'],
-        [546, 418, 58, 'tube'],
+        [1593, 466, 64, 'desk', 12],
+        [1230, 418, 54, 'ruler', 26],   // up on the baking trays
+        [870, 373, 54, 'ruler', 26],
+        [546, 418, 58, 'tube', 12],
         [348, 601, 58, 'tube'],
         [363, 832, 58, 'tube'],
         [507, 1006, 64, 'desk'],
@@ -474,7 +513,7 @@ export function createRacers({ save = readSave(null), rnd, on = () => {} } = {})
       id: 'bath',
       name: 'Bubble Bath',
       theme: 'bath',
-      pace: 0.97,
+      pace: 0.96,
       blurb: 'Along the chrome rail, round the shower hose and down through the dip, where the suds are.',
       nodes: [
         [820, 1250, 64, 'mat'],
@@ -482,17 +521,17 @@ export function createRacers({ save = readSave(null), rnd, on = () => {} } = {})
         [1700, 1260, 54, 'ruler'],
         [2050, 1080, 58, 'tube'],
         [2180, 780, 58, 'tube'],
-        [2080, 460, 58, 'tube'],
-        [1820, 290, 58, 'tube'],
-        [1580, 360, 64, 'desk'],
-        [1450, 560, 64, 'desk'],
+        [2080, 460, 58, 'tube', 22],
+        [1820, 290, 58, 'tube', 40],    // high along the back, then down through the dip
+        [1580, 360, 64, 'desk', 28],
+        [1450, 560, 64, 'desk', 10],
         [1340, 750, 64, 'desk'],
         [1200, 810, 64, 'desk'],
         [1060, 750, 64, 'desk'],
-        [950, 560, 64, 'desk'],
-        [820, 360, 64, 'desk'],
-        [570, 290, 58, 'tube'],
-        [320, 460, 58, 'tube'],
+        [950, 560, 64, 'desk', 10],
+        [820, 360, 64, 'desk', 28],
+        [570, 290, 58, 'tube', 40],
+        [320, 460, 58, 'tube', 22],
         [230, 780, 58, 'tube'],
         [380, 1100, 58, 'tube'],
       ],
@@ -516,6 +555,7 @@ export function createRacers({ save = readSave(null), rnd, on = () => {} } = {})
       id: 'longrule',
       name: 'The Long Rule',
       theme: 'craft',
+      pace: 0.98,
       blurb: 'Right round the edge of the cutting mat, with a jump along the back and the rule down both sides.',
       nodes: [
         [450, 1320, 64, 'mat'],
@@ -527,7 +567,7 @@ export function createRacers({ save = readSave(null), rnd, on = () => {} } = {})
         [2205, 693, 58, 'tube'],
         [2034, 459, 58, 'tube'],
         [1740, 312, 58, 'tube'],
-        [1419, 243, 54, 'ramp'],
+        [1419, 243, 54, 'ramp', 28],   // over the roll of tape
         [1074, 228, 58, 'tube'],
         [744, 285, 54, 'ruler'],
         [483, 420, 54, 'ruler'],
@@ -557,16 +597,17 @@ export function createRacers({ save = readSave(null), rnd, on = () => {} } = {})
       id: 'bench',
       name: 'Potting Bench',
       theme: 'bench',
+      pace: 0.98,
       blurb: 'Down the guttering, back across the slate and through the mud by the flowerpots.',
       nodes: [
         [560, 1240, 64, 'mat'],
         [1000, 1290, 64, 'boost'],
         [1450, 1280, 64, 'desk'],
         [1880, 1200, 54, 'ruler'],
-        [2170, 980, 58, 'tube'],
-        [2160, 680, 58, 'tube'],
-        [1900, 560, 58, 'tube'],
-        [1550, 640, 54, 'ruler'],
+        [2170, 980, 58, 'tube', 15],
+        [2160, 680, 58, 'tube', 35],    // up the guttering
+        [1900, 560, 58, 'tube', 35],
+        [1550, 640, 54, 'ruler', 20],   // and down the slate
         [1200, 760, 54, 'ruler'],
         [880, 700, 64, 'desk'],
         [660, 440, 58, 'tube'],
@@ -603,12 +644,12 @@ export function createRacers({ save = readSave(null), rnd, on = () => {} } = {})
         [1200, 1270, 64, 'boost'],
         [1700, 1250, 64, 'desk'],
         [2050, 1150, 58, 'tube'],
-        [2200, 880, 58, 'tube'],
-        [2180, 520, 58, 'tube'],
-        [2050, 260, 58, 'tube'],
-        [1820, 230, 58, 'tube'],
-        [1550, 400, 54, 'ruler'],
-        [1150, 650, 54, 'ruler'],
+        [2200, 880, 58, 'tube', 20],
+        [2180, 520, 58, 'tube', 45],
+        [2050, 260, 58, 'tube', 60],    // the top corner
+        [1820, 230, 58, 'tube', 60],
+        [1550, 400, 54, 'ruler', 45],   // the long slide down the foil
+        [1150, 650, 54, 'ruler', 22],
         [760, 870, 54, 'ruler'],
         [520, 915, 58, 'tube'],
         [280, 990, 58, 'tube'],
@@ -698,7 +739,8 @@ export function createRacers({ save = readSave(null), rnd, on = () => {} } = {})
           (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2 +
           (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3);
         const w = lerp(p1[2], p2[2], t) * TRACK_WIDEN;
-        fine.push({ x, y, w, surf: t < 0.5 ? p1[3] : p2[3], node: i + t });
+        const h = lerp(p1[4] || 0, p2[4] || 0, t * t * (3 - 2 * t));
+        fine.push({ x, y, w, h, surf: t < 0.5 ? p1[3] : p2[3], node: i + t });
       }
     }
 
@@ -722,7 +764,7 @@ export function createRacers({ save = readSave(null), rnd, on = () => {} } = {})
       const t = a.seg > 0 ? (want - a.s) / a.seg : 0;
       pts.push({
         x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t),
-        w: lerp(a.w, b.w, t), surf: a.surf, s: want,
+        w: lerp(a.w, b.w, t), h: lerp(a.h, b.h, t), surf: a.surf, s: want,
       });
     }
 
@@ -734,6 +776,21 @@ export function createRacers({ save = readSave(null), rnd, on = () => {} } = {})
       p.tx = dx / d; p.ty = dy / d;
       p.nx = -p.ty; p.ny = p.tx;
       p.ang = Math.atan2(p.ty, p.tx);
+    }
+    // the grade (rise per unit along the track), and the lip of each ramp: the few
+    // samples just past its crest, where a car going fast enough takes off
+    for (let i = 0; i < count; i++) {
+      const a = pts[(i - 1 + count) % count], b = pts[(i + 1) % count];
+      pts[i].g = (b.h - a.h) / (2 * step);
+    }
+    for (let i = 0; i < count; i++) {
+      const p = pts[i];
+      p.lip = false;
+      if (!(SURF[p.surf] && SURF[p.surf].jump)) continue;
+      for (let k = 0; k < 3; k++) {
+        const c = pts[(i - k + count) % count], cb = pts[(i - k - 1 + count) % count];
+        if (c.h > 4 && c.h >= cb.h && pts[(i - k + 1) % count].h < c.h) { p.lip = true; break; }
+      }
     }
     // curvature: how much the heading swings over a short span, per unit length
     for (let i = 0; i < count; i++) {
@@ -784,9 +841,10 @@ export function createRacers({ save = readSave(null), rnd, on = () => {} } = {})
     car.si = i;
     car.off = d;
     car.s = p.s;
-    const inside = Math.abs(d) <= p.w;
+    const inside = Math.abs(d) <= p.w && car.z >= p.h - UNDER;
     car.onTrack = inside;
     car.surf = inside ? (SURF[p.surf] || SURF.desk) : OFF;
+    car.ground = inside ? p.h : 0;
     return p;
   }
 
@@ -819,7 +877,7 @@ export function createRacers({ save = readSave(null), rnd, on = () => {} } = {})
   function makeCar(opts) {
     return Object.assign({
       x: 0, y: 0, ang: 0, vx: 0, vy: 0,
-      z: 0, vz: 0, air: false, spinAir: 0,
+      z: 0, vz: 0, air: false, spinAir: 0, ground: 0,
       si: null, s: 0, off: 0, onTrack: true, surf: SURF.mat,
       lap: 0, prevS: 0, prog: 0, pos: 1,
       lapStart: 0, best: Infinity, lapTimes: [],
@@ -841,6 +899,7 @@ export function createRacers({ save = readSave(null), rnd, on = () => {} } = {})
   function layOut(def) {
     const tr = buildTrack(def);
     state.track = tr;
+    state.props = solidProps(def, tr);
     state.puddles = (def.puddles || []).map((p) => Object.assign({}, p));
     state.cars = [];
     state.player = null;
@@ -853,6 +912,7 @@ export function createRacers({ save = readSave(null), rnd, on = () => {} } = {})
     state.trackDef = trackDef;
     const tr = buildTrack(trackDef);
     state.track = tr;
+    state.props = solidProps(trackDef, tr);
     state.laps = opts.laps;
     state.cls = opts.cls;
     state.colour = opts.colour;
@@ -918,8 +978,23 @@ export function createRacers({ save = readSave(null), rnd, on = () => {} } = {})
       car.x += car.vx * dt;
       car.y += car.vy * dt;
       car.ang += car.spinAir * dt;
-      if (car.z <= 0) {
-        car.z = 0; car.air = false; car.vz = 0; car.spinAir = 0;
+      const pa = place(tr, car);
+      // The barriers stop a car in the air too, however high: a jump that went wide over
+      // one and dropped the car on the floor beside raised track was no fun at all.
+      if (pa.h > RAISED || (SURF[pa.surf] && SURF[pa.surf].wall)) {
+        const lim = wallLim(car, pa);
+        const over = Math.abs(car.off) - lim;
+        if (over > 0 && Math.abs(car.off) < pa.w + CAR_R) {
+          const side = Math.sign(car.off);
+          car.x -= pa.nx * over * side;
+          car.y -= pa.ny * over * side;
+          const vn = car.vx * pa.nx + car.vy * pa.ny;
+          if (vn * side > 0) { car.vx -= pa.nx * vn * (1 + RESTITUTION); car.vy -= pa.ny * vn * (1 + RESTITUTION); }
+          place(tr, car);
+        }
+      }
+      if (car.z <= car.ground) {
+        car.z = car.ground; car.air = false; car.vz = 0; car.spinAir = 0;
         // A crooked landing — pointing one way, travelling another — costs
         // speed, so it is worth straightening up in the air. It never takes the
         // car away from you: being stunned on touchdown just reads as unfair.
@@ -935,6 +1010,11 @@ export function createRacers({ save = readSave(null), rnd, on = () => {} } = {})
 
     const p = place(tr, car);
     const surf = car.surf;
+    // Off the edge of something (only possible off a ramp's side, as raised track is
+    // walled): it falls rather than snapping down.
+    if (car.z > car.ground + 1.5) { car.air = true; car.vz = 0; car.spinAir = 0; return; }
+    car.z = car.ground;
+    fxZ = car.z;
 
     // wet tyres carry the coffee with them for a while
     for (const pd of state.puddles) {
@@ -962,6 +1042,13 @@ export function createRacers({ save = readSave(null), rnd, on = () => {} } = {})
         car.vx -= Math.cos(car.ang) * REVERSE * 1.6 * car.brake * dt;
         car.vy -= Math.sin(car.ang) * REVERSE * 1.6 * car.brake * dt;
       }
+    }
+
+    // a slope pulls you down it, along the track
+    if (car.onTrack && p.g) {
+      const pull = -SLOPE_G * p.g * dt;
+      car.vx += p.tx * pull;
+      car.vy += p.ty * pull;
     }
 
     // Drag. Off the throttle the car sheds speed quickly, so a bend can be
@@ -1022,10 +1109,10 @@ export function createRacers({ save = readSave(null), rnd, on = () => {} } = {})
       car.boost = Math.max(car.boost, 0.5);
       if (R() < dt * 40) spark(car.x, car.y, COLOURS[car.colour].trail);
     }
-    if (surf.jump && car.onTrack && fwd > JUMP_MIN && !car.air) {
+    if (surf.jump && car.onTrack && p.lip && fwd > JUMP_MIN && !car.air) {
       car.air = true;
-      car.vz = clamp(fwd * JUMP_VZ, 14, 48);
-      car.z = 0.5;
+      car.vz = clamp(fwd * JUMP_VZ, 20, 60);
+      car.z += 0.5;
       car.spinAir = car.steer * 0.9;
       on('sfx', ['whoosh']);
     }
@@ -1034,8 +1121,8 @@ export function createRacers({ save = readSave(null), rnd, on = () => {} } = {})
     // Push the car back out along the normal *only*. Moving it to the sample's
     // wall point instead would throw away where it had got to along the tube,
     // which glues a car to the wall however hard it is driving.
-    if (surf.wall) {
-      const lim = p.w - CAR_WID * 0.35;
+    if (car.onTrack && (surf.wall || p.h > RAISED)) {
+      const lim = wallLim(car, p);
       const over = Math.abs(car.off) - lim;
       if (over > 0) {
         const side = Math.sign(car.off);
@@ -1070,20 +1157,136 @@ export function createRacers({ save = readSave(null), rnd, on = () => {} } = {})
 
   function scale(car, f) { car.vx *= f; car.vy *= f; }
 
+  // How far off the centreline a car's middle may go before its body meets the wall's inner
+  // face (WALL_IN past the edge): side on it is half a car's width, nose on half its length.
+  // (It was a fixed share of the width, so a car meeting the wall at an angle put its nose in.)
+  const WALL_IN = 4;
+  function wallLim(car, p) {
+    const rel = car.ang - p.ang;
+    const reach = Math.abs(Math.sin(rel)) * CAR_LEN / 2 + Math.abs(Math.cos(rel)) * CAR_WID / 2;
+    return Math.max(p.w * 0.35, p.w + WALL_IN - reach);
+  }
+
   // --- props and cars are solid ---
 
+  // Every prop's footprint as circles (solid or not), in its own frame: t along its long side.
+  function footprint(p) {
+    const k = PROP_KINDS[p.img];
+    if (!k || p.under) return null;
+    const s = p.s || 1;
+    const ang = ((k[3] + (p.rot || 0)) * Math.PI) / 180;
+    const L = k[0] * s, W = k[1] * s, H = k[2] * s, r = W / 2;
+    const span = Math.max(0, L - W);
+    const n = span > 0 ? Math.ceil(span / (r * 0.9)) + 1 : 1;
+    const c = [];
+    for (let i = 0; i < n; i++) {
+      const t = n === 1 ? 0 : -span / 2 + (span * i) / (n - 1);
+      c.push({ t, x: p.x + Math.cos(ang) * t, y: p.y + Math.sin(ang) * t, r });
+    }
+    return { ang, L, W, H, c };
+  }
+
+  /* How each prop lies: on the floor, or resting on one laid down before it (the pencil
+     across the eraser, the pliers dropped on the cables, a pen across a pen). A long thing
+     rests one end on the floor and leans on the other; a short one sits on top. Returns, per
+     prop in trackProps order, { lift(t): height of its underside at t along it, te, pitch }
+     so the physics and the models (view3d.js) put it in the same place. */
+  function propPoses(def) {
+    const props = trackProps(def);
+    const fp = props.map(footprint);
+    const poses = [];
+    props.forEach((p, i) => {
+      const f = fp[i];
+      const flat = { base: 0, te: 0, pitch: 0, lift: () => 0, top: f ? f.H : 0 };
+      if (!f) { poses.push(flat); return; }
+      let hs = 0, ts = [];
+      for (let j = 0; j < i; j++) {
+        const g = fp[j];
+        if (!g) continue;
+        for (const a of f.c) {
+          for (const b of g.c) {
+            if (Math.hypot(a.x - b.x, a.y - b.y) < a.r + b.r) {
+              const under = poses[j].lift(b.t) + g.H;
+              if (under > hs + 0.5) { hs = under; ts = [a.t]; } else if (under > hs - 0.5) ts.push(a.t);
+            }
+          }
+        }
+      }
+      if (!hs) { poses.push(flat); return; }
+      if (f.L > f.W * 2.5) {
+        const tc = ts.reduce((u, v) => u + v, 0) / ts.length;
+        const te = tc >= 0 ? -f.L / 2 : f.L / 2;
+        const run = Math.max(1, Math.abs(tc - te));
+        const slope = hs / run;
+        poses.push({ base: 0, te, pitch: Math.atan(slope) * (te < 0 ? 1 : -1), lift: (t) => Math.max(0, Math.abs(t - te) * slope), top: f.H });
+      } else {
+        poses.push({ base: hs, te: 0, pitch: 0, lift: () => hs, top: f.H });
+      }
+    });
+    return poses;
+  }
+
+  // The solid props of a track as circles the physics can use: each prop's footprint as a
+  // row of circles down its long side, each with the height of its top, so a car up on a
+  // raised track (or in the air) passes over. The supports of raised track are solid too.
+  function solidProps(def, tr) {
+    const out = [];
+    const poses = propPoses(def);
+    for (const [pi, p] of trackProps(def).entries()) {
+      const kind = PROP_KINDS[p.img];
+      const s = p.s || 1;
+      if (p.under) {
+        // what a ramp rests on: as tall as the track is there
+        // what a ramp rests on: a small block as tall as the track is there, solid only
+        // to a car down on the floor beside it
+        const i = nearest(tr, p.x, p.y);
+        out.push({ x: p.x, y: p.y, r: UNDER_R, top: tr.pts[i].h - 1, id: p.img, under: true });
+        continue;
+      }
+      if (p.draw === 'bauble') { out.push({ x: p.x, y: p.y, r: p.size || 26, top: (p.size || 26) * 2, id: 'bauble' }); continue; }
+      if (!kind) {
+        if (p.r) out.push({ x: p.x, y: p.y, r: p.r, top: 40, id: p.img });
+        continue;
+      }
+      if (kind[2] < PROP_SOLID) continue;
+      const f = footprint(p);
+      for (const c of f.c) out.push({ x: c.x, y: c.y, r: c.r, top: poses[pi].lift(c.t) + f.H, id: p.id || p.img });
+    }
+    for (const sp of supports(tr)) out.push({ x: sp.x, y: sp.y, r: sp.r, top: sp.top, id: 'support', under: true });
+    return out;
+  }
+
+  // Where the posts go under raised track: a pair across it every so often.
+  function supports(tr) {
+    const out = [];
+    const every = Math.max(6, Math.round(90 / tr.step));
+    for (let i = 0; i < tr.count; i += every) {
+      const p = tr.pts[i];
+      if (p.h < 8) continue;
+      for (const side of [-1, 1]) {
+        out.push({ x: p.x + p.nx * (p.w - 10) * side, y: p.y + p.ny * (p.w - 10) * side, r: 7, top: p.h - 3, i });
+      }
+    }
+    return out;
+  }
+
   function hitProps(car, props) {
-    if (car.air) return;
     for (const pr of props) {
       if (!pr.r) continue;
-      const dx = car.x - pr.x, dy = car.y - pr.y;
-      const rr = pr.r + CAR_R;
-      const d2 = dx * dx + dy * dy;
-      if (d2 >= rr * rr || d2 === 0) continue;
-      const d = Math.sqrt(d2);
-      const nx = dx / d, ny = dy / d;
-      car.x = pr.x + nx * rr;
-      car.y = pr.y + ny * rr;
+      if (car.z >= (pr.top || 40) - 1) continue;      // over it
+      if (pr.under && car.onTrack) continue;          // on the track that it holds up
+      if ((car.x - pr.x) ** 2 + (car.y - pr.y) ** 2 > (pr.r + CAR_LEN / 2 + 2) ** 2) continue;
+      // the deeper of the car's two circles decides the push
+      let best = null;
+      for (const [bx, by] of bodyOf(car)) {
+        const dx = bx - pr.x, dy = by - pr.y, d = Math.hypot(dx, dy);
+        const over = pr.r + BODY_R - d;
+        if (over > 0 && d > 0 && (!best || over > best.over)) best = { over, nx: dx / d, ny: dy / d };
+      }
+      if (!best) continue;
+      const { nx, ny } = best;
+      car.x += nx * best.over;
+      car.y += ny * best.over;
       const sp = Math.hypot(car.vx, car.vy);
       const vn = car.vx * nx + car.vy * ny;
       if (vn < 0) {
@@ -1100,18 +1303,34 @@ export function createRacers({ save = readSave(null), rnd, on = () => {} } = {})
     }
   }
 
+  // A few passes, so pushing one pair apart in a pile-up cannot leave a car inside a third.
   function hitCars(cars) {
+    for (let pass = 0; pass < 3; pass++) {
+      if (!hitCarsOnce(cars, pass === 0)) break;
+    }
+  }
+
+  function hitCarsOnce(cars, loud) {
+    let any = false;
     for (let i = 0; i < cars.length; i++) {
       for (let j = i + 1; j < cars.length; j++) {
         const a = cars[i], b = cars[j];
         if (a.air !== b.air) continue;
-        const dx = b.x - a.x, dy = b.y - a.y;
-        const rr = CAR_R * 2;
-        const d2 = dx * dx + dy * dy;
-        if (d2 >= rr * rr || d2 === 0) continue;
-        const d = Math.sqrt(d2);
-        const nx = dx / d, ny = dy / d;
-        const push = (rr - d) * 0.5;
+        if (Math.abs((a.z || 0) - (b.z || 0)) > 14) continue;     // one on a bridge over the other
+        if ((b.x - a.x) ** 2 + (b.y - a.y) ** 2 >= CAR_LEN * CAR_LEN) continue;
+        // the deepest pair of their circles decides the push
+        let best = null;
+        for (const [ax, ay] of bodyOf(a)) {
+          for (const [bx, by] of bodyOf(b)) {
+            const dx = bx - ax, dy = by - ay, d = Math.hypot(dx, dy);
+            const over = BODY_R * 2 - d;
+            if (over > 0 && d > 0 && (!best || over > best.over)) best = { over, nx: dx / d, ny: dy / d };
+          }
+        }
+        if (!best) continue;
+        any = true;
+        const { nx, ny } = best;
+        const push = best.over * 0.5;
         a.x -= nx * push; a.y -= ny * push;
         b.x += nx * push; b.y += ny * push;
         const rel = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
@@ -1119,13 +1338,14 @@ export function createRacers({ save = readSave(null), rnd, on = () => {} } = {})
           const imp = rel * (1 + RESTITUTION) * 0.5;
           a.vx += nx * imp; a.vy += ny * imp;
           b.vx -= nx * imp; b.vy -= ny * imp;
-          if (-rel > 90) {
+          if (loud && -rel > 90) {
             on('sfx', ['thud', clamp(-rel / 320, 0.15, 0.8)]);
             for (let i = 0; i < 4; i++) spark((a.x + b.x) / 2, (a.y + b.y) / 2, '#ffe6a8');
           }
         }
       }
     }
+    return any;
   }
 
   // --- the tow ---
@@ -1353,11 +1573,14 @@ export function createRacers({ save = readSave(null), rnd, on = () => {} } = {})
     car.ang = p.ang;
     car.vx = Math.cos(p.ang) * 40;
     car.vy = Math.sin(p.ang) * 40;
-    car.air = false; car.z = 0; car.vz = 0; car.stun = 0;
+    car.air = false; car.z = p.h; car.ground = p.h; car.vz = 0; car.stun = 0;
+    fxZ = car.z;
     puff(car.x, car.y, 10, '#e8dcc6');
   }
 
   // ---------- particles ----------
+
+  let fxZ = 0;   // the height of the car whose step is making the dust, so it rises from there
 
   function puff(x, y, n, colour) {
     for (let i = 0; i < n; i++) {
@@ -1365,7 +1588,7 @@ export function createRacers({ save = readSave(null), rnd, on = () => {} } = {})
       state.fx.push({
         x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v,
         r: 4 + R() * 7, life: 0.45 + R() * 0.4, t: 0,
-        colour, kind: 'puff',
+        colour, kind: 'puff', z: fxZ,
       });
     }
   }
@@ -1375,7 +1598,7 @@ export function createRacers({ save = readSave(null), rnd, on = () => {} } = {})
     state.fx.push({
       x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v,
       r: 1.6 + R() * 2, life: 0.22 + R() * 0.2, t: 0,
-      colour, kind: 'spark',
+      colour, kind: 'spark', z: fxZ,
     });
   }
 
@@ -1383,7 +1606,7 @@ export function createRacers({ save = readSave(null), rnd, on = () => {} } = {})
     state.fx.push({
       x, y, vx: (R() - 0.5) * 22, vy: (R() - 0.5) * 22,
       r: 5 + R() * 5, life: 0.7 + R() * 0.5, t: 0,
-      colour, kind: 'smoke',
+      colour, kind: 'smoke', z: fxZ,
     });
   }
 
@@ -1472,6 +1695,7 @@ export function createRacers({ save = readSave(null), rnd, on = () => {} } = {})
 
   return {
     wrapAngle, fmtTime, ordinal, trackProps, gapText, buildTrack, nearest, place, makeCar, layOut, setupRace, stepCar, scale, hitProps, hitCars, slipstream, spendSlipstream, updateProgress, finishCar, standings, driveAi, drivePlayer, rescue, puff, spark, smoke, stepFx, layMarks, endRace, tick, DESK_W, DESK_H, UNITS_PER_CM, STEP, MAX_FRAME, CAM_AREA, CAM_LEAD_T, CAM_LEAD_MAX, CAM_FOLLOW, CAM_ZOOM_IN, SAMPLE_STEP, SEARCH, TRACK_WIDEN, SURF, OFF, GRIP_RATE, TURN, TURN_V, LAT_ACCEL, LAT_FLOOR, TOP_SPEED, ACCEL, BRAKE, REVERSE, ROLL_DRIVE, ROLL_COAST, HANDBRAKE_GRIP, DRIFT_HOLD, SPIN_SLIP, CORNER_A, G_AIR, JUMP_MIN, JUMP_VZ, WET_TIME, WET_GRIP, DRAFT_DIST, DRAFT_CONE, DRAFT_FILL, DRAFT_PULL, BOOST_TIME, BOOST_POWER, CAR_LEN, CAR_WID, CAR_R, RESTITUTION, LAP_OPTS, CLASS_OPTS, RIVALS, COLOURS, PLAYER_COLOURS, DESK_DRESSING, THEMES, COMMON_SPRITES, TRACKS, clamp, lerp, TAU, themeOf, state, keys, HELD,
+    solidProps, supports, propPoses, PROP_KINDS, PROP_SOLID, SLOPE_G, UNDER_R,
     seedDice(n) { R = mulberry32(n); },
   };
 }

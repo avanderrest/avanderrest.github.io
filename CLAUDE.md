@@ -111,6 +111,10 @@ not in `notes/`, once it is general enough to use twice.
   outright the same day, folder deleted, its saves not carried) adds `content.js` (items, recipes,
   builds, needs, the lake's creatures as data) and `models.js` (every mesh in code, no image files),
   and vendors its own three.js in `vendor/three/`, the same files as Hearthvale's. Willow Mere stays.
+  `toy-racers/` (3D since 2026-12-04, a chase camera; tracks have height on posts; `?2d` is the flat
+  desk the page tests run under) adds `view3d.js` (the scene, the track lifted on a ribbon) and
+  `models.js` (cars, gantries and every prop, low poly, in code), and vendors its own three.js in
+  `vendor/three/`, the same files as Hearthvale's.
 
 On 2026-12-04 eight deleted games were restored from git and put back on the front page: Letters to
 Ashfield, The Garden Shed, The Wizard's Muddle, Blackout, Hollowmarch, Marble Run, Toy Racers and

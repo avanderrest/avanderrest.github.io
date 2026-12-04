@@ -22,6 +22,10 @@ import { expose } from '../lib/debug.js';
 
   // ---------- constants ----------
   const SAVE_KEY = 'toy-racers-save-v2';
+  // The race is drawn in 3D (view3d.js) since 2026-12-04; ?2d still gives the flat
+  // top-down desk, for the tests that count frames and check the 2D camera.
+  const WANT_3D = !new URLSearchParams(location.search).has('2d');
+  let world = null, w3 = null;   // the 3D scene, and its module (standsUp)
   // The game lived in paddock/ until 2026-09-24; carry its saved keys across once.
   [[SAVE_KEY, 'paddock-save-v2']].forEach(([now, was]) => {
     try {
@@ -107,23 +111,48 @@ import { expose } from '../lib/debug.js';
     loadTheme(def.theme || 'desk');
     const tr = layOut(def);
     bakeScene(tr);
-    state.marks = makeLayer();
+    newMarks();
     drawMini();
   }
 
-  function startRace(trackDef, opts) {
+  // Pressing Go: everything slow happens here, behind the spinner, before the countdown
+  // starts. A track whose pictures were still on their way used to be painted again
+  // halfway through 3-2-1, and the 3D scene compiled its shaders on its first frame, so
+  // the countdown froze for seconds. Now the art is in, the floor is baked once, the
+  // scene has drawn a frame, and only then does the first number come up.
+  let starting = 0;
+  async function startRace(trackDef, opts) {
+    const mine = ++starting;
+    const spinner = $('#loading');
+    spinner.hidden = false;
+    $('#countdown').hidden = true;
+    try {
+      await Promise.race([loadTheme(trackDef.theme || 'desk'), new Promise((r) => setTimeout(r, 8000))]);
+      if (mine !== starting) return;
+      layRace(trackDef, opts);
+      state.paused = true;              // the clock waits on the scene, not the other way round
+      if (world) await world.prepare(cam.k);
+      else await new Promise((r) => requestAnimationFrame(r));
+    } catch (e) {
+      console.error('getting the race ready', e);
+    }
+    if (mine !== starting) return;
+    spinner.hidden = true;
+    state.paused = false;
+    showCount(3);
+  }
+
+  function layRace(trackDef, opts) {
     previewed = null;
-    loadTheme(trackDef.theme || 'desk');
     const tr = setupRace(trackDef, opts);
     cam.k = 0; cam.lx = cam.ly = 0; cam.snap = true;   // every race swoops in from the whole desk
     bakeScene(tr);
-    state.marks = makeLayer();
+    newMarks();
     $('#arena').classList.add('racing');
     $('#btn-pause').hidden = false;
     audio.start();
     renderBoard(true);
     updateHud();
-    showCount(3);
   }
   try { localStorage.removeItem('paddock-log-v1'); } catch (e) { /* storage blocked */ }   // the old driving log
   // ---------- input ----------
@@ -171,8 +200,14 @@ import { expose } from '../lib/debug.js';
   }
 
 
+  function newMarks() {
+    state.marks = makeLayer();
+    if (world) world.setMarks(state.marks.canvas);
+  }
+
   // a skid mark, into the layer that keeps them for the whole race
   function drawMark(m) {
+    if (world) world.markDirty();
     const g = state.marks.ctx;
     g.fillStyle = m.wet ? `rgba(${themeOf(state.track.def).wet},${m.a * 0.22})` : `rgba(42,36,32,${m.a})`;
     const c = Math.cos(m.ang), s = Math.sin(m.ang);
@@ -205,6 +240,7 @@ import { expose } from '../lib/debug.js';
     // camera is close enough that only a stretch of the lap is on screen.
     view.fit = Math.min(r.width / DESK_W, r.height / DESK_H);
     view.near = Math.max(view.fit, Math.sqrt((r.width * r.height) / CAM_AREA));
+    if (world) world.resize(r.width, r.height, canvas.offsetLeft, canvas.offsetTop);
     placeCamera();
   }
 
@@ -254,10 +290,12 @@ import { expose } from '../lib/debug.js';
     view.oy = view.h / 2 - y * scale;
   }
 
-  function makeLayer() {
+  // `scale` pixels per world unit: the 3D floor is seen close up, so it is baked finer
+  function makeLayer(scale = 1) {
     const c = document.createElement('canvas');
-    c.width = DESK_W; c.height = DESK_H;
+    c.width = Math.round(DESK_W * scale); c.height = Math.round(DESK_H * scale);
     const g = c.getContext('2d');
+    if (scale !== 1) g.scale(scale, scale);
     return { canvas: c, ctx: g };
   }
 
@@ -269,7 +307,7 @@ import { expose } from '../lib/debug.js';
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
   function bakeScene(tr) {
-    const layer = makeLayer();
+    const layer = makeLayer(world ? world.GROUND_SCALE : 1);
     const g = layer.ctx;
     const T = themeOf(tr.def);
     seed = 1;
@@ -277,24 +315,51 @@ import { expose } from '../lib/debug.js';
     if (loaded(T.ground)) g.drawImage(art[T.ground], 0, 0, DESK_W, DESK_H);
     else { g.fillStyle = T.base; g.fillRect(0, 0, DESK_W, DESK_H); }
 
-    const props = trackProps(tr.def);
+    // in 3D whatever stands up is a model, so it is left out of the floor, and the track
+    // is painted on a picture of its own that the scene lifts to the track's height
+    const all = trackProps(tr.def);
+    const stands = (p) => p.under || p.draw === 'bauble' || !!racers.PROP_KINDS[p.img];
+    const standing = world ? all.filter(stands) : [];
+    const props = world ? all.filter((p) => !stands(p)) : all;
     const byY = (a, b) => a.y - b.y;
+    const trackLayer = world ? makeLayer(world.GROUND_SCALE) : layer;
+    const tg = trackLayer.ctx;
 
     // A few things are what the track is resting *on* — the rule is propped on
     // the floppy stack — so they go down before it.
     props.filter((p) => p.under).sort(byY).forEach((p) => drawProp(g, p));
 
-    drawTrack(g, tr, T);
-    for (const pd of state.puddles) drawPuddle(g, pd, T);
+    noTrackShadow = !!world;            // the scene casts a real one
+    drawTrack(tg, tr, T);
+    noTrackShadow = false;
+    for (const pd of state.puddles) drawPuddle(tg, pd, T);
 
     // everything else sits on the desk beside the track, and overlaps its edge
     props.filter((p) => !p.under).sort(byY).forEach((p) => drawProp(g, p));
 
-    drawStartLine(g, tr);
-    gantries = T.road ? placeGantries(g, tr, T) : [];
+    drawStartLine(tg, tr);
+    gantries = T.road && !world ? placeGantries(g, tr, T) : [];
     if (T.light) bakeLight(g, T.light);
+    if (T.light && world) {
+      // light the track the same, then cut it back to its own outline
+      const shape = document.createElement('canvas');
+      shape.width = trackLayer.canvas.width; shape.height = trackLayer.canvas.height;
+      shape.getContext('2d').drawImage(trackLayer.canvas, 0, 0);
+      bakeLight(tg, T.light);
+      tg.save();
+      tg.setTransform(1, 0, 0, 1, 0, 0);
+      tg.globalCompositeOperation = 'destination-in';
+      tg.drawImage(shape, 0, 0);
+      tg.restore();
+    }
     state.bg = layer;
-    state.props = props.filter((p) => p.r);
+    if (world) {
+      const spots = T.road ? gantrySpots(tr).map(({ i, start }) => {
+        const p = tr.pts[i % tr.count];
+        return { x: p.x, y: p.y, h: p.h, ang: p.ang, span: p.w + 30, start };
+      }) : [];
+      world.setTrack(tr, T, layer.canvas, trackLayer.canvas, standing, spots);
+    }
   }
 
   // The lamp: a warm pool where it shines and the far side of the floor in shade, so
@@ -326,11 +391,15 @@ import { expose } from '../lib/debug.js';
   let gantries = [];
   const GANTRY_RES = 2;   // drawn at twice the desk's resolution, for the close camera
 
-  function placeGantries(g, tr, T) {
+  function gantrySpots(tr) {
     const at = [{ i: Math.round(34 / tr.step), start: true }];
     const boost = tr.runs.find((r) => r.surf === 'boost') || tr.runs.find((r) => r.surf === 'ruler');
     if (boost && boost.from > tr.count * 0.15) at.push({ i: boost.from + 2, start: false });
-    return at.map(({ i, start }) => {
+    return at;
+  }
+
+  function placeGantries(g, tr, T) {
+    return gantrySpots(tr).map(({ i, start }) => {
       const p = tr.pts[i % tr.count];
       const gt = makeGantry(p.w, T, start);
       gt.x = p.x; gt.y = p.y; gt.ang = p.ang;
@@ -632,9 +701,11 @@ import { expose } from '../lib/debug.js';
     }
   }
 
+  let noTrackShadow = false;
   function drawTrack(g, tr, T) {
     if (T.road) {
       // the track is a thing lying on the floor, so it throws a shadow
+      if (!noTrackShadow) {
       g.save();
       g.translate(7, 11);
       g.lineCap = 'butt';
@@ -648,6 +719,7 @@ import { expose } from '../lib/debug.js';
         }
       }
       g.restore();
+      }
       for (const run of tr.runs) {
         const fn = RUN_ART[run.surf] || RUN_ART.desk;
         g.save();
@@ -1856,10 +1928,16 @@ import { expose } from '../lib/debug.js';
     return vig;
   }
 
-  function draw(t) {
+  function draw(t, dt) {
     const g = ctx;
     g.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
     g.clearRect(0, 0, view.w, view.h);
+    if (world) {
+      // the 3D scene draws everything on the desk; this canvas only keeps the overlays
+      world.render(state.paused ? 0 : dt, cam.k, t);
+      overlays(g);
+      return;
+    }
 
     // The camera follows smoothly and never shakes. Shaking the whole desk on a
     // bump was tried and it reads as a rendering glitch rather than an impact —
@@ -1934,7 +2012,10 @@ import { expose } from '../lib/debug.js';
     }
 
     g.restore();
+    overlays(g);
+  }
 
+  function overlays(g) {
     // darker corners, so the eye sits on the middle of the screen where your car is
     if (view.w > 0 && view.h > 0) {
       g.globalAlpha = 0.5 + 0.5 * cam.k;
@@ -2086,7 +2167,7 @@ import { expose } from '../lib/debug.js';
     }
 
     if (!state.paused) stepCamera(dt);
-    draw(t);
+    draw(t, dt);
 
     hudT += dt;
     if (hudT > 0.06) {
@@ -2380,13 +2461,14 @@ import { expose } from '../lib/debug.js';
 
   // ---------- wiring ----------
 
-  function go() {
+  function go() { goReady(); }
+  function goReady() {
     $('#menu').hidden = true;
     $('#results').hidden = true;
     $('#paused').hidden = true;
     state.paused = false;
     const def = TRACKS.find((t) => t.id === pick.track) || TRACKS[0];
-    startRace(def, { laps: pick.laps, cls: pick.cls, colour: pick.colour });
+    return startRace(def, { laps: pick.laps, cls: pick.cls, colour: pick.colour });
   }
 
   $('#btn-go').onclick = go;
@@ -2406,6 +2488,8 @@ import { expose } from '../lib/debug.js';
     location.reload();
   };
   $('#btn-quit').onclick = () => {
+    starting++;
+    $('#loading').hidden = true;
     state.paused = false;
     $('#paused').hidden = true;
     $('#results').hidden = true;
@@ -2445,6 +2529,22 @@ import { expose } from '../lib/debug.js';
   renderMenu();
   requestAnimationFrame(frame);
 
+  // The 3D scene loads behind the flat desk, which draws until it is ready; then the
+  // track on the desk is baked again for it.
+  if (WANT_3D) {
+    import('./view3d.js').then(async (mod) => {
+      w3 = mod;
+      world = await mod.createWorld3d({
+        host: $('#arena'), before: canvas,
+        sim: { state, COLOURS, DESK_W, DESK_H, SURF, TAU, PROP_KINDS: racers.PROP_KINDS, UNDER_R: racers.UNDER_R, supports: racers.supports, propPoses: racers.propPoses, trackProps },
+      });
+      $('#arena').classList.add('is-3d');
+      fitCanvas();
+      if (state.track) bakeScene(state.track);
+      if (state.marks) world.setMarks(state.marks.canvas);
+    }).catch((e) => { console.error('3D view failed, staying flat', e); world = null; });
+  }
+
   // the picked track's theme first, then the rest one after another, so the
   // menu's cards fill in without the first race waiting behind all of them
   (() => {
@@ -2458,13 +2558,27 @@ import { expose } from '../lib/debug.js';
   expose('__toyRacers', {
     sim: racers, seedDice: racers.seedDice,
     state, TRACKS, THEMES, COLOURS, SURF, debug, cam, view, trackProps, loadTheme,
+    get world3d() { return world; },
     get cars() { return state.cars; },
     get track() { return state.track; },
     get player() { return state.player; },
     standings,
     start(trackId, opts) {
+      // straight onto the grid with no spinner, so a test has the race the moment it asks
       pick = Object.assign({}, pick, { track: trackId || pick.track }, opts || {});
-      go();
+      starting++;
+      for (const id of ['#menu', '#results', '#paused', '#loading']) $(id).hidden = true;
+      state.paused = false;
+      const def = TRACKS.find((t) => t.id === pick.track) || TRACKS[0];
+      loadTheme(def.theme || 'desk');
+      layRace(def, { laps: pick.laps, cls: pick.cls, colour: pick.colour });
+      showCount(3);
+      return state.track;
+    },
+    // the same, resolving once the spinner has gone and the countdown has begun
+    async startReady(trackId, opts) {
+      pick = Object.assign({}, pick, { track: trackId || pick.track }, opts || {});
+      await goReady();
       return state.track;
     },
     // drop a car at a fraction round the lap, for tests
@@ -2476,7 +2590,7 @@ import { expose } from '../lib/debug.js';
       car.y = p.y + p.ny * (off || 0);
       car.ang = p.ang;
       car.si = i; car.prevS = p.s;
-      car.vx = 0; car.vy = 0; car.air = false; car.z = 0;
+      car.vx = 0; car.vy = 0; car.air = false; car.z = p.h || 0; car.ground = car.z;   // on the track, at its height
       return car;
     },
     // run the sim with no rendering, for tests

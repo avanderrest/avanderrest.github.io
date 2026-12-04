@@ -317,4 +317,26 @@ module.exports = {
       return G.text();`,
     wait: 800,
   },
+  'toy-racers': {
+    canvas: 'canvas.gl',
+    settle: 3000,
+    // Workbench Sprint from the chase camera, the pack bunched ahead of your car round the
+    // bend past the toolbox; the markers over the rivals hidden, the clock held
+    before: `const P = window.__toyRacers;
+      for (let i = 0; i < 150 && !P.world3d; i++) ${tick(100)}
+      await P.loadTheme('desk');
+      P.start('workbench', { laps: 3, colour: 'red' });
+      P.state.countdown = 0;
+      document.querySelector('#countdown').hidden = true;
+      const you = P.player;
+      you.ai = { skill: 1, nerve: 0.6, line: 0, rubber: 0, t: 0 }; you.isPlayer = false;
+      P.put(you, 0.55, -10);
+      P.state.cars.filter((c) => c !== you).forEach((c, i) => P.put(c, 0.567 + i * 0.011, (i % 2 ? 1 : -1) * 26));
+      for (const c of P.state.cars) { c.vx = Math.cos(c.ang) * 200; c.vy = Math.sin(c.ang) * 200; }
+      for (let i = 0; i < 400 && P.cam.k < 1; i++) await new Promise((r) => requestAnimationFrame(r));
+      ${tick(1500)}
+      P.state.paused = true;
+      for (const m of P.world3d.three.carModels.values()) if (m.caret) m.caret.visible = false;`,
+    wait: 800,
+  },
 };
