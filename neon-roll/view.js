@@ -163,6 +163,8 @@ import { expose } from '../lib/debug.js';
   const $ = (id) => document.getElementById(id);
 
   let W = 800, H = 500, DPR = 1;
+  // a touch screen at all (a Surface with its keyboard on still counts): the words say hold, not keys
+  const TOUCH = matchMedia('(any-pointer: coarse)').matches;
 
   function resize() {
     const r = stage.getBoundingClientRect();
@@ -210,12 +212,12 @@ import { expose } from '../lib/debug.js';
       if (m === 'ladders' && best.time) row('best time', fmtTime(best.time));
       if (m === 'sprint' && best.time) row('best time', fmtTime(best.time));
       row('shards', save.shards);
-      hint.textContent = 'Hold anywhere, or Space, to roll';
+      hint.textContent = TOUCH ? 'Hold anywhere to roll' : 'Hold anywhere, or Space, to roll';
       hint.classList.remove('wait');
     } else if (S.phase === 'paused') {
       $('panel-title').textContent = 'Paused';
       $('panel-blurb').textContent = '';
-      hint.textContent = 'Hold, or P, to carry on';
+      hint.textContent = TOUCH ? 'Hold to carry on' : 'Hold, or P, to carry on';
       hint.classList.remove('wait');
     } else {
       const titles = { caught: 'The blackout caught you', void: 'Lost in the void', finish: 'Finished', quit: 'Run saved' };
@@ -258,7 +260,7 @@ import { expose } from '../lib/debug.js';
     if (a.phase === 'menu') {
       $('panel-title').textContent = 'Neon Roll';
       $('panel-blurb').textContent = MODES.race.blurb;
-      hint.textContent = 'W A S D or the arrows (or either half of the screen) to start';
+      hint.textContent = TOUCH ? 'Hold either half of the screen to start' : 'W A S D or the arrows (or either half of the screen) to start';
       hint.classList.remove('wait');
     } else if (a.phase === 'paused') {
       $('panel-title').textContent = 'Paused';
@@ -1286,7 +1288,7 @@ import { expose } from '../lib/debug.js';
     for (const [p, i] of [[P1, 0], [P2, 1]]) {
       const col = skinRGB(p.skin(), p.S.t), x = i ? W - 16 : 16, al = i ? 'right' : 'left';
       glowText(`${p.name.toUpperCase()} ${Math.floor(Math.max(0, p.S.ball.x) / PX_PER_M)} m`, x, 16 + big, big, col, al);
-      const keys = i ? 'arrows' : 'W A S D';
+      const keys = TOUCH ? (i ? 'hold the right half' : 'hold the left half') : i ? 'arrows' : 'W A S D';
       glowText(p.S.held ? 'rolling' : keys, x, 16 + big + 20, 12, [200, 190, 255], al, 0.8);
       if (p.S.buff > 1.01) glowText('catching up', x, 16 + big + 36, 12, LIME, al, 0.85);
     }
@@ -1532,7 +1534,11 @@ import { expose } from '../lib/debug.js';
 
   const btnSound = $('btn-sound');
   function syncSound() {
-    btnSound.textContent = `Sound: ${save.sound ? 'on' : 'off'}`;
+    // the words on a wide screen, a speaker on a phone (style.css swaps them)
+    const word = `Sound: ${save.sound ? 'on' : 'off'}`;
+    btnSound.innerHTML = `<span class="long">${word}</span>` +
+      `<span class="short" aria-hidden="true">${save.sound ? '\u{1F50A}' : '\u{1F507}'}</span>`;
+    btnSound.setAttribute('aria-label', word);
     btnSound.setAttribute('aria-pressed', save.sound);
   }
   btnSound.addEventListener('click', () => {

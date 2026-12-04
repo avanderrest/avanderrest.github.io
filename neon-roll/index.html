@@ -23,10 +23,10 @@
     <h1>Neon Roll</h1>
     <div class="modes" role="group" aria-label="Air Time opponents">
       <span class="mode-label">Air Time</span>
-      <button class="mode on" data-opponents="0" aria-pressed="true">Single player</button>
-      <button class="mode" data-opponents="1" aria-pressed="false">1 opponent</button>
-      <button class="mode" data-opponents="2" aria-pressed="false">2 opponents</button>
-      <button class="mode" data-opponents="3" aria-pressed="false">3 opponents</button>
+      <button class="mode on" data-opponents="0" aria-pressed="true" aria-label="Single player"><span class="long">Single player</span><span class="short" aria-hidden="true">Solo</span></button>
+      <button class="mode" data-opponents="1" aria-pressed="false" aria-label="1 opponent"><span class="long">1 opponent</span><span class="short" aria-hidden="true">vs 1</span></button>
+      <button class="mode" data-opponents="2" aria-pressed="false" aria-label="2 opponents"><span class="long">2 opponents</span><span class="short" aria-hidden="true">vs 2</span></button>
+      <button class="mode" data-opponents="3" aria-pressed="false" aria-label="3 opponents"><span class="long">3 opponents</span><span class="short" aria-hidden="true">vs 3</span></button>
     </div>
     <div class="spacer"></div>
     <button class="tiny" id="btn-pause" title="Pause (P)" aria-label="Pause (P)">&#10074;&#10074;</button>
@@ -56,7 +56,7 @@
   <div class="modal" id="help" hidden>
     <div class="card" role="dialog" aria-modal="true" aria-labelledby="help-title">
       <h2 id="help-title">How to play</h2>
-      <p>One button. Hold the mouse, a finger, <kbd>Space</kbd> or <kbd>&darr;</kbd>; let go to let go.</p>
+      <p>One button. Hold the mouse, a finger or the pen anywhere on the track, or <kbd>Space</kbd> or <kbd>&darr;</kbd>; let go to let go.</p>
       <ul>
         <li><b>Hold on the way down.</b> Holding presses the ball into the track, so every drop gives it more speed.</li>
         <li><b>Let go before the rise.</b> Holding on an upslope drags the speed back out of it. Released, the ball
@@ -71,7 +71,7 @@
         <li><b>Two Perfects in a row</b> and the ball <em>glides</em>: it falls gently while you're not holding, so you can
           float out further and time your dive onto the next downslope. A landing short of Perfect ends it.</li>
         <li><b>Three Perfects in a row</b> set the ball on fire: a burst of speed and double shards.</li>
-        <li><kbd>P</kbd> pauses. Your records save as you play; choose <b>Quit</b> when you want to end a run, then come back later to beat them.</li>
+        <li><kbd>P</kbd> or the <b>&#10074;&#10074;</b> button pauses. Your records save as you play; choose <b>Quit</b> when you want to end a run, then come back later to beat them.</li>
       </ul>
       <h3>Air Time</h3>
       <p>There is no finish time. Keep rolling and chase three records: greatest height, greatest distance, and most air time.

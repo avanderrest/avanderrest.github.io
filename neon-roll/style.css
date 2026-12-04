@@ -510,3 +510,127 @@ kbd {
 }
 .panel .wipe:hover { background: rgba(255, 47, 208, 0.15); }
 .panel .wipe[hidden] { display: none; }
+
+/* ---------- small and short screens (2026-12-04) ----------
+   The mode buttons say Solo / vs 1 / vs 2 / vs 3 where the full words would wrap (a phone
+   upright) or eat the track (a phone on its side). On its side the bar is one row with no
+   title, so nearly all of the 390px goes to the track. The page asks for viewport-fit=cover,
+   so the bar and the restart button keep clear of a notch or rounded corner. */
+.mode .short {
+  display: none;
+}
+
+.topbar {
+  padding-left: max(12px, env(safe-area-inset-left));
+  padding-right: max(12px, env(safe-area-inset-right));
+  padding-top: max(8px, env(safe-area-inset-top));
+}
+
+.stage-btn {
+  left: max(16px, env(safe-area-inset-left));
+  bottom: max(16px, env(safe-area-inset-bottom));
+}
+
+@media (max-width: 560px), (max-height: 500px) {
+  .mode .long {
+    display: none;
+  }
+
+  .mode .short {
+    display: inline;
+  }
+}
+
+@media (max-height: 500px) {
+  .topbar {
+    flex-wrap: nowrap;
+    gap: 6px;
+    padding-top: max(4px, env(safe-area-inset-top));
+    padding-bottom: 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .topbar h1,
+  .mode-label {
+    display: none;
+  }
+
+  .tiny .long {
+    display: none;
+  }
+
+  .tiny .short {
+    display: inline;
+  }
+
+  .tiny,
+  .mode {
+    white-space: nowrap;
+    flex: none;
+  }
+
+  .panel {
+    padding: 10px 18px 10px;
+  }
+
+  .panel h2 {
+    font-size: 1.3rem;
+  }
+}
+
+/* ---------- a phone held upright (2026-12-04) ----------
+   Two rows instead of three: the name, pause, restart and help on top; the opponents
+   (without their "Air Time" label, which the start card already says) and Balls, Scene
+   and a speaker for Sound under them. The ::after is a line break between the two rows. */
+@media (max-width: 560px) and (min-height: 501px) {
+  .topbar {
+    gap: 4px 6px;
+    padding-top: max(4px, env(safe-area-inset-top));
+    padding-bottom: 4px;
+  }
+
+  .topbar::after {
+    content: "";
+    flex-basis: 100%;
+    height: 0;
+    order: 4;
+  }
+
+  .mode-label {
+    display: none;
+  }
+
+  .modes {
+    order: 5;
+    width: auto;
+    gap: 2px;
+    padding: 2px;
+  }
+
+  .mode {
+    padding: 4px 8px;
+  }
+
+  #btn-help {
+    order: 3;
+  }
+
+  #btn-balls,
+  #btn-scene,
+  #btn-sound {
+    order: 6;
+    padding: 4px 9px;
+  }
+
+  #btn-balls {
+    margin-left: auto;
+  }
+}
+
+/* mid-run the Quit button joins the top row, so the name steps aside to make room */
+@media (max-width: 560px) and (min-height: 501px) {
+  .topbar:has(#btn-quit:not([hidden])) h1 {
+    display: none;
+  }
+}

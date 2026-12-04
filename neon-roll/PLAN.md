@@ -12,6 +12,13 @@ screen is where you land if you let go now, the diamond where you land if you di
 
 Good feels like: a chain of Perfects where the ball barely touches down between hills.
 
+The one button is a hold anywhere on the stage (mouse, finger or pen), Space or the down
+arrow; in a race each half of the screen is one player's button. On a touch screen the
+hints say "hold", not keys (2026-12-04), and on a short or narrow screen the mode buttons
+shorten to Solo / vs 1 / vs 2 / vs 3; a phone on its side gets a one-row bar, and a phone
+upright two rows (name, pause, restart, help; then opponents, Balls, Scene and a speaker for
+Sound), about 110px instead of 170. Mid-run the name gives its place to Quit.
+
 ## Rules that are deliberate
 
 - Neon Roll is now open-ended Air Time: there is no finish clock or required endpoint.
