@@ -19,7 +19,10 @@ import { paperDoll } from './paperdoll.js';
 // ---------- constants ----------
 const IMG = new URL('../images/weather/', import.meta.url).href;
 // Where the forecast lands when the visitor won't, or can't, share a location.
-const DEFAULT_PLACE = { name: 'London, UK', lat: 51.5072, lon: -0.1276 };
+const DEFAULT_PLACE = { name: 'London', lat: 51.5072, lon: -0.1276 };
+// Just the town: the visitor set it, or it's London, so they know which country.
+// (Places saved before 2026-12-04 still carry ", England" and the like; cut it off.)
+const townOf = (name) => String(name).split(',')[0].trim();
 const STORE_KEY = 'wx-place';
 const DAYS = 7;
 const SHOWN = 3;                 // day stamps on show at once, with an arrow either side
@@ -243,7 +246,7 @@ export function mountForecast(el) {
       <div class="pd-tag">
         <svg class="pd-string" viewBox="0 0 40 30" aria-hidden="true"><path d="M38 15 C 26 4, 12 2, 4 10 C -2 18, 10 28, 22 20"/></svg>
         <button type="button" class="pd-place" aria-label="Change place">
-          <span class="pd-place-name">London, UK</span><span class="pd-pencil" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 20l1.2-4.6L15.6 5a2 2 0 012.8 0l.6.6a2 2 0 010 2.8L8.6 18.8z" class="pd-pencil-body"/><path d="M4 20l1.2-4.6 3.4 3.4z" class="pd-pencil-tip"/><path d="M14.2 6.4l3.4 3.4"/></svg></span>
+          <span class="pd-place-name">London</span><span class="pd-pencil" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 20l1.2-4.6L15.6 5a2 2 0 012.8 0l.6.6a2 2 0 010 2.8L8.6 18.8z" class="pd-pencil-body"/><path d="M4 20l1.2-4.6 3.4 3.4z" class="pd-pencil-tip"/><path d="M14.2 6.4l3.4 3.4"/></svg></span>
         </button>
         <form class="pd-form" autocomplete="off" hidden>
           <input type="text" class="pd-input" placeholder="Type a place" aria-label="Place" enterkeyhint="search">
@@ -436,8 +439,8 @@ export function mountForecast(el) {
       <span><svg viewBox="0 0 16 16" aria-hidden="true"><path class="pd-i-drop" d="M8 2 C 11 6, 13 8.5, 13 10.5 A5 5 0 0 1 3 10.5 C3 8.5 5 6 8 2Z"/></svg>${Math.round(d.rainProb)}%</span>
       <span><svg viewBox="0 0 16 16" aria-hidden="true"><path class="pd-i-wind" d="M1 6 H10 A2.4 2.4 0 1 0 7.6 3.6 M1 10 H13 A2.4 2.4 0 1 1 10.6 12.4"/></svg>${Math.round(d.wind)} km/h</span>`;
     noteEl.innerHTML = `<b>wear</b> ${esc(wear.main)}${wear.extras.length ? ` <i>${esc(wear.extras[0])}</i>` : ''}`;
-    placeName.textContent = place.name;
-    placeBtn.setAttribute('aria-label', `Place: ${place.name}. Change place`);
+    placeName.textContent = townOf(place.name);
+    placeBtn.setAttribute('aria-label', `Place: ${townOf(place.name)}. Change place`);
   }
 
   function select(i) {
@@ -528,10 +531,7 @@ export function mountForecast(el) {
     const json = await res.json();
     const hit = json.results && json.results[0];
     if (!hit) return null;
-    const bits = [hit.name];
-    if (hit.admin1 && hit.admin1 !== hit.name) bits.push(hit.admin1);
-    else if (hit.country) bits.push(hit.country);
-    return { name: bits.join(', '), lat: hit.latitude, lon: hit.longitude };
+    return { name: hit.name, lat: hit.latitude, lon: hit.longitude };
   }
 
   let busy = false;

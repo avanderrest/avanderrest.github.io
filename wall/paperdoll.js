@@ -18,6 +18,12 @@
 const CX = 140;
 const EDGE = '#fffdf8';            // the paper's white, round every cut piece
 const EDGE_W = 7;
+const OUTLINE = 3.4;               // the pencil line, in her units (she is shown ~130px tall of 594)
+const PENCIL = '#4d3a33';
+// Her head, hair, hats and hood are drawn at storybook size and shrunk about her chin,
+// a little: between her chunky first look and her painted reference (0.8 looked stretched).
+const HEAD_K = 0.9;
+const CHIN = 146;
 const INK = '#3a2e4f';
 const LINE = 'rgba(58, 46, 79, 0.32)';
 const SKIN = '#f4cdb0';
@@ -29,9 +35,9 @@ const HAIR_LIGHT = '#9c6a48';
 // Half her width at each height down her body.
 const TORSO = [[166, 15], [176, 33], [186, 44], [204, 45], [230, 39], [262, 34], [292, 33], [322, 40], [350, 43], [372, 43]];
 // Each leg: [y, centre's distance from the middle, half width].
-const LEG = [[340, 20, 20], [450, 19, 13], [542, 17.5, 9]];
+const LEG = [[340, 21, 21], [450, 19.5, 14.5], [542, 18, 10.5]];
 // Each arm runs from the shoulder joint (sx, sy) to the wrist (wx, wy), w0 to w1 half wide.
-const ARM = { sx: 37, sy: 190, wx: 74, wy: 336, w0: 12.5, w1: 7.5 };
+const ARM = { sx: 37, sy: 190, wx: 70, wy: 338, w0: 13, w1: 8 };
 // Feet hang from the ankles at y, turned out a little.
 const FOOT = { x: 17.5, y: 540, turn: 8 };
 
@@ -172,8 +178,9 @@ function layer(shapes, details = '', { shadow = true, edge = true } = {}) {
   const fills = shapes.map((s) => s.stroke
     ? `<path d="${s.d}"${at(s)} fill="none" stroke="${s.stroke}" stroke-width="${s.sw}" stroke-linecap="round"/>`
     : `<path d="${s.d}"${at(s)} fill="${s.fill}"/>`).join('');
-  return `<g${shadow ? ` filter="url(#${ID}-sh)"` : ''} stroke-linejoin="round">${edges}${fills}${details}</g>`;
+  return `<g${shadow ? ` filter="url(#${ID}-sh)"` : ''} stroke-linejoin="round">${edges}${inked(fills + details)}</g>`;
 }
+const inked = (body) => `<g filter="url(#${ID}-ol)">${body}</g>`;
 const fillAll = (ds, fill, extra = {}) => ds.map((d) => ({ d, fill, ...extra }));
 const line = (d, c = LINE, w = 2.5) => `<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
 const stitch = (d, c = 'rgba(255, 255, 255, 0.75)', w = 2) => `<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-dasharray="4 4" stroke-linecap="round"/>`;
@@ -193,6 +200,14 @@ function defs() {
   const pat = (name, w, h, body) => `<pattern id="${ID}-${name}" width="${w}" height="${h}" patternUnits="userSpaceOnUse">${body}</pattern>`;
   return '<defs>' +
     `<filter id="${ID}-sh" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="2.5" stdDeviation="1.6" flood-color="${INK}" flood-opacity="0.26"/></filter>` +
+    // An ink line round each piece's silhouette, about a pixel at the size she is shown.
+    `<filter id="${ID}-ol" x="-10%" y="-10%" width="120%" height="120%"><feMorphology in="SourceAlpha" operator="dilate" radius="${OUTLINE}" result="d"/>` +
+    // Soft painted shading first: light from the top left falling off over each piece's
+    // rounded edges, multiplied into its colours.
+    `<feGaussianBlur in="SourceAlpha" stdDeviation="9" result="b"/>` +
+    `<feDiffuseLighting in="b" surfaceScale="3" diffuseConstant="1.06" lighting-color="#fff" result="lit"><feDistantLight azimuth="225" elevation="64"/></feDiffuseLighting>` +
+    `<feBlend in="SourceGraphic" in2="lit" mode="multiply" result="sh"/><feComposite in="sh" in2="SourceAlpha" operator="in" result="g"/>` +
+    `<feFlood flood-color="${PENCIL}" flood-opacity="0.8"/><feComposite in2="d" operator="in" result="o"/><feMerge><feMergeNode in="o"/><feMergeNode in="g"/></feMerge></filter>` +
     pat('stripe', 12, 14, '<rect width="12" height="14" fill="#fbf8f2"/><rect width="12" height="6" fill="#4a6597"/>') +
     pat('breton', 12, 16, '<rect width="12" height="16" fill="#fbf8f2"/><rect width="12" height="5" fill="#e07a7a"/>') +
     pat('gingham', 14, 14, '<rect width="14" height="14" fill="#fff"/><rect width="7" height="14" fill="#f2a9be" opacity="0.55"/><rect width="14" height="7" fill="#f2a9be" opacity="0.55"/>') +
@@ -207,13 +222,23 @@ function defs() {
 }
 
 // ---------- her ----------
-const HAIR_LONG = [[140, 28], [180, 34], [200, 66], [204, 120], [201, 180], [207, 238], [194, 264], [86, 264], [73, 238], [79, 180], [76, 120], [80, 66], [100, 34]];
+const HAIR_LONG = [[140, 28], [180, 34], [200, 66], [206, 118], [200, 160], [210, 204], [204, 246], [214, 284], [200, 312], [180, 300], [100, 300], [80, 312], [66, 284], [76, 246], [70, 204], [80, 160], [74, 118], [80, 66], [100, 34]];
 const HAIR_SHORT = [[140, 30], [178, 36], [196, 66], [198, 120], [190, 166], [90, 166], [82, 120], [84, 66], [102, 36]];
 
 function hairBack(hooded) {
   const d = smooth(hooded ? HAIR_SHORT : HAIR_LONG);
-  return `<path d="${d}" fill="${HAIR}"/>` +
-    (hooded ? '' : line('M88 150Q84 200 92 250M192 150Q196 200 188 250', 'rgba(255, 255, 255, 0.12)', 4));
+  return inked(`<path d="${d}" fill="${HAIR}"/>` +
+    (hooded ? '' : line('M88 150Q80 200 90 250T84 298M192 150Q200 200 190 250T196 298', HAIR_LIGHT, 3.5)));
+}
+
+// Two long locks in front of her shoulders. Not drawn: she wanted the hair behind, so her
+// clothes show. Kept in case a look ever wants it.
+function hairFront() {
+  const lock = [[178, 92], [198, 118], [212, 160], [206, 200], [216, 240], [208, 276], [190, 290], [184, 258], [178, 216], [182, 176], [174, 132], [166, 106]];
+  let out = '';
+  for (const pts of [lock, mirror(lock)]) out += `<path d="${smooth(pts)}" fill="${HAIR}"/>`;
+  out += line('M192 126Q204 160 196 198T204 270M90 126Q76 160 84 198T76 270M182 140Q188 180 184 220M98 140Q92 180 96 220', HAIR_LIGHT, 3);
+  return inked(out);
 }
 
 function body() {
@@ -229,7 +254,7 @@ function body() {
   const torso = [...TORSO.map(([y, h]) => [CX - h, y]), ...TORSO.slice().reverse().map(([y, h]) => [CX + h, y])];
   out += `<path d="${smooth(torso)}" fill="${SKIN}"/>`;
   out += line('M128 178Q134 182 138 180M152 178Q146 182 142 180', SKIN_SHADE, 2);
-  return out;
+  return inked(out);
 }
 
 // A white vest and pink shorts, so she is never bare under anything.
@@ -246,24 +271,27 @@ function hands() {
     const [hx, hy] = armAt(s, 1.08, 0);
     out += `<ellipse cx="${r1(hx)}" cy="${r1(hy)}" rx="9.5" ry="12" transform="rotate(${r1(armAngle(s))} ${r1(hx)} ${r1(hy)})" fill="${SKIN}"/>`;
   }
-  return out;
+  return inked(out);
 }
 
 function head() {
   let out = `<ellipse cx="${CX}" cy="150" rx="11" ry="4" fill="${SKIN_SHADE}"/>`;
   out += `<path d="${ellipseD(CX, 94, 46, 52)}" fill="${SKIN}"/>`;
   for (const s of [-1, 1]) {
-    out += `<ellipse cx="${CX + s * 17}" cy="104" rx="4.8" ry="6.4" fill="${INK}"/>`;
-    out += dot(CX + s * 17 + 1.6, 101.5, 1.6, '#fff');
-    out += dot(CX + s * 26, 117, 7.5, CHEEK).replace('/>', ' opacity="0.45"/>');
-    out += line(`M${CX + s * 11} 91Q${CX + s * 17} 87 ${CX + s * 23} 90`, HAIR, 2.6);
+    out += `<ellipse cx="${CX + s * 18}" cy="104" rx="6" ry="7.6" fill="${INK}"/>`;
+    out += dot(CX + s * 18 + 2, 101, 2.2, '#fff');
+    out += line(`M${CX + s * 23} 99.5l${s * 4.5} -3.5`, INK, 2.6);     // a lash at the outer corner
+    out += dot(CX + s * 28, 119, 8.5, CHEEK).replace('/>', ' opacity="0.5"/>');
+    out += line(`M${CX + s * 11} 88Q${CX + s * 18} 84 ${CX + s * 25} 87`, HAIR, 3);
   }
   out += line(`M${CX - 2} 111Q${CX} 113 ${CX + 2} 111`, SKIN_SHADE, 2.2);
-  out += line(`M${CX - 7} 122Q${CX} 128 ${CX + 7} 122`, '#c0596b', 2.6);
-  const fringe = [[90, 98], [87, 62], [108, 36], [140, 29], [172, 36], [193, 62], [190, 98], [183, 84], [178, 70], [162, 64], [150, 74], [134, 64], [116, 68], [102, 82], [97, 100]];
+  out += line(`M${CX - 9} 122Q${CX} 130 ${CX + 9} 122`, '#c0596b', 3.2);
+  // Parted in the middle and swept to either side, framing her face.
+  const fringe = [[89, 106], [86, 62], [106, 34], [140, 27], [174, 34], [194, 62], [191, 106], [184, 90], [174, 70], [156, 56], [140, 52], [124, 56], [106, 70], [96, 90]];
   out += `<path d="${smooth(fringe)}" fill="${HAIR}"/>`;
-  out += line('M116 44Q140 34 164 44', HAIR_LIGHT, 4);
-  return out;
+  out += line('M140 30V52', 'rgba(58, 46, 79, 0.3)', 2);
+  out += line('M112 46Q124 36 136 34M144 34Q156 36 168 46', HAIR_LIGHT, 3.5);
+  return inked(out);
 }
 
 // ---------- what she wears ----------
@@ -404,7 +432,7 @@ const GARMENTS = {
   'grey-socks': { slot: 'socks', draw() { return socks('#b8b5bf'); } },
   trainers: { slot: 'shoes', draw() { return shoes({ upper: '#fbf8f2', sole: '#e3ddd2', detail: '<path d="M-9 14Q0 8 9 14" fill="none" stroke="#8fb0dc" stroke-width="3.5"/><path d="M-5 5H5M-5 9H5" stroke="rgba(58,46,79,.3)" stroke-width="1.6"/>' }); } },
   'hi-tops': { slot: 'shoes', draw() { return shoes({ upper: '#e98a7a', sole: '#fbf8f2', shaft: 512, toe: '#fbf8f2' }); } },
-  boots: { slot: 'shoes', tall: true, draw() { return shoes({ upper: '#8a5a3c', sole: '#4e3426', shaft: 478, shaftLine: '#6f4630' }); } },
+  boots: { slot: 'shoes', tall: true, draw() { return shoes({ upper: '#8a5a3c', sole: '#4e3426', shaft: 506, cuff: '#efe4d0' }); } },
   chelsea: { slot: 'shoes', draw() { return shoes({ upper: '#4a4150', sole: '#2e2834', shaft: 516, panel: '#716882' }); } },
   'chelsea-tan': { slot: 'shoes', draw() { return shoes({ upper: '#b27a4e', sole: '#6e4a30', shaft: 516, panel: '#8e5e3a' }); } },
   loafers: { slot: 'shoes', draw() { return shoes({ upper: '#7a4a32', sole: '#4e3426', low: true, detail: '<path d="M-8 15H8" stroke="#5c3624" stroke-width="3"/>' }); } },
@@ -445,7 +473,7 @@ const GARMENTS = {
     const collar = rectD(CX - 22, 154, 44, 26, 8);
     let q = '';
     for (let y = 206; y < 334; y += 24) q += line(b.across(y, 3), 'rgba(255, 255, 255, 0.18)', 2.5);
-    return layer([{ d: collar, fill: '#4e5f86' }, ...fillAll(b.ds, '#4e5f86')], q + line(`M${CX} 158V336`, 'rgba(255, 255, 255, 0.35)', 2));
+    return layer([{ d: collar, fill: '#6a84ad' }, ...fillAll(b.ds, '#6a84ad')], q + line(`M${CX} 158V336`, 'rgba(255, 255, 255, 0.35)', 2));
   } },
   khaki: { slot: 'outer', draw() {
     const b = bodice({ neckW: 16, neckD: 8, bot: 340, pad: 7, hem: 2 });
@@ -563,7 +591,7 @@ function socks(fill) {
   return layer(shapes, line(`M${CX - 30} 508H${CX - 8}M${CX + 8} 508H${CX + 30}`, 'rgba(58, 46, 79, 0.15)', 2), { shadow: false });
 }
 
-function shoes({ upper, sole, shaft = 0, low = false, toe = '', detail = '', panel = '', sandal = '', shaftLine = '' }) {
+function shoes({ upper, sole, shaft = 0, low = false, toe = '', detail = '', panel = '', sandal = '', shaftLine = '', cuff = '' }) {
   const shapes = [];
   let det = '';
   for (const s of [-1, 1]) {
@@ -579,12 +607,14 @@ function shoes({ upper, sole, shaft = 0, low = false, toe = '', detail = '', pan
     }
     if (detail) det += tf(t, detail);
     if (panel) det += `<path d="${P(legPts(s, 520, 540, -3))}" fill="${panel}"/>`;
+    if (cuff) shapes.push({ d: P(legPts(s, shaft - 6, shaft + 8, 6)), fill: cuff });
     if (shaftLine) det += line(`M${CX + s * (legC(490) + legH(490) + 2)} 490H${CX + s * (legC(490) - legH(490) - 2)}`, shaftLine, 4);
   }
   return layer(shapes, det, { shadow: !sandal });
 }
 
 const PIECES = Object.keys(GARMENTS);
+const head$ = (body) => `<g transform="translate(${CX} ${CHIN}) scale(${HEAD_K}) translate(${-CX} ${-CHIN})">${body}</g>`;
 
 // ---------- her, dressed ----------
 export function paperDoll(pieces, { id = 'pdp' } = {}) {
@@ -593,10 +623,10 @@ export function paperDoll(pieces, { id = 'pdp' } = {}) {
   const of = (slot, f = () => true) => wear.filter((p) => GARMENTS[p].slot === slot && f(GARMENTS[p])).map((p) => GARMENTS[p].draw()).join('');
   const hooded = wear.some((p) => GARMENTS[p].hood);
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 594" overflow="visible" aria-hidden="true">` + defs() +
-    of('held') + hairBack(hooded) + body() + underthings() +
+    of('held') + head$(hairBack(hooded)) + body() + underthings() +
     of('socks') + of('shoes', (g) => !g.tall) + of('legs') + of('shoes', (g) => g.tall) +
     of('top') + of('outer') +
-    hands() + head() + wear.filter((p) => GARMENTS[p].over).map((p) => GARMENTS[p].over()).join('') + of('hat') +
+    hands() + head$(head() + wear.filter((p) => GARMENTS[p].over).map((p) => GARMENTS[p].over()).join('') + of('hat')) +
     '</svg>';
 }
 

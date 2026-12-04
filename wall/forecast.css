@@ -202,11 +202,10 @@
 
 .pd-bg {
   background: #c9d6ea center / cover no-repeat;
-  image-rendering: pixelated;
   transition: background-image 0.3s ease;
 }
 
-.pd-fx { image-rendering: pixelated; pointer-events: none; }
+.pd-fx { pointer-events: none; }
 
 /* ---------- the paper doll ---------- */
 .pd-doll {
