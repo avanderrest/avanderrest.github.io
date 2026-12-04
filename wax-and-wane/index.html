@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="description"
+    content="Wax &amp; Wane — a floating puzzle platformer: you are a blob of lava-lamp wax drifting through deep, hot and cold caves, losing a little of yourself every time you squeeze through a gap and growing again from the drips on the ceilings and walls." />
+  <meta name="theme-color" content="#0a1220" />
+  <title>Wax &amp; Wane</title>
+  <link rel="icon"
+    href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><path d='M34 8h32l14 74H20z' fill='%232a0b3d' stroke='%23ffb347' stroke-width='5'/><circle cx='50' cy='62' r='16' fill='%23ff7a2e'/><circle cx='56' cy='32' r='9' fill='%23ffb347'/></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../lib/touch.css" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+
+<body>
+  <header class="topbar">
+    <a class="home" href="../index.html" title="Back to the wall">&larr;</a>
+    <h1>Wax &amp; Wane</h1>
+    <div class="ww-hud" aria-live="polite">
+      <span class="ww-level" id="hud-level">Cave 1</span>
+      <span class="ww-size" id="hud-size" title="Your size, and the size the glow needs"></span>
+    </div>
+    <div class="spacer"></div>
+    <button class="tiny" id="btn-restart" title="Start this cave again (R)">&#8635; Restart</button>
+    <button class="tiny" id="btn-levels">Caves</button>
+    <button class="tiny" id="btn-sound" aria-pressed="false">Sound: off</button>
+    <button class="tiny" id="btn-help" aria-label="How to play"><span class="long">How to play</span><span class="short" aria-hidden="true">?</span></button>
+  </header>
+
+  <main class="stage" id="stage">
+    <canvas id="screen" aria-label="A glowing blob of lava-lamp wax floating through a deep cave"></canvas>
+    <canvas class="ww-mini" id="mini" aria-hidden="true"></canvas>
+    <p class="ww-hint" id="hint"></p>
+
+    <div class="ww-card" id="card" hidden>
+      <p class="kicker" id="card-kicker">Glow reached</p>
+      <h2 id="card-title">Warm Up</h2>
+      <p class="stars" id="card-stars" aria-label=""></p>
+      <p class="blurb" id="card-blurb"></p>
+      <div class="row">
+        <button class="big ghost" id="card-again">Again</button>
+        <button class="big" id="card-next">Next cave</button>
+      </div>
+    </div>
+  </main>
+
+  <div class="modal" id="levels" hidden>
+    <div class="ww-sheet" role="dialog" aria-modal="true" aria-labelledby="levels-title">
+      <h2 id="levels-title">Caves</h2>
+      <div class="ww-grid" id="level-grid"></div>
+      <div class="foot"><button class="tiny close">Close</button></div>
+    </div>
+  </div>
+
+  <div class="modal" id="help" hidden>
+    <div class="ww-sheet" role="dialog" aria-modal="true" aria-labelledby="help-title">
+      <h2 id="help-title">How to play</h2>
+      <p>You are a blob of lava-lamp wax, pulled free of the goo on a cave wall. There is no floor to stand on: you float, and drift on when you let go.</p>
+      <ul>
+        <li><b>Float</b> with the arrow keys or <kbd>WASD</kbd>, or drag anywhere on the cave (the further you drag, the harder you push). The little map in the corner shows the whole cave.</li>
+        <li><b>Grow</b> by touching the drips of wax on the ceilings and walls. Big drips give two.</li>
+        <li><b>Fit.</b> A blob only goes where it fits: a one-cell gap between rocks takes size 1, a two-cell gap size 4 at most, a three-cell gap size 7.</li>
+        <li><b>Squeeze</b> by pushing into a slit in the rock. You squish through, and leave one size of yourself stuck in it. A blob of 1 slips through for free.</li>
+        <li><b>Spikes, cold rock and lava</b> each take a size off you when you touch them. Sometimes that is just what you need.</li>
+        <li><b>Wind and currents</b> push a small blob back, and warm water rises over a hot vent. It takes a blob of 4 to swim against either.</li>
+        <li><b>Boulders</b> sink and roll, and only shift for a blob big enough to shove them: the number is on the rock.</li>
+        <li><b>Valves</b> turn for a blob at least as big as their number, and open their door.</li>
+        <li><b>The glow</b> at the end of every cave wants a blob at least as big as its number. Arrive bigger for more stars.</li>
+      </ul>
+      <p>Too big? There is always a spike, a cold rock or a slit somewhere to lose a size on. <kbd>R</kbd> starts the cave again.</p>
+      <div class="foot"><button class="tiny close">Close</button></div>
+    </div>
+  </div>
+
+  <script type="module" src="view.js"></script>
+</body>
+
+</html>

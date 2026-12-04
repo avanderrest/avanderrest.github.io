@@ -82,6 +82,9 @@ not in `notes/`, once it is general enough to use twice.
   `donut-works/` (a 3D diorama since 2026-12-03; the floor grows past the kitchen into negative rows and columns) adds
   `models.js` (every mesh, and the animal customers, built in code) and `paint.js` (Amber's donut and
   topping pictures on 2D canvases), and vendors its own three.js in `vendor/three/`.
+  `wax-and-wane/` (the lava-lamp blob in deep caves, 2026-12-03) adds `levels.js` (the six caves as
+  strings; the sim melts their blocky rock into organic shapes) and `solve.js` (the solver and
+  plan-follower that prove every cave, three stars included; Node only, the page never loads it).
 
 ## A project folder
 
@@ -160,7 +163,7 @@ landscape in a photograph frame instead of as a poster. A portrait poster droppe
 
 Every folder is named after its game's display name, so the slug and the tile's `title`
 agree: `backing-band`, `blackout`, `donut-works`, `hearthvale`, `hollowmarch`, `image-studio`, `lantern-deep`, `letters-to-ashfield`, `machine-imaginaire`, `marble-run`, `my-little-kitchen`, `neon-roll`, `physics-playground`, `pocket-pal`, `route-builder`,
-`the-wizards-muddle`, `tithe`, `toy-racers`, `toy-train`, `willow-mere`, `wizz-delivery`. Name a new folder the same way.
+`the-wizards-muddle`, `tithe`, `toy-racers`, `toy-train`, `wax-and-wane`, `willow-mere`, `wizz-delivery`. Name a new folder the same way.
 
 If a game is renamed, rename its folder, thumbnail and `test/` folder with it, and carry its
 `localStorage` keys across once on load (`store(newKey, { was: [oldKey] })`). The eight
