@@ -132,16 +132,25 @@ module.exports = {
         out['donut-' + glaze] = c.toDataURL();
       }
       return out;`,
-    drive: `const D = window.__donut; D.turn(1); D.tilt(40);
-      // pan until the middle of the line sits a little below the middle of the picture
-      let best = null;
-      for (let x = -8; x <= 8; x += 0.5) for (let z = -8; z <= 8; z += 0.5) {
-        D.look(0.42, x, z); D.draw();
-        const p = D.tileToClient(6, 3), d = Math.hypot(p.x - innerWidth / 2, p.y - innerHeight * 0.6);
-        if (!best || d < best.d) best = { d, x, z };
-      }
-      D.look(0.42, best.x, best.z); D.draw(); ${tick(1200)}
-      return JSON.stringify(best) + ' glazer,topper placed: ' + window.__posterFails;`,
+    // the whole line side on, mixer to counter left to right, as big as it fits a wide window
+    drive: `const D = window.__donut; D.tilt(36);
+      const fits = (zoom) => {
+        let best = null;
+        for (let x = -8; x <= 8; x += 0.5) for (let z = -8; z <= 8; z += 0.5) {
+          D.look(zoom, x, z); D.draw();
+          const p = D.tileToClient(6, 3), d = Math.hypot(p.x - innerWidth / 2, p.y - innerHeight * 0.56);
+          if (!best || d < best.d) best = { d, x, z };
+        }
+        D.look(zoom, best.x, best.z); D.draw();
+        const l = D.tileToClient(1, 3).x, r = D.tileToClient(11, 3).x;
+        return { ...best, zoom, ok: l > innerWidth * 0.07 && r < innerWidth * 0.93 };
+      };
+      // zoom is the camera's distance (1 = fitted): come in from far until the ends would fall off
+      let pick = fits(1.2);
+      for (let zoom = 1.15; zoom > 0.2; zoom -= 0.03) { const t = fits(zoom); if (!t.ok) break; pick = t; }
+      D.look(pick.zoom, pick.x, pick.z); D.draw(); ${tick(1200)}
+      return JSON.stringify(pick) + ' glazer,topper placed: ' + window.__posterFails;`,
+    size: [1280, 520],
   },
   'backing-band': {
     canvas: '#band',
@@ -316,6 +325,67 @@ module.exports = {
       Object.assign(G.cam, { yaw: 0.08, pitch: 0.16, x: 0, y: 4.6, z: -0.9, dist: G.cam.dist0 * 0.92 }); ${tick(800)}
       return G.text();`,
     wait: 800,
+  },
+  'blackout': {
+    canvas: '#screen',
+    // the first mission's yard at night, a few rounds in: lamps, guards' cones, the fence
+    before: `const B = window.__blackout;
+      B.newGame('normal'); B.start();
+      for (let i = 0; i < 4; i++) { B.wait(); B.flush(); }
+      document.querySelectorAll('.overlay').forEach((m) => { m.hidden = true; });`,
+    drive: `const B = window.__blackout;
+      window.dispatchEvent(new Event('resize')); ${tick(800)}
+      // the camera is not on the handle: wheel it out and drag it over the yard, as a player would
+      const c = document.getElementById('screen'), r = c.getBoundingClientRect();
+      const at = (x, y) => ({ clientX: r.left + x, clientY: r.top + y, pointerId: 1, pointerType: 'mouse', bubbles: true });
+      for (let i = 0; i < 3; i++) c.dispatchEvent(new WheelEvent('wheel', { deltaY: 140, ...at(r.width / 2, r.height / 2), cancelable: true }));
+      c.dispatchEvent(new PointerEvent('pointerdown', at(360, 480)));
+      for (let k = 1; k <= 10; k++) c.dispatchEvent(new PointerEvent('pointermove', at(360 - 26 * k, 480 + 6 * k)));
+      c.dispatchEvent(new PointerEvent('pointerup', at(100, 540)));
+      ${tick(800)}
+      return B.state.mode;`,
+    wait: 500,
+  },
+  'lantern-deep': {
+    canvas: '#ld-map',
+    // a fighter a dozen rooms into the first floor, the lantern lighting the corridor
+    before: `const G = window.__lantern, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      if (!document.querySelector('#ld-dialog').hidden) document.querySelector('#ld-go').click();
+      for (let i = 0; i < 40 && !document.querySelector('[data-hero]'); i++) await sleep(50);
+      document.querySelector('[data-hero="fighter"]').click(); document.querySelector('#ld-begin').click();
+      await sleep(100);
+      for (let step = 0; step < 24 && G.S.mode !== 'dead'; step++) {
+        const cs = G.choices().filter((c) => !c.disabled);
+        const go = cs.filter((c) => c.verb === 'go');
+        const fresh = go.find((c) => !G.S.map.rooms[G.S.map.rooms[G.S.at].exits[c.id.slice(3)]].visited);
+        const pick = cs.find((c) => /^(fight|attack|open|take)/.test(c.id)) || fresh || go[step % Math.max(1, go.length)] || cs[0];
+        if (!pick) break;
+        await G.choose(pick.id); await sleep(60);
+      }`,
+    drive: `const G = window.__lantern;
+      window.dispatchEvent(new Event('resize')); ${tick(300)}
+      G.render && G.render(); ${tick(600)}
+      return G.text();`,
+    wait: 500,
+  },
+  'marble-run': {
+    canvas: '#board',
+    // the walnut pegboard on Zig-zag, solved, the marble halfway down its rails; the
+    // levels before it are won through the real verbs so it opens
+    before: `const R = window.__run;
+      document.querySelectorAll('.overlay').forEach((m) => { m.hidden = true; });
+      for (let i = 0; i < 5; i++) {
+        R.goLevel(i); R.solve(); R.release();
+        for (let k = 0; k < 60 && R.mode === 'run'; k++) R.step(60);
+      }
+      document.querySelectorAll('.overlay').forEach((m) => { m.hidden = true; });`,
+    drive: `const R = window.__run;
+      R.loop.stop();
+      R.goLevel(5); R.solve(); R.release(); R.step(150);
+      document.querySelectorAll('.overlay, .toast, .piece-bar').forEach((m) => { m.hidden = true; });
+      ${tick(300)}
+      return R.mode + ' ' + R.text();`,
+    wait: 300,
   },
   'toy-racers': {
     canvas: 'canvas.gl',

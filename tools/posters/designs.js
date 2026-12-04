@@ -1,6 +1,6 @@
 /* How each poster is dressed: the plate (the game photographed by build.js), the game's own
    pictures, and its title lettered in a display font with type.js. Each design draws into a
-   720x960 box. Taglines are short on purpose: the wall shows posters about 300px wide. */
+   720x960 box. No taglines: a title and the game (her rule, 2026-12-04). */
 import { lettering, sheet } from './type.js';
 
 // ---------- helpers ----------
@@ -33,7 +33,6 @@ export default {
         shadow: { dy: 6, blur: 10, color: 'rgba(60,30,10,.45)' },
         sheen: 0.5,
       });
-      line(host, 'build a village, room by room', 'top:222px;font:600 31px Fredoka;color:#5a3216;letter-spacing:.02em');
     },
   },
 
@@ -60,7 +59,6 @@ export default {
         glow: { color: '#ff2fd0', blur: 14, width: 12, passes: 3 },
         outline: [[9, '#ff5fdc']],
       });
-      line(host, 'HOLD &middot; RELEASE &middot; FLY', 'bottom:46px;font:700 26px "Orbitron Variable";letter-spacing:.32em;color:#bff8ff;text-shadow:0 0 10px #22e6ff,0 0 22px #22e6ff');
     },
   },
 
@@ -88,14 +86,14 @@ export default {
         fill: '#fff8e8', outline: [[8, '#1d2830']],
       });
       const food = ['burger', 'pizza', 'sushi', 'taco', 'ramen', 'curry'];
-      const spots = [[40, 360, -14, 118], [560, 360, 12, 120], [600, 520, -8, 96], [24, 560, 10, 100], [480, 740, 8, 112], [120, 750, -10, 108]];
+      // the burger and pizza sit wholly inside the top 720x480 the wall shows, the rest below it
+      const spots = [[44, 350, -14, 106], [566, 336, 12, 112], [600, 520, -8, 96], [24, 560, 10, 100], [480, 740, 8, 112], [120, 750, -10, 108]];
       food.forEach((f, i) => {
         const [x, y, rot, s] = spots[i];
         const b = box(host, `left:${x}px;top:${y}px;width:${s}px;height:${s}px;border-radius:50%;background:#fff8e8;border:6px solid #1d2830;
           box-shadow:0 10px 18px rgba(0,0,0,.45);transform:rotate(${rot}deg);display:grid;place-items:center`);
         img(b, `/wizz-delivery/assets/food/${f}.png`, `width:${s * 0.72}px;height:${s * 0.72}px;object-fit:contain`);
       });
-      line(host, 'hot food &middot; quick streets', 'bottom:34px;font:30px Bungee;color:#ffd23a;-webkit-text-stroke:2px #1d2830;paint-order:stroke;text-shadow:0 4px 0 #1d2830,0 8px 14px rgba(0,0,0,.6)');
     },
   },
 
@@ -114,7 +112,6 @@ export default {
       };
       lettering(svg, { ...common, text: 'Pocket', x: 360, y: 104, size: 104, letters: toy, rotate: [-7, 4, -3], bounce: [0, -8, 2] });
       lettering(svg, { ...common, text: 'Express', x: 360, y: 200, width: 400, letters: toy.slice(2).concat(toy), rotate: [5, -4, 6, -5, 4], bounce: [0, 6, -4, 5, -2] });
-      line(host, 'lay the track &middot; run the line', 'bottom:40px;font:600 32px Fredoka;color:#fff;text-shadow:0 3px 0 #1f2a44,0 0 14px rgba(0,0,0,.4)');
     },
   },
 
@@ -135,7 +132,6 @@ export default {
       lettering(svg, { ...common, text: 'Wanderer', x: 375, y: 162, width: 400 });
       // a ripple under the title
       svg.insertAdjacentHTML('beforeend', `<path d="M236 188 q22 -12 44 0 t44 0 t44 0 t44 0 t44 0 t44 0" fill="none" stroke="#2f6f66" stroke-width="4" stroke-linecap="round" opacity=".7"/>`);
-      line(host, 'row the mere &middot; bring the ducklings home', 'top:198px;font:26px "Patrick Hand";color:#1d4a44');
     },
   },
 
@@ -145,9 +141,15 @@ export default {
     async draw(host, { plate }) {
       box(host, 'inset:0;background:#fbe3ea url(/donut-works/images/paper-grain.jpg);background-size:360px;background-blend-mode:multiply');
       box(host, 'inset:0;background:repeating-linear-gradient(90deg,rgba(244,143,177,.22) 0 40px,transparent 40px 80px)');
-      // the factory, in a window
-      const win = box(host, 'left:70px;top:252px;width:580px;height:660px;border-radius:34px;overflow:hidden;border:10px solid #fff;box-shadow:0 0 0 6px #5b3a1e,0 18px 30px rgba(91,58,30,.4);transform:rotate(-2deg)');
-      img(win, plate(), 'width:112%;height:112%;margin:-9% 0 0 -6%;object-fit:cover;object-position:50% 60%');
+      // the whole line, mixer to counter, in a wide window inside the top 720x480 the wall shows
+      const win = box(host, 'left:34px;top:236px;width:632px;height:206px;border-radius:26px;overflow:hidden;border:10px solid #fff;box-shadow:0 0 0 6px #5b3a1e,0 12px 20px rgba(91,58,30,.35);transform:rotate(-1.5deg)');
+      img(win, plate(), 'left:0;top:0;width:100%;height:100%;object-fit:cover;object-position:50% 52%');
+      // below the wall's crop: an open box of the game's own painted donuts
+      const crate = box(host, 'left:64px;top:532px;width:592px;height:380px;border-radius:22px;background:#f7c5d4;border:6px solid #5b3a1e;box-shadow:inset 0 0 0 14px #fbdbe4,0 16px 26px rgba(91,58,30,.35);transform:rotate(1.5deg)');
+      box(host, 'left:84px;top:494px;width:552px;height:56px;border-radius:18px 18px 6px 6px;background:#f48fb1;border:6px solid #5b3a1e;transform:rotate(1.5deg) skewX(-8deg)');
+      ['lemon', 'blue', 'mint', 'raspberry', 'sugar', 'maple'].forEach((k, i) => {
+        img(crate, plate('donut-' + k), `position:absolute;left:${30 + (i % 3) * 180}px;top:${44 + Math.floor(i / 3) * 162}px;width:170px;height:170px;transform:rotate(${[-8, 6, -4, 10, -6, 4][i]}deg);filter:drop-shadow(0 5px 5px rgba(91,58,30,.35))`);
+      });
       const svg = sheet(host);
       const r = rand(11);
       const cols = ['#ffffff', '#5fb8e8', '#f2dd63', '#a7ddb8', '#ff7aa8', '#c8323c'];
@@ -164,9 +166,8 @@ export default {
       };
       lettering(svg, { ...common, text: 'Donut', x: 360, y: 104, width: 340, arc: 600 });
       lettering(svg, { ...common, text: 'Works', x: 360, y: 192, width: 330 });
-      const donuts = [['pink', 4, 40, -14, 140], ['choc', 576, 30, 18, 130], ['lemon', -6, 770, 10, 150], ['blue', 572, 800, -16, 160], ['raspberry', 590, 520, 8, 120], ['mint', 8, 500, -6, 118]];
+      const donuts = [['pink', 4, 40, -14, 140], ['choc', 576, 30, 18, 130]];
       for (const [k, x, y, rot, s] of donuts) img(host, plate('donut-' + k), `left:${x}px;top:${y}px;width:${s}px;height:${s}px;transform:rotate(${rot}deg);filter:drop-shadow(0 6px 6px rgba(91,58,30,.35))`);
-      line(host, 'belts, fryers &amp; very silly orders', 'top:212px;font:26px "Patrick Hand";color:#5b3a1e');
     },
   },
 
@@ -186,10 +187,6 @@ export default {
       };
       lettering(svg, { ...common, text: 'KEEP', x: 200, y: 122, width: 250, fill: ['#fff3b8', '#f2c14e', '#b87a1c'] });
       lettering(svg, { ...common, text: 'CRAFT', x: 498, y: 122, width: 310, fill: ['#eef0f2', '#a9b0b8', '#5e6670'] });
-      // a parchment scroll under the title
-      const scroll = box(host, 'left:150px;top:158px;width:420px;height:46px;border-radius:6px;background:linear-gradient(180deg,#f7e7bf,#e2c58a);border:3px solid #6b4a24;box-shadow:0 4px 8px rgba(40,25,10,.35);display:grid;place-items:center');
-      scroll.innerHTML = '<span style="font:600 24px Fredoka;color:#4a3017;letter-spacing:.08em">BUILD &middot; MANAGE &middot; EXPLORE</span>';
-      for (const side of ['left:128px', 'left:560px']) box(host, `${side};top:162px;width:32px;height:38px;border-radius:50%;background:radial-gradient(circle at 40% 40%,#e9cf98,#a77c3c);border:3px solid #6b4a24`);
     },
   },
 
@@ -209,22 +206,26 @@ export default {
       await stage.decode();
       const k = Math.ceil(720 / stage.naturalWidth) + 1;   // a step bigger: the empty stage ends fall off the sides
       Object.assign(stage.style, { width: stage.naturalWidth * k + 'px', height: stage.naturalHeight * k + 'px',
-        left: (720 - stage.naturalWidth * k) / 2 + 'px', bottom: '70px', boxShadow: '0 -2px 0 #000' });
+        left: (720 - stage.naturalWidth * k) / 2 + 'px', top: '246px', boxShadow: '0 -2px 0 #000' });
+      // the band inside the wall's 720x480 crop, and its reflection on a glossy floor below
+      const mirror = img(host, plate('stage'), 'image-rendering:pixelated;opacity:.32;filter:blur(1px) saturate(1.2)');
+      Object.assign(mirror.style, { width: stage.style.width, height: stage.style.height, left: stage.style.left,
+        top: 246 + stage.naturalHeight * k + 'px', transform: 'scaleY(-1)',
+        webkitMaskImage: 'linear-gradient(0deg,#000 0%,rgba(0,0,0,0) 70%)', maskImage: 'linear-gradient(0deg,#000 0%,rgba(0,0,0,0) 70%)' });
       const svg = sheet(host);
       const common = {
         font: 'Press Start 2P', fill: ['#fff7b0', '#ffd23a', '#ff8a1f', '#ff3b5c'],
         outline: [[10, '#120614']],
         extrude: { depth: 3, dx: 3, dy: 3, from: '#120614', to: '#120614', step: true },
       };
-      lettering(svg, { ...common, text: 'BACKING', x: 360, y: 150, width: 620 });
-      lettering(svg, { ...common, text: 'BAND', x: 360, y: 268, width: 420 });
+      lettering(svg, { ...common, text: 'BACKING', x: 360, y: 118, width: 620 });
+      lettering(svg, { ...common, text: 'BAND', x: 360, y: 222, width: 400 });
       // pixel quavers
       const note = (x, y, s, c) => {
         const px = [[2, 0], [3, 0], [2, 1], [4, 1], [2, 2], [2, 3], [0, 4], [1, 4], [2, 4], [0, 5], [1, 5], [2, 5]];
         return px.map(([a, b]) => `<rect x="${x + a * s}" y="${y + b * s}" width="${s}" height="${s}" fill="${c}"/>`).join('');
       };
-      svg.insertAdjacentHTML('beforeend', note(36, 300, 9, '#22e6ff') + note(640, 40, 8, '#ff2fd0') + note(620, 300, 10, '#ffd23a') + note(52, 22, 7, '#ffd23a'));
-      line(host, 'LIVE &middot; PLAY EVERY PART', 'top:330px;font:30px Silkscreen;letter-spacing:.08em;color:#fff7b0;text-shadow:3px 3px 0 #120614');
+      svg.insertAdjacentHTML('beforeend', note(70, 150, 9, '#22e6ff') + note(640, 14, 8, '#ff2fd0') + note(610, 158, 10, '#ffd23a') + note(40, 12, 7, '#ffd23a'));
     },
   },
 
@@ -276,7 +277,6 @@ export default {
       };
       lettering(svg, { ...common, text: 'Photo', x: 360, y: 150, width: 420 });
       lettering(svg, { ...common, text: 'Splats', x: 360, y: 285, width: 500 });
-      line(host, 'a photograph you can turn round', 'top:312px;font:italic 400 30px "Fraunces Variable";color:#f1ebe2;text-shadow:0 2px 8px rgba(0,0,0,.8)');
       // the flat photo it came from, as a print
       const print = box(host, 'left:34px;bottom:44px;width:210px;padding:10px 10px 34px;background:#f7f2e8;transform:rotate(-6deg);box-shadow:0 12px 24px rgba(0,0,0,.5)');
       img(print, '/images/peacock.jpg', 'position:static;display:block;width:100%;aspect-ratio:900/596;object-fit:cover');
@@ -336,7 +336,6 @@ export default {
         glow: { color: '#ff7a1e', blur: 20, width: 6, passes: 2, opacity: 0.8 },
         sheen: 0.4,
       });
-      line(host, 'grow &middot; squeeze &middot; drift deeper', 'top:262px;font:600 28px Fredoka;letter-spacing:.04em;color:#f1dcff;text-shadow:0 2px 10px rgba(0,0,0,.9),0 0 16px rgba(190,150,255,.55)');
     },
   },
 
@@ -378,7 +377,6 @@ export default {
         },
       });
       lettering(svg, { text: 'imaginaire', font: 'Syne Variable', weight: 500, x: 360, y: 238, width: 560, spacing: 6, fill: rust });
-      line(host, 'pictures drawn by rules', `top:262px;font:500 21px "Syne Variable";letter-spacing:.3em;text-transform:uppercase;color:${ink}`);
     },
   },
 
@@ -410,7 +408,6 @@ export default {
         shadow: { dy: 6, blur: 10, color: 'rgba(20,40,50,.35)' },
         sheen: 0.45,
       });
-      line(host, 'row out, tidy up, bring the little ones home', 'top:236px;font:30px "Patrick Hand";color:#24485a;letter-spacing:.02em');
     },
   },
 
@@ -504,6 +501,83 @@ export default {
       lettering(svg, { ...ink, text: 'Wizard’s Muddle', x: 360, y: 158, width: 620, arc: 1400 });
     },
   },
+
+  // ---------- Blackout: the yard at night under its lamps, lifted into the wall's crop; the
+  // title in blocky caps, cold as the fog, with a night-vision green edge; no tagline ----------
+  'blackout': {
+    fonts: ['100px Bungee'],
+    async draw(host, { plate }) {
+      box(host, 'inset:0;background:#161c1e');
+      img(host, plate(), 'left:-98px;top:-260px;width:915px;height:1220px;object-fit:cover;filter:contrast(1.08) saturate(1.1)');
+      box(host, 'left:0;top:0;width:100%;height:280px;background:linear-gradient(180deg,rgba(14,18,20,.96) 0%,rgba(16,21,23,.82) 55%,rgba(16,21,23,0) 100%)');
+      // a scanline wash, as through the night-vision goggles
+      box(host, 'left:0;top:0;width:100%;height:240px;opacity:.25;background:repeating-linear-gradient(180deg,rgba(125,250,168,.18) 0 1px,rgba(0,0,0,0) 1px 4px)');
+      const svg = sheet(host);
+      lettering(svg, {
+        text: 'BLACKOUT', font: 'Bungee', x: 360, y: 162, width: 620,
+        fill: ['#f2f6f4', '#c8d4d1', '#8d9a98'],
+        outline: [[14, '#0b0f10'], [5, '#35704b']],
+        glow: { color: '#7dfaa8', blur: 16, width: 4, opacity: 0.55 },
+        shadow: { dy: 6, blur: 10, color: 'rgba(0,0,0,.7)' }, sheen: 0.3,
+      });
+      // a lamp's warm pool caught under the title
+      box(host, 'left:120px;top:196px;width:480px;height:3px;background:linear-gradient(90deg,rgba(231,207,138,0),#e7cf8a 50%,rgba(231,207,138,0));opacity:.7');
+    },
+  },
+
+  // ---------- Lantern Deep: a fighter in the torchlit halls; the title in the Tiny Dungeon's
+  // own chunky pixels, lit like the lantern; no tagline ----------
+  'lantern-deep': {
+    fonts: ['400 60px "Press Start 2P"'],
+    async draw(host, { plate }) {
+      box(host, 'inset:0;background:#0b0705');
+      img(host, plate(), 'left:0;top:-70px;width:100%;height:calc(100% + 70px);object-fit:cover;image-rendering:pixelated');
+      box(host, 'left:0;top:0;width:100%;height:300px;background:linear-gradient(180deg,rgba(10,6,4,.95) 0%,rgba(10,6,4,.75) 60%,rgba(10,6,4,0) 100%)');
+      const svg = sheet(host);
+      const r = rand(23);
+      let embers = '';
+      for (let i = 0; i < 30; i++) {
+        const s = 2 + Math.floor(r() * 3) * 2;
+        embers += `<rect x="${(r() * 720).toFixed(0)}" y="${(r() * 260).toFixed(0)}" width="${s}" height="${s}" fill="${r() < 0.5 ? '#ffb347' : '#e3b94c'}" opacity="${(0.25 + r() * 0.6).toFixed(2)}"/>`;
+      }
+      svg.insertAdjacentHTML('beforeend', embers);
+      const px = { font: 'Press Start 2P',
+        fill: ['#fff3c4', '#ffcf5a', '#e08a2a', '#b33a2b'],
+        outline: [[14, '#1c110b']],
+        extrude: { depth: 8, dx: 0, dy: 1, from: '#5a3a24', to: '#1c110b' },
+        glow: { color: '#ff9a2e', blur: 22, width: 6, opacity: 0.6 },
+        shadow: { dy: 6, blur: 8, color: 'rgba(0,0,0,.7)' } };
+      lettering(svg, { ...px, text: 'LANTERN', x: 360, y: 118, width: 600 });
+      lettering(svg, { ...px, text: 'DEEP', x: 360, y: 218, width: 360 });
+    },
+  },
+
+  // ---------- Marble Run: the walnut pegboard on the game's own leather desk, the title
+  // in polished brass like its frame's corners; no tagline (her rule) ----------
+  'marble-run': {
+    fonts: ['900 100px Cinzel'],
+    async draw(host, { plate }) {
+      box(host, "inset:0;background:#221a14 url('/marble-run/assets/leather.jpg') 0 0/360px auto repeat");
+      box(host, 'inset:0;background:radial-gradient(ellipse at 50% 45%,rgba(0,0,0,0) 30%,rgba(10,6,2,.7) 100%)');
+      // the board alone: the plate's black above and below it cut away
+      img(host, plate(), 'left:0;top:28px;width:100%;height:100%;object-fit:cover;clip-path:inset(17.8% 0 18% 0);filter:saturate(1.08) drop-shadow(0 10px 16px rgba(0,0,0,.6))');
+      const svg = sheet(host);
+      const brass = { font: 'Cinzel', weight: 900,
+        fill: ['#fff1bf', '#f1d38c', '#d5a94f', '#9a6a22', '#e2bb68'],
+        outline: [[16, '#1c1108'], [6, '#5a3a10']],
+        extrude: { depth: 7, dx: 0, dy: 1, from: '#6a4614', to: '#24160a' },
+        shadow: { dy: 6, blur: 10, color: 'rgba(0,0,0,.65)' }, sheen: 0.6 };
+      lettering(svg, { ...brass, text: 'MARBLE RUN', x: 360, y: 150, width: 650 });
+      // a marble resting on the rule under the title
+      svg.insertAdjacentHTML('beforeend', `<defs>
+        <linearGradient id="mrrule" x1="0" x2="1"><stop offset="0" stop-color="#b8862f" stop-opacity="0"/><stop offset=".2" stop-color="#e2bb68"/><stop offset=".8" stop-color="#e2bb68"/><stop offset="1" stop-color="#b8862f" stop-opacity="0"/></linearGradient>
+        <radialGradient id="mrball" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#ffffff"/><stop offset=".25" stop-color="#b9d3ee"/><stop offset=".7" stop-color="#3f6fa8"/><stop offset="1" stop-color="#1a2f52"/></radialGradient>
+      </defs>
+      <rect x="90" y="176" width="540" height="4" rx="2" fill="url(#mrrule)"/>
+      <circle cx="360" cy="165" r="11" fill="url(#mrball)" stroke="#0d1626" stroke-width="1.5"/>`);
+    },
+  },
+
   // ---------- Toy Racers: the pack round the bend on the workbench; the game's own logo
   // face, Lilita One, as chunky moulded plastic, each letter in one of the cars' paints,
   // under a chequered-flag band; no tagline (her call) ----------
