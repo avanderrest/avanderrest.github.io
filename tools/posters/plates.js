@@ -66,6 +66,45 @@ module.exports = {
       controls.update(); ${tick(1500)}`,
     wait: 400,
   },
+  'creator-rooms': {
+    canvas: '#screen',
+    // a small keep: throne room, great hall, barracks, kitchen, library and armoury, opened
+    // into each other with arches, torches on the walls, its people at work, trees round it
+    before: `const R = window.__rooms, sim = R.sim;
+      sim.load([]); R.setMode('build'); R.setTool('place'); R.ui.floor = 0;
+      const rooms = [['throne_room', 4, 3, 0], ['hall', 6, 3, 0], ['barracks', 4, 5, 0], ['kitchen', 6, 5, 0],
+        ['library', 6, 6, 0], ['armoury', 2, 3, 0], ['dormitory', 2, 4, 0], ['corridor', 3, 5, 0], ['corridor', 3, 6, 0]];
+      const fails = [];
+      for (const [t, x, z, r] of rooms) if (sim.place(t, x, z, r) < 0) fails.push(t);
+      // an arch on one wall between each pair of rooms that touch
+      const joined = new Set(), owner = (x, z) => sim.pieceAt(x, z);
+      for (let z = 0; z < 12; z++) for (let x = 0; x < 12; x++) for (const r of [0, 1]) {
+        const a = owner(x, z), b = r ? owner(x, z - 1) : owner(x - 1, z);
+        if (a < 0 || b < 0 || a === b) continue;
+        const key = Math.min(a, b) + '-' + Math.max(a, b);
+        if (joined.has(key)) continue;
+        const n = sim.pieces.length;
+        if (sim.place('arch', x, z, r) >= 0) { if (sim.pieces[sim.pieces.length - 1].both) joined.add(key); else sim.undo(); }
+        if (sim.pieces.length !== n && !joined.has(key)) sim.undo();
+      }
+      for (const [x, z, r] of [[4, 3, 0], [7, 3, 1], [4, 6, 0], [7, 6, 1]]) sim.place('torch', x, z, r);
+      for (const [t, x, z, r] of [['royal', 4, 3, 2], ['guard', 5, 4, 1], ['guard', 4, 5, 0], ['chef', 6, 5, 2],
+        ['librarian', 7, 6, 0], ['blacksmith', 2, 3, 0], ['maid', 6, 3, 1], ['merchant', 7, 4, 3]]) if (sim.placeNpc(t, x, z, r) < 0) fails.push(t);
+      for (const [t, x, z] of [['tree', 1, 1], ['tree', 9, 2], ['tree', 10, 6], ['tree', 1, 8], ['tree', 9, 9], ['shrub', 8, 4],
+        ['shrub', 2, 6], ['flowers', 8, 6], ['flowers', 5, 7], ['path', 5, 8], ['path', 5, 9], ['path', 5, 10], ['shrub', 8, 8]]) sim.place(t, x, z, 0);
+      R.setTime('day'); R.draw();
+      window.__posterFails = fails.join(', ') + ' | arches ' + joined.size;`,
+    drive: `const R = window.__rooms, { camera, controls } = R.three, V = camera.position.constructor;
+      // aim at the middle of everything the castle drew, the rooms just under the title
+      let cx = 0, cz = 0, n = 0;
+      R.castle.group.updateMatrixWorld(true);
+      R.castle.group.traverse((o) => { if (o.isMesh) { const p = o.getWorldPosition(new V()); cx += p.x; cz += p.z; n++; } });
+      cx /= n; cz /= n;
+      controls.target.set(cx - 2, 0, cz + 3); camera.position.set(cx + 14, 38, cz + 37);
+      controls.update(); R.draw(); ${tick(1200)}
+      return window.__posterFails + ' | centre ' + cx.toFixed(1) + ',' + cz.toFixed(1);`,
+    wait: 800,
+  },
   'willow-mere': {
     canvas: '#wm-lake',
     before: `document.querySelector('dialog[open] button, .wm-start, [data-close]')?.click();`,

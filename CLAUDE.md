@@ -78,9 +78,12 @@ not in `notes/`, once it is general enough to use twice.
   (no image files), on a 480x270 stage the page stretches with nearest-neighbour. Its look
   comes from three SDXL renders made with `tools/pixel-art.py`.
   `hearthvale/` (Furrow's 3D successor, which replaced Furrow outright on 2026-12-03, joining it
-  with Creator Rooms' room-snapping; Creator Rooms itself was removed the same day) adds `pieces.js` (the catalogue as data) and `models.js`
+  with Creator Rooms' room-snapping) adds `pieces.js` (the catalogue as data) and `models.js`
   (every mesh built in code, no image files), and vendors its own three.js in `vendor/three/`,
   the same files as Machine Imaginaire's.
+  `creator-rooms/` (removed 2026-12-03, restored from git 2026-12-04, as it stood then) adds `pieces.js`
+  (the piece catalogue as data) and `models.js` (every brick built in code, no image files), and
+  vendors its own three.js in `vendor/three/`.
   `marble-run/` (which replaced Marble Tray outright on 2026-10-16) adds `levels.js` and
   `solve.js` (the beam-search solver that proves every level; Node only, the page never loads
   it), and vendors its own three.js in `vendor/three/`: the whole board is a three.js scene.
@@ -186,7 +189,7 @@ the forecast, planner and toys mount and the arrows move; `test/wall/activities.
 the planner.
 
 Every folder is named after its game's display name, so the slug and the tile's `title`
-agree: `backing-band`, `blackout`, `donut-works`, `hearthvale`, `hollowmarch`, `image-studio`, `lantern-deep`, `letters-to-ashfield`, `machine-imaginaire`, `marble-run`, `my-little-kitchen`, `neon-roll`, `physics-playground`, `pocket-express`, `pocket-pal`, `route-builder`,
+agree: `backing-band`, `blackout`, `creator-rooms`, `donut-works`, `hearthvale`, `hollowmarch`, `image-studio`, `lantern-deep`, `letters-to-ashfield`, `machine-imaginaire`, `marble-run`, `my-little-kitchen`, `neon-roll`, `physics-playground`, `pocket-express`, `pocket-pal`, `route-builder`,
 `the-wizards-muddle`, `tithe`, `toy-racers`, `wax-and-wane`, `willow-mere`, `wizz-delivery`. Name a new folder the same way.
 
 If a game is renamed, rename its folder, thumbnail and `test/` folder with it, and carry its

@@ -170,6 +170,29 @@ export default {
     },
   },
 
+  // ---------- Keep Craft (Creator Rooms): gilt and stone capitals over the cutaway keep, a scroll ----------
+  'creator-rooms': {
+    fonts: ['900 100px Cinzel', '600 30px Fredoka'],
+    async draw(host, { plate }) {
+      img(host, plate(), 'left:0;top:0;width:100%;height:100%;object-fit:cover;filter:saturate(1.05)');
+      box(host, 'inset:0;background:linear-gradient(180deg,#9fd0ea 0%,rgba(178,220,240,.92) 17%,rgba(200,230,244,0) 31%)');
+      box(host, 'inset:0;background:radial-gradient(ellipse at 50% 62%,transparent 58%,rgba(30,40,20,.35) 100%)');
+      const svg = sheet(host);
+      const common = {
+        font: 'Cinzel', weight: 900,
+        outline: [[26, '#f6ead0'], [14, '#2b2118']],
+        extrude: { depth: 9, dx: 0, dy: 1, from: '#3a2c1f', to: '#1a120b' },
+        shadow: { dy: 7, blur: 9, color: 'rgba(20,20,30,.4)' }, sheen: 0.45,
+      };
+      lettering(svg, { ...common, text: 'KEEP', x: 200, y: 122, width: 250, fill: ['#fff3b8', '#f2c14e', '#b87a1c'] });
+      lettering(svg, { ...common, text: 'CRAFT', x: 498, y: 122, width: 310, fill: ['#eef0f2', '#a9b0b8', '#5e6670'] });
+      // a parchment scroll under the title
+      const scroll = box(host, 'left:150px;top:158px;width:420px;height:46px;border-radius:6px;background:linear-gradient(180deg,#f7e7bf,#e2c58a);border:3px solid #6b4a24;box-shadow:0 4px 8px rgba(40,25,10,.35);display:grid;place-items:center');
+      scroll.innerHTML = '<span style="font:600 24px Fredoka;color:#4a3017;letter-spacing:.08em">BUILD &middot; MANAGE &middot; EXPLORE</span>';
+      for (const side of ['left:128px', 'left:560px']) box(host, `${side};top:162px;width:32px;height:38px;border-radius:50%;background:radial-gradient(circle at 40% 40%,#e9cf98,#a77c3c);border:3px solid #6b4a24`);
+    },
+  },
+
   // ---------- Backing Band: a gig poster, the band under spotlights ----------
   'backing-band': {
     fonts: ['40px "Press Start 2P"', '30px Silkscreen'],
