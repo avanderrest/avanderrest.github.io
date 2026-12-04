@@ -214,14 +214,11 @@ function renderItems() {
     };
     box.appendChild(el);
   }
-  if (tool && tool.kind === 'piece' && ROOMS[tool.t]) {
-    const tb = document.createElement('button');
-    tb.className = 'hv-btn quiet hv-turn'; tb.textContent = '↻ Turn (R)';
-    tb.onclick = () => { turn = (turn + 1) & 3; refreshGhost(); };
-    box.appendChild(tb);
-  }
+  // the Turn button floats above the strip, so it is in reach on a phone too
+  $('btn-turn').hidden = !(mode === 'build' && tool && tool.kind === 'piece' && ROOMS[tool.t]);
 }
 function renderPeopleStrip(box) {
+  $('btn-turn').hidden = true;
   const open = w.openings();
   const free = w.room();
   const add = (job) => {
@@ -259,12 +256,13 @@ function setTool(t) {
 function toolHint() {
   if (!tool) return '';
   const touch = hasTouch ? 'Tap to see it, tap again to place' : 'Click to place';
+  const pick = hasTouch ? 'Tap' : 'Click';
   switch (tool.kind) {
     case 'piece': return hasTouch ? `${touch}${ROOMS[tool.t] ? ' · Turn swings the doorway round' : ''}` : ROOMS[tool.t] ? `${touch} · R to turn · Esc to stop` : `${touch} · Esc to stop`;
     case 'plot': return `Drag out a ${PLOTS[tool.t].name.toLowerCase()} (${2}×${2} to ${PLOTS[tool.t].max}×${PLOTS[tool.t].max})`;
     case 'edge': return `Pick a wall of a room for the ${EDGE_TOOLS[tool.t].name.toLowerCase()}`;
-    case 'furn': return `Click inside a finished room to put the ${FURN[tool.t].name.toLowerCase()} there`;
-    case 'remove': return 'Click a thing to take it away (half its cost back), or a tree or rock to mark it for clearing';
+    case 'furn': return `${pick} inside a finished room to put the ${FURN[tool.t].name.toLowerCase()} there`;
+    case 'remove': return `${pick} a thing to take it away (half its cost back), or a tree or rock to mark it for clearing`;
   }
   return '';
 }
@@ -281,13 +279,23 @@ function renderHud() {
   const chips = $('hv-chips');
   const cap = st.cap;
   chips.innerHTML = GOOD_KEYS.filter((g) => (st.stock[g] || 0) > 0 || g === 'logs' || g === 'stone' || g === 'grain')
-    .map((g) => `<span class="hv-chip${st.stock[g] >= cap - 2 ? ' full' : ''}" title="${GOODS[g].name}: ${st.stock[g]} of ${cap}">${GOODS[g].icon} ${st.stock[g]}</span>`).join('');
-  $('hv-folk').innerHTML = `<span class="hv-chip" title="People and beds">🧑 ${st.people} / 🛏️ ${st.beds}</span>` +
-    `<span class="hv-chip star" title="Renown: earned by work, opens finer rooms">★ ${st.renown}</span>` +
-    (st.sites ? `<span class="hv-chip" title="Being built">🔨 ${st.sites}</span>` : '');
+    .map((g) => `<span class="hv-chip${st.stock[g] >= cap - 2 ? ' full' : ''}" title="${GOODS[g].name}: ${st.stock[g]} of ${cap}">${GOODS[g].icon}<span class="nm"> ${GOODS[g].name}</span> ${st.stock[g]}</span>`).join('');
+  $('hv-folk').innerHTML = `<span class="hv-chip" title="People and beds">🧑<span class="nm"> People</span> ${st.people} / 🛏️<span class="nm"> Beds</span> ${st.beds}</span>` +
+    `<span class="hv-chip star" title="Renown: earned by work, opens finer rooms">★<span class="nm"> Renown</span> ${st.renown}</span>` +
+    (st.sites ? `<span class="hv-chip" title="Being built">🔨<span class="nm"> Being built</span> ${st.sites}</span>` : '');
   const h = Math.floor(w.S.hour), m = Math.floor((w.S.hour - h) * 60);
   $('hv-clock').textContent = `Day ${w.S.day} · ${String(h).padStart(2, '0')}:${String(Math.floor(m / 10) * 10).padStart(2, '0')}${w.S.warp > 1 ? ' 💤' : ''}`;
 }
+
+// A tooltip never shows under a finger, so a tap on any chip writes every chip's name out
+// for a few seconds (a second tap puts them away). A mouse still has the titles.
+let namedTimer = 0;
+$('hv-hud').addEventListener('click', (e) => {
+  if (!e.target.closest('.hv-chip')) return;
+  const hud = $('hv-hud');
+  clearTimeout(namedTimer);
+  if (hud.classList.toggle('hv-named')) namedTimer = setTimeout(() => hud.classList.remove('hv-named'), 5000);
+});
 
 // ---------- toasts and the notice ----------
 function toast(text) {
@@ -422,9 +430,9 @@ function groundAt(clientX, clientY) {
   return { wx: hit.x, wz: hit.z, cell: { x: Math.floor(hit.x / CELL), z: Math.floor(hit.z / CELL) } };
 }
 // the villager drawn nearest the pointer, if close enough on screen
-function personAt(clientX, clientY) {
+function personAt(clientX, clientY, type = 'mouse') {
   const r = canvas.getBoundingClientRect();
-  let best = null, bd = 34;
+  let best = null, bd = type === 'touch' ? 46 : 34;
   const v3 = new THREE.Vector3();
   for (const [id, m] of people) {
     for (const y of [0.6, 1.2, 1.7]) {
@@ -544,9 +552,9 @@ const ptrs = new Map();
 let drag = null;   // { x, y, moved, button, startCam }
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 canvas.addEventListener('pointerdown', (e) => {
-  canvas.setPointerCapture(e.pointerId);
+  try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* a pointer that is already gone */ }
   ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (ptrs.size === 2) { drag = { two: true, ...twoInfo() }; return; }
+  if (ptrs.size === 2) { drag = { two: true, ...twoInfo() }; if (dragPlot) { dragPlot = null; refreshGhost(); } return; }
   drag = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, moved: false, button: e.button, type: e.pointerType };
   if (mode === 'build' && tool && tool.kind === 'plot' && e.button === 0) {
     const h = groundAt(e.clientX, e.clientY);
@@ -565,14 +573,16 @@ canvas.addEventListener('pointermove', (e) => {
     if (mode === 'walk') { walkCam.dist = clamp(walkCam.dist * zoom, 3, 16); walkCam.yaw -= (t.ang - drag.ang); }
     else {
       cam.dist = clamp(cam.dist * zoom, 12, 150); cam.yaw -= (t.ang - drag.ang);
-      panBy(t.mx - drag.mx, t.my - drag.my);
-      cam.pitch = clamp(cam.pitch + (t.my - drag.my) * 0.0, 0.35, 1.45);
+      // both fingers sliding up or down together tilt the view (as in a maps app); sideways pans
+      panBy(t.mx - drag.mx, 0);
+      cam.pitch = clamp(cam.pitch + (t.my - drag.my) * 0.004, 0.35, 1.45);
     }
     Object.assign(drag, t);
     return;
   }
   if (!drag || !ptrs.has(e.pointerId)) {
-    if (e.pointerType === 'mouse') { hover = groundAt(e.clientX, e.clientY); refreshGhost(); }
+    if (e.pointerType === 'mouse' || e.pointerType === 'pen') { hover = groundAt(e.clientX, e.clientY); refreshGhost(); }
+    if (e.pointerType === 'pen') penHoverAt = performance.now();
     return;
   }
   const dx = e.clientX - drag.lx, dy = e.clientY - drag.ly;
@@ -608,7 +618,8 @@ function endPointer(e) {
 }
 canvas.addEventListener('pointerup', endPointer);
 canvas.addEventListener('pointercancel', (e) => { ptrs.delete(e.pointerId); drag = null; dragPlot = null; });
-canvas.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse' && !drag) { hover = null; refreshGhost(); } });
+canvas.addEventListener('pointerleave', (e) => { if ((e.pointerType === 'mouse' || e.pointerType === 'pen') && !drag) { hover = null; refreshGhost(); } });
+let penHoverAt = -1e9;
 canvas.addEventListener('wheel', (e) => {
   e.preventDefault();
   const k = Math.exp(e.deltaY * 0.0012);
@@ -620,7 +631,9 @@ function click(x, y, type) {
   const h = groundAt(x, y);
   hover = h;
   if (tool) {
-    if (type !== 'mouse') {
+    // a pen that hovered here has already shown the ghost, like a mouse
+    const shown = type === 'mouse' || (type === 'pen' && performance.now() - penHoverAt < 1500);
+    if (!shown) {
       // a touch shows first, then places on a second tap on the same spot
       const key = h ? `${h.cell.x},${h.cell.z}` + (tool.kind === 'edge' ? ':' + nearestEdge(h).side : '') : '';
       if (!pendingTap || pendingTap !== key) { pendingTap = key; refreshGhost(); return; }
@@ -629,7 +642,7 @@ function click(x, y, type) {
     useTool(h);
     return;
   }
-  const pid = personAt(x, y);
+  const pid = personAt(x, y, type);
   if (pid) { select({ type: 'person', id: pid }); return; }
   if (h) { const p = w.pieceAt(h.cell.x, h.cell.z); if (p && !SINGLES[p.t]?.deco) { select({ type: 'piece', id: p.id }); return; } }
   select(null);
@@ -698,10 +711,11 @@ function doAct() {
   else if (r.why) { say(r.why); sfx('bad'); }
 }
 $('btn-act').onclick = doAct;
+$('btn-turn').onclick = () => { turn = (turn + 1) & 3; refreshGhost(); };
 $('btn-back').onclick = stopWalk;
 // the stick on a touch screen
 const stick = { x: 0, z: 0, id: null };
-$('hv-pad').addEventListener('pointerdown', (e) => { stick.id = e.pointerId; $('hv-pad').setPointerCapture(e.pointerId); moveStick(e); });
+$('hv-pad').addEventListener('pointerdown', (e) => { stick.id = e.pointerId; try { $('hv-pad').setPointerCapture(e.pointerId); } catch (err) { /* gone */ } moveStick(e); });
 $('hv-pad').addEventListener('pointermove', (e) => { if (e.pointerId === stick.id) moveStick(e); });
 const endStick = (e) => { if (e.pointerId !== stick.id) return; stick.id = null; stick.x = stick.z = 0; $('hv-knob').style.transform = ''; };
 $('hv-pad').addEventListener('pointerup', endStick);

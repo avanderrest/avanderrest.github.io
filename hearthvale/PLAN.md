@@ -82,6 +82,17 @@ villagers cheerful at their own dining table, and you having laid every brick of
   your own fixture, build at a site, sit, eat at a table, lie down (sleep till morning at
   night), talk (+8 once a day). Walls in front of the camera drop to knee height; nearby
   roofs lift.
+- **Touch and pen** (touch pass 2026-12-04): one finger pans, two fingers pinch to zoom, twist
+  to turn and slide up or down together to tilt. A finger's first tap shows where a thing would
+  go and a second tap on the same spot places it; a Surface pen that hovered there places with
+  one tap, as a mouse does. **Turn** floats above the strip on the right (R on a keyboard), so a
+  phone never has to scroll the strip for it. Walking has the stick bottom left (any-pointer:
+  coarse) and the action pill bottom right. On a phone the clock tucks under the name so the
+  topbar is one row; in a short window (a phone on its side) the strip's buttons lie flat.
+  Remove is sticky at the right end of the tabs, so the tabs scroll under it rather than
+  pushing it off a phone. The stock chips' names are tooltips for a mouse; a tap on any chip
+  writes every name out for five seconds.
+  `test/hearthvale/touch.js` drives all of it with touch and pen pointer events.
 
 ## Art bible
 
