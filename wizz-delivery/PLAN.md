@@ -49,6 +49,15 @@ the corner.
   to be sampled only at its ends, so the middle was paint over grass; the curve
   sampler now walks the segment. Traffic uses any non-minor road, so a new main road
   or street brings cars with it; an estate lane is drawn but kept clear of them.
+- Controls: WASD/arrows drive, Q/E a speed level down/up, C the camera, P/Esc pause. On
+  any touch screen (`.has-touch`: `any-pointer: coarse`, or the first finger or pen on the
+  glass, so a Surface with its keyboard on counts) an on-screen pad shows, split: steering
+  and the speed buttons under the left thumb, brake and gas under the right (on a phone
+  held upright the speed buttons go under the steering). Each finger holds whichever pad
+  it is over, so a thumb can roll from left to right without lifting; lifting, a cancelled
+  touch or the page losing focus lets go (`touch-slide.js`). Pads keep clear of a notch.
+  On a phone held upright the minimap takes the top-right corner and the next-drop flag hangs
+  under it, so a long street name can never run into the map.
 
 ## Art bible
 

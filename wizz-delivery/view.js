@@ -275,13 +275,38 @@ import { levelFromQuery, validateLevel } from './level.js';
   for (const b of document.querySelectorAll('#touch button[data-shift]')) {
     b.addEventListener('pointerdown', (e) => { e.preventDefault(); shiftLevel(Number(b.dataset.shift)); });
   }
-  for (const b of document.querySelectorAll('#touch button[data-k]')) {
-    const k = b.dataset.k;
-    const on = (e) => { e.preventDefault(); input[k] = true; };
-    const off = (e) => { e.preventDefault(); input[k] = false; };
-    b.addEventListener('pointerdown', on);
-    b.addEventListener('pointerup', off);
-    b.addEventListener('pointerleave', off);
+  // Each finger holds whichever pad it is over, so a thumb can roll from left to right (or
+  // off the brake onto the gas) without lifting; a second finger on another pad works too.
+  // Lifting, the browser cancelling the touch, or the page losing focus lets go.
+  {
+    const held = new Map();   // pointerId -> the key that finger holds
+    const padAt = (x, y) => { const el = document.elementFromPoint(x, y); const b = el && el.closest && el.closest('#touch button[data-k]'); return b ? b.dataset.k : null; };
+    let was = new Set();      // what the pad held last time, so a key on the keyboard is left alone
+    const sync = () => {
+      const now = new Set([...held.values()].filter(Boolean));
+      for (const k of was) if (!now.has(k)) input[k] = false;
+      for (const k of now) input[k] = true;
+      was = now;
+      for (const b of document.querySelectorAll('#touch button[data-k]')) b.classList.toggle('is-held', now.has(b.dataset.k));
+    };
+    for (const b of document.querySelectorAll('#touch button[data-k]')) {
+      b.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        try { b.releasePointerCapture(e.pointerId); } catch (err) { /* not captured */ }
+        held.set(e.pointerId, b.dataset.k); sync();
+      });
+    }
+    addEventListener('pointermove', (e) => {
+      if (!held.has(e.pointerId)) return;
+      const k = padAt(e.clientX, e.clientY);
+      if (k !== held.get(e.pointerId)) { held.set(e.pointerId, k); sync(); }
+    });
+    const lift = (e) => { if (held.delete(e.pointerId)) sync(); };
+    addEventListener('pointerup', lift);
+    addEventListener('pointercancel', lift);
+    const all = () => { if (held.size) { held.clear(); sync(); } };
+    addEventListener('blur', all);
+    document.addEventListener('visibilitychange', all);
   }
 
 
@@ -356,7 +381,7 @@ import { levelFromQuery, validateLevel } from './level.js';
 
     artLoaded: () => Object.keys(art).filter((n) => ready(n)),
     artMissing: () => Object.keys(art).filter((n) => !ready(n)),
-    sim: wz, G,
+    sim: wz, G, input,
     world3d: () => world3d,
   });
 
