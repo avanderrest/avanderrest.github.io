@@ -237,36 +237,6 @@
   overflow: visible;
 }
 
-.pd-layers img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-
-/* her clothes are paper too: each piece has its own thin white cut edge over her */
-.pd-layers img.pd-cloth {
-  filter: drop-shadow(0.8px 0 0 rgba(255, 255, 255, 0.95)) drop-shadow(-0.8px 0 0 rgba(255, 255, 255, 0.95)) drop-shadow(0 0.8px 0 rgba(255, 255, 255, 0.95));
-}
-
-/* The umbrella (canopy behind her, pole in front) has a 650x894 box in her 280x594. */
-.pd-layers img.pd-brolly {
-  inset: auto;
-  left: -67.86%;
-  top: -50.51%;
-  width: 232.14%;
-  height: 150.51%;
-}
-
-/* The kite flies up and to her right: its 460x680 box. */
-.pd-layers img.pd-kite {
-  inset: auto;
-  left: 64.29%;
-  top: -57.24%;
-  width: 164.29%;
-  height: 114.48%;
-}
-
 .pd-shadow {
   position: absolute;
   z-index: 2;

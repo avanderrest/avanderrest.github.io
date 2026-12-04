@@ -18,8 +18,6 @@ import { paperDoll } from './paperdoll.js';
 
 // ---------- constants ----------
 const IMG = new URL('../images/weather/', import.meta.url).href;
-// The paper doll (paperdoll.js) is the girl now; ?pixel still shows the old pixel-art one.
-const PIXEL_DOLL = /[?&]pixel\b/.test(location.search);
 // Where the forecast lands when the visitor won't, or can't, share a location.
 const DEFAULT_PLACE = { name: 'London, UK', lat: 51.5072, lon: -0.1276 };
 const STORE_KEY = 'wx-place';
@@ -132,50 +130,6 @@ function dayPick(list, date) {
 }
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-
-// ---------- the doll ----------
-// She is a paper doll: her body, then each thing she wears as its own picture
-// (images/weather/doll/, from notes/weather-assets/doll.py). Every layer is the same
-// 280x594 box with the garment already in place on her, so they just stack. Long sleeves
-// ("+") are stretched to her wrists; a top under a "+" coat is trimmed to it.
-const DOLL = {
-  beanie: 'hat', cap: 'hat', sunhat: 'hat', earmuffs: 'hat',
-  puffer: 'outer+', trench: 'outer+', denim: 'outer+', gilet: 'outer', khaki: 'outer+',
-  bomber: 'outer+', fleece: 'outer+', raincoat: 'outer+', cardigan: 'outer+',
-  jumper: 'top+', cable: 'top+', flannel: 'top+', stripes: 'top+', tank: 'top',
-  blouse: 'top', sundress: 'top', dungarees: 'top+', mint: 'top+', tee: 'top',
-  'floral-top': 'top', gingham: 'top', 'tee-grey': 'top', 'tee-stripe': 'top', camisole: 'top',
-  skirt: 'legs', jeans: 'legs', 'jeans-dark': 'legs', chinos: 'legs', cords: 'legs',
-  'white-socks': 'socks', 'grey-socks': 'socks',
-  'chelsea-tan': 'shoes', trainers: 'shoes', ballet: 'shoes', boots: 'shoes', chelsea: 'shoes',
-  sandals: 'shoes', loafers: 'shoes', 'white-flats': 'shoes', 'mary-janes': 'shoes', 'hi-tops': 'shoes',
-};
-const DOLL_ORDER = ['socks', 'shoes', 'legs', 'top', 'outer', 'head', 'hat'];
-// Things she holds, drawn behind her (her own hand closes over the handle or string)...
-const HELD = { umbrella: 'pd-brolly', kite: 'pd-kite' };
-// ...and the parts of them drawn in front: the umbrella's pole crosses her sleeve.
-const HELD_FRONT = { umbrella: 'umbrella-pole' };
-const LAYER_BOX = { umbrella: 'pd-brolly', 'umbrella-pole': 'pd-brolly', kite: 'pd-kite' };
-
-// Body, then socks up to hat, with her face and hair over any collar.
-function dollLayers(pieces) {
-  const held = pieces.filter((p) => HELD[p]);
-  pieces = pieces.filter((p) => !HELD[p]);
-  const kindOf = (p) => DOLL[p].replace('+', '');
-  const coat = pieces.find((p) => DOLL[p] === 'outer+');
-  const shoe = pieces.find((p) => DOLL[p] === 'shoes');
-  const shod = shoe ? '--' + shoe : '';
-  const layers = held.concat('body' + shod);
-  for (const k of DOLL_ORDER) {
-    if (k === 'head') layers.push('head');
-    for (const p of pieces) {
-      if (kindOf(p) !== k) continue;
-      layers.push(k === 'top' && coat ? p + '--' + coat : k === 'socks' ? p + shod : p);
-    }
-  }
-  for (const p of held) if (HELD_FRONT[p]) layers.push(HELD_FRONT[p]);
-  return layers;
-}
 
 // ---------- the moving weather over the picture ----------
 // A low-res canvas a third of the picture's size, scaled up crisp to match the pixel park.
@@ -397,28 +351,9 @@ export function mountForecast(el) {
   function dress(pieces) {
     layersEl.dataset.wear = pieces.join(' ');
     stage.dataset.pose = pieces.includes('kite') ? 'kite' : pieces.includes('umbrella') ? 'umbrella' : 'plain';
-    // The paper doll drawn in code (wall/paperdoll.js); ?pixel shows the old pixel-art one.
-    if (!PIXEL_DOLL) {
-      if (layersEl.dataset.drawn !== layersEl.dataset.wear) layersEl.innerHTML = paperDoll(pieces);
-      layersEl.dataset.drawn = layersEl.dataset.wear;
-      return;
-    }
-    if (layersEl.querySelector('svg')) layersEl.textContent = '';
-    const layers = dollLayers(pieces);
-    const have = layersEl.children;
-    for (let i = 0; i < layers.length; i++) {
-      let img = have[i];
-      if (!img) { img = document.createElement('img'); img.alt = ''; img.decoding = 'async'; layersEl.appendChild(img); }
-      const src = IMG + 'doll/' + layers[i] + '.png';
-      if (img.getAttribute('src') !== src) img.setAttribute('src', src);
-      const base = layers[i].split('--')[0];
-      const k = DOLL[base] ? DOLL[base].replace('+', '') : '';
-      img.className = (LAYER_BOX[layers[i]] || '') + (k && k !== 'socks' ? ' pd-cloth' : '');
-    }
-    while (have.length > layers.length) layersEl.lastChild.remove();
-    layersEl.dataset.wear = pieces.join(' ');
-    stage.dataset.pose = pieces.includes('kite') ? 'kite' : pieces.includes('umbrella') ? 'umbrella' : 'plain';
-
+    // The paper doll, drawn in code (wall/paperdoll.js), redrawn only when her clothes change.
+    if (layersEl.dataset.drawn !== layersEl.dataset.wear) layersEl.innerHTML = paperDoll(pieces);
+    layersEl.dataset.drawn = layersEl.dataset.wear;
   }
 
   // ---------- the moving weather ----------
@@ -679,7 +614,7 @@ export function mountForecast(el) {
     show(d, hour) { handle.feed([d], null, { hour }); },
     step(sec) { fx.step(sec); fx.draw(); },
     look: (d, evening) => look(fill(d, 0), evening),
-    whatToWear, outHours, wardrobe: WARDROBE, rainLooks: RAIN_LOOKS, dollLayers,
+    whatToWear, outHours, wardrobe: WARDROBE, rainLooks: RAIN_LOOKS,
     reload: () => load(place),
   };
   window.__forecast = handle;
@@ -772,4 +707,4 @@ function outHours(h, date, now) {
   return out;
 }
 
-export { whatToWear, outHours, dollLayers, skyKind, readyFor, WARDROBE, RAIN_LOOKS };
+export { whatToWear, outHours, skyKind, readyFor, WARDROBE, RAIN_LOOKS };
