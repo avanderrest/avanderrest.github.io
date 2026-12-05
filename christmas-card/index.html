@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="description"
+    content="Christmas Card — make a snowy cut-paper Christmas card, write inside it, and send it as a link, a video or a GIF." />
+  <meta name="theme-color" content="#2a2440" />
+  <!-- what WhatsApp, Facebook and the rest show when the link is pasted: one picture for every card -->
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="A Christmas card for you" />
+  <meta property="og:description" content="Someone made you a Christmas card. Tap to open it." />
+  <meta property="og:image" content="https://avanderrest.github.io/images/thumbs/christmas-card.jpg" />
+  <meta property="og:image:width" content="760" />
+  <meta property="og:image:height" content="475" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <title>Christmas Card</title>
+  <link rel="icon"
+    href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><path d='M50 8 84 70H16z' fill='%233f7a5a'/><rect x='44' y='70' width='12' height='16' fill='%237a5236'/><circle cx='50' cy='10' r='8' fill='%23f6cf55'/></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&family=DM+Sans:wght@400;500;600&family=Fraunces:opsz,wght@9..144,500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../lib/touch.css" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+
+<body>
+  <header class="topbar">
+    <a class="home" href="../index.html" title="Back to the front page">&larr;</a>
+    <h1>Christmas Card</h1>
+    <div class="spacer"></div>
+    <button class="tiny" id="btn-sound" aria-pressed="false">Sound: on</button>
+    <button class="tiny" id="btn-help" aria-label="How it works"><span class="long">How it works</span><span class="short" aria-hidden="true">?</span></button>
+  </header>
+
+  <!-- making a card -->
+  <main class="make" id="make">
+    <section class="desk">
+      <div class="tabs" role="tablist">
+        <button type="button" role="tab" data-side="front" aria-selected="true">Front</button>
+        <button type="button" role="tab" data-side="inside" aria-selected="false">Inside</button>
+      </div>
+      <div class="cardbox" id="cardbox">
+        <canvas id="card" aria-label="Your card. Tap a house to light its windows; drag stickers to move them."></canvas>
+      </div>
+      <div class="selbar" id="selbar" hidden>
+        <button type="button" class="tool" id="sel-smaller" aria-label="Smaller">&minus; Smaller</button>
+        <button type="button" class="tool" id="sel-bigger" aria-label="Bigger">+ Bigger</button>
+        <button type="button" class="tool" id="sel-flip">&#8646; Flip</button>
+        <button type="button" class="tool danger" id="sel-remove">&#10005; Remove</button>
+      </div>
+      <p class="hint" id="hint"></p>
+    </section>
+
+    <section class="tools">
+      <div id="tools-front">
+        <h2>Scene</h2>
+        <div class="row" id="scenes"></div>
+        <div class="row"><button type="button" class="tool" id="btn-shuffle">&#10227; Rearrange</button></div>
+        <h2>Sky</h2>
+        <div class="row" id="skies"></div>
+        <h2>Snow</h2>
+        <div class="row" id="snows"></div>
+        <h2>Stickers</h2>
+        <div class="stickers" id="stickers"></div>
+      </div>
+
+      <div id="tools-inside" hidden>
+        <label class="field">To <input id="in-to" type="text" autocomplete="off" placeholder="Their name" /></label>
+        <label class="field">Message
+          <textarea id="in-msg" rows="5"></textarea>
+          <span class="count" id="msg-count"></span>
+        </label>
+        <label class="field">From <input id="in-from" type="text" autocomplete="off" placeholder="Your name" /></label>
+        <h2>Lettering</h2>
+        <div class="row" id="fonts"></div>
+        <h2>Ink</h2>
+        <div class="row" id="inks"></div>
+      </div>
+
+      <div class="send">
+        <h2>Send it</h2>
+        <div class="row">
+          <button type="button" class="big" id="btn-copy">Copy link</button>
+          <button type="button" class="big" id="btn-share" hidden>Share link&hellip;</button>
+          <button type="button" class="tool" id="btn-preview">Preview</button>
+        </div>
+        <div class="row">
+          <button type="button" class="tool" id="btn-video">Make a video</button>
+          <button type="button" class="tool" id="btn-gif">Make a GIF</button>
+        </div>
+        <p class="status" id="send-status" aria-live="polite">A link opens your card for them. A video or GIF plays it anywhere, WhatsApp and Facebook too.</p>
+        <input class="link-out" id="link-out" type="text" readonly hidden aria-label="Your card's link" />
+        <div class="made" id="made" hidden>
+          <div class="made-preview" id="made-preview"></div>
+          <div class="row">
+            <a class="big" id="dl-video" hidden>Download the video</a>
+            <button type="button" class="tool" id="send-video" hidden>Send the video&hellip;</button>
+            <a class="big" id="dl-gif" hidden>Download the GIF</a>
+            <button type="button" class="tool" id="send-gif" hidden>Send the GIF&hellip;</button>
+          </div>
+        </div>
+        <div class="row"><button type="button" class="tool quiet" id="btn-start-over">Start a new card</button></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- a card arriving -->
+  <main class="view" id="view" hidden>
+    <button type="button" class="tool back" id="btn-back" hidden>&larr; Keep editing</button>
+    <button type="button" class="envelope" id="envelope" aria-label="Open the envelope">
+      <span class="flap" aria-hidden="true"></span>
+      <span class="env-to" id="env-to">For you</span>
+      <span class="seal" aria-hidden="true">&#10052;</span>
+      <span class="env-tap">Tap to open</span>
+    </button>
+    <div class="opened" id="opened" hidden>
+      <div class="vbox" id="vbox"><canvas id="vcard" aria-label="Your Christmas card"></canvas></div>
+      <p class="vhint" id="vhint"></p>
+      <button type="button" class="big" id="btn-turn">Open the card</button>
+    </div>
+    <footer class="own">
+      <p id="own-reply">Make one for someone else.</p>
+      <a class="big" id="own" href="./">Make your own card &rarr;</a>
+    </footer>
+  </main>
+
+  <div class="toast" id="toast" hidden role="status"></div>
+
+  <div class="help" id="help" hidden role="dialog" aria-label="How it works">
+    <h2>How it works</h2>
+    <p><b>Front:</b> pick a scene, a sky and the snow. Tap a house to light its windows. Add stickers, drag
+      them about, and tap one to make it bigger, smaller, flip it or take it off.</p>
+    <p><b>Inside:</b> write who it is to, your message and who it is from.</p>
+    <p><b>Send it:</b> <i>Copy link</i> gives a link that opens your card for them (the whole card is in the
+      link, so nothing is stored anywhere). <i>Make a video</i> or <i>Make a GIF</i> saves the card playing
+      as a file to post or send in any chat. Your card is kept on this device until you start a new one.</p>
+    <button type="button" class="tool" id="help-close">Close</button>
+  </div>
+
+  <script type="module" src="view.js"></script>
+</body>
+
+</html>
