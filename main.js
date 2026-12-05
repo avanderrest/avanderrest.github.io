@@ -1,8 +1,8 @@
 /* The front page's behaviour. tools/build-wall.js writes the page itself into index.html
    (every game and photograph is a plain link that works without this); this module adds:
 
-   - the forecast (wall/forecast.js), the planner (wall/planner.js) and the two toys
-     (wall/toys.js), mounted into the slots the page leaves for them. The forecast
+   - the forecast (wall/forecast.js), the planner (wall/planner.js) and the toys
+     (wall/toys.js, wall/toys-more.js), mounted into the slots the page leaves for them. The forecast
      announces each week as a 'wx-forecast' event on document; the planner listens for it.
    - the planner's button, moved into the forecast's top row beside the place tag.
    - each row's arrows: a strip's worth at a time, greyed at either end. A row that only
@@ -14,6 +14,7 @@
 import { mountForecast } from './wall/forecast.js';
 import { mountPlanner } from './wall/planner.js';
 import { mountGarden, mountPond } from './wall/toys.js';
+import { mountDandelions, mountBubbles, mountSnow } from './wall/toys-more.js';
 
 // ---------- constants ----------
 const NEAR_FIT = 0.12;            // a row this close to fitting shrinks to fit instead of scrolling
@@ -29,6 +30,13 @@ if (page) {
   if (planTab && tagRow) tagRow.append(planTab);
   mountGarden(page.querySelector('[data-toy="garden"]'));
   mountPond(page.querySelector('[data-toy="pond"]'));
+  mountDandelions(page.querySelector('[data-toy="dandelions"]'));
+  mountBubbles(page.querySelector('[data-toy="bubbles"]'));
+  mountSnow(page.querySelector('[data-toy="snow"]'));
+  // a toy that opens a folder (Christmas Card): a click opens it; hovering still plays
+  for (const fig of page.querySelectorAll('.sb-play[data-href]')) {
+    fig.addEventListener('click', (e) => { if (!e.target.closest('a')) location.href = fig.dataset.href; });
+  }
 
   // ---------- the arrows ----------
   const refits = [];

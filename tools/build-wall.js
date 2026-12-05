@@ -104,7 +104,10 @@ function check(tiles) {
   const problems = [];
   const need = (rel, what) => { if (!exists(rel)) problems.push(`no ${what} ${rel}`); };
   for (const t of tiles) {
-    if (t.game || t.app) {
+    if (t.toy && !['garden', 'pond', 'dandelions', 'bubbles', 'snow'].includes(t.toy)) problems.push(`no toy called ${t.toy} (wall/toys.js draws garden and pond, wall/toys-more.js dandelions, bubbles and snow)`);
+    if (t.toy && t.app) {
+      need(`${t.app}/index.html`, 'folder');
+    } else if (t.game || t.app) {
       const slug = t.game || t.app;
       need(`${slug}/index.html`, 'folder');
       if (!t.live) {
@@ -116,7 +119,7 @@ function check(tiles) {
       const poster = t.game && posterOf(slug);
       if (poster && !imageSize(path.join(ROOT, poster))) problems.push(`cannot read the size of ${poster}`);
     } else if (t.toy) {
-      if (!['garden', 'pond'].includes(t.toy)) problems.push(`no toy called ${t.toy} (wall/toys.js draws garden and pond)`);
+      // checked above
     } else if (t.clip) {
       need(t.clip, 'clip'); need(t.img, 'still');
     } else if (t.photo) {
@@ -175,7 +178,11 @@ function playCard(t, extra = '') {
   if (t.phone === false) extra += ' sb-nophone';   // left off a phone's front page (games.html has it)
   const label = esc(t.title) + (t.line ? ': ' + esc(t.line) : '');
   const style = `--r:${deg(between(r, -2.4, 2.4))};--tape:${deg(between(r, -8, 8))}`;
-  if (t.toy) return `<figure class="sb-play${extra}" role="group" aria-label="${label}" title="${label}" style="${style}"><div class="sb-toybox" data-toy="${t.toy}"></div></figure>`;
+  // a toy may also open a folder: its heading, lettered over the top of the toy, is the link
+  const heading = t.toy && t.app ? `<a class="sb-toytitle" href="${t.app}/index.html"><span>${esc(t.heading || t.title)}</span></a>` : '';
+  // and a click anywhere on such a toy opens it too (main.js); the pointer still plays as it passes
+  const opens = t.toy && t.app ? ` data-href="${t.app}/index.html"` : '';
+  if (t.toy) return `<figure class="sb-play${extra}" role="group" aria-label="${label}" title="${label}" style="${style}"${opens}><div class="sb-toybox" data-toy="${t.toy}"></div>${heading}</figure>`;
   let inner;
   if (t.clip) inner = `<video src="${esc(t.clip)}" poster="${esc(t.img)}" autoplay muted loop playsinline preload="metadata" aria-hidden="true"></video>`;
   else if (t.live) inner = `<canvas class="mi-tile-canvas" id="mi-tile-canvas" width="760" height="475" aria-hidden="true"></canvas>`;

@@ -40,8 +40,12 @@ not in `notes/`, once it is general enough to use twice.
 - `wall/tiles.json` — what is on the front page, one entry per line. `node tools/build-wall.js`
   writes it into `index.html` between the `wall:begin` / `wall:end` markers.
 - `wall/forecast.js`, `wall/planner.js`, `wall/toys.js` (each with its `.css`) — the
-  paper-doll forecast, the notebook planner ("Make plans") and the two toys (Paper Garden
-  in cut paper, Pond Light in watercolour), mounted by `main.js`.
+  paper-doll forecast, the notebook planner ("Make plans") and the toys (Paper Garden
+  in cut paper, Pond Light in watercolour), mounted by `main.js`. `wall/toys-more.js` adds
+  three more cut-paper toys on the same runner (Dandelion Clocks and Soap Bubbles, parked off the
+  page in `ideas/for later`; First Snow — the
+  snowy village is the Christmas Card tile, its lettered title the link to the card maker),
+  tested by `test/wall/toys-more.js`.
 - `lib/` — small ES modules every game shares: dice and seeds, the URL seed,
   saving, audio, loops, the debug handle. See `lib/README.md`. Import, never copy.
 - `<slug>/` — one project per folder (the two shapes are below).
@@ -195,7 +199,9 @@ To add something, add a line to `wall/tiles.json` and run `node tools/build-wall
 - `games` — `{ game, title }`: a postcard of the top of `images/posters/<slug>.jpg`, or of
   `images/thumbs/<slug>.jpg` when there is no poster yet.
 - `toys` — the second row under Games: a toy drawn live on the page
-  `{ toy: "garden" | "pond", title, line }`, or a tool that links to its folder
+  `{ toy: "garden" | "pond" | "dandelions" | "bubbles" | "snow", title, line, app?, heading? }`
+  (with `app`, `heading` is lettered over the top of the toy and a click anywhere on it opens that
+  folder, while hovering still plays), or a tool that links to its folder
   `{ app, title, line, moving?, live? }` (`moving` uses `images/thumbs/<slug>.webp` too;
   `live` is Machine Imaginaire's canvas, drawn by `machine-imaginaire/tile.js`).
 - `side` — the clip under the forecast (Sad Flower); on phones it is on `photos.html` instead.

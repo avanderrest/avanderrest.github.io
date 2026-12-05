@@ -971,3 +971,7 @@ export function mountPond(el) {
     canvas: cv,
   };
 }
+
+// ---------- shared with wall/toys-more.js, the other toys ----------
+export { makeToy, seeded, gauss, canvasOf, getPaperTile, paperFill, PIGMENTS };
+export const moving = () => motion;

@@ -435,6 +435,30 @@ body {
   .sb-page .sb-stamp { font-size: 0.74rem; letter-spacing: 0.05em; }
 }
 
+.sb-play[data-href], .sb-play[data-href] canvas { cursor: pointer; }
+/* a toy that also opens a folder (Christmas Card): its heading is lettered over the top of
+   the toy; a click anywhere on it opens the folder, and the pointer still plays as it passes */
+.sb-toytitle {
+  position: absolute; left: 8px; right: 8px; top: 10px; z-index: 2;
+  display: flex; justify-content: center;
+  pointer-events: none; text-decoration: none;
+}
+/* the title lettered over the top of the toy, a layer of its own */
+.sb-toytitle span {
+  pointer-events: auto; cursor: pointer;
+  min-height: 44px; display: inline-flex; align-items: center; padding: 0 8px;
+  font: 700 calc(var(--sb-play, 236px) * var(--fit, 1) * 0.135) / 1 "Caveat", cursive;
+  white-space: nowrap;
+  color: #fbf6ec;
+  /* a berry outline, drawn with shadows */
+  text-shadow:
+    2px 0 0 #7a1f34, -2px 0 0 #7a1f34, 0 2px 0 #7a1f34, 0 -2px 0 #7a1f34,
+    1.5px 1.5px 0 #7a1f34, -1.5px 1.5px 0 #7a1f34, 1.5px -1.5px 0 #7a1f34, -1.5px -1.5px 0 #7a1f34;
+  transform: rotate(-3deg); transition: transform 0.2s ease;
+}
+.sb-toytitle:hover span,
+.sb-toytitle:focus-visible span { transform: rotate(-1deg) translateY(-2px); }
+
 /* ---------- phones: grids, not rows (2026-12-05) ----------
    Her call: on phones, being easy to use comes before the scrapbook rules. The rows become
    two-column grids with no arrows (bigger cards, nothing clipped at the edge); Games shows

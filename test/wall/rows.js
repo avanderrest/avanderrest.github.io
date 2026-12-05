@@ -30,7 +30,7 @@ const measure = (c) => new Promise((resolve) => {
     const cards = [...d.querySelectorAll('.gm-postcard, .sb-play, .sb-photo')];
     const unnamed = cards.filter((a) => !(a.getAttribute('aria-label') || a.querySelector('img[alt]:not([alt=""])'))).length;
     const mounted = !!d.querySelector('.pd-stage') && !!d.querySelector('.nb-tab') &&
-      !!d.querySelector('[data-toy="garden"] canvas') && !!d.querySelector('[data-toy="pond"] canvas');
+      [...d.querySelectorAll('[data-toy]')].every((t) => t.querySelector('canvas'));
     // wider than a phone: one screen, one line a row, no arrows, the More links
     let wide = '';
     if (c.w >= 720) {

@@ -24,6 +24,7 @@
     {"app": "neon-roll", "title": "Neon Roll", "line": "a one-button momentum game", "img": "images/posters/neon-roll.jpg", "phone": false},
     {"toy": "garden", "title": "Paper Garden", "line": "tap to plant a flower"},
     {"toy": "pond", "title": "Pond Light", "line": "fireflies follow you"},
+    {"toy": "snow", "app": "christmas-card", "title": "Christmas Card", "heading": "Christmas Cards", "line": "tap a house to light it, or tap the title to make a card", "phone": false},
     {"app": "photo-splats", "title": "Photo Splats", "line": "photos you can turn round in 3D", "moving": true},
     {"app": "machine-imaginaire", "title": "Machine Imaginaire", "line": "pictures drawn by rules", "live": true},
     {"app": "image-studio", "title": "Image Studio", "line": "restyle a photo in one click", "img": "images/posters/image-studio.jpg", "phone": false}
