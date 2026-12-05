@@ -5,13 +5,15 @@
      (wall/toys.js), mounted into the slots the page leaves for them. The forecast
      announces each week as a 'wx-forecast' event on document; the planner listens for it.
    - the planner's button, moved into the forecast's top row beside the place tag.
-   - Sad Flower's clip: under the forecast, or in the toys row on phones, where the column
-     is the page and there is no room under it.
    - each row's arrows: a strip's worth at a time, greyed at either end. A row that only
-     just overflows shrinks its cards a little to fit instead of growing arrows. */
+     just overflows shrinks its cards a little to fit instead of growing arrows.
+   - phones (2026-12-05): the rows are two-column grids in style.css, the first few games
+     and photos then "More games" / "More photos" links to games.html and photos.html (all
+     written by build-wall.js); here, a tapped photo opens full size (wall/lightbox.js). */
 import { mountForecast } from './wall/forecast.js';
 import { mountPlanner } from './wall/planner.js';
 import { mountGarden, mountPond } from './wall/toys.js';
+import { mountLightbox } from './wall/lightbox.js';
 
 // ---------- constants ----------
 const NEAR_FIT = 0.12;            // a row this close to fitting shrinks to fit instead of scrolling
@@ -62,15 +64,10 @@ if (page) {
     refits.push(fit);
   }
 
-  // ---------- Sad Flower: under the forecast, or in the toys row on phones ----------
-  const sad = page.querySelector('.sb-side-sad > .sb-play');
-  const sadHome = page.querySelector('.sb-side-sad');
-  const playTrack = page.querySelector('.sb-shelf-play .sb-track');
+  // ---------- phones: rows are grids (style.css), so re-measure when crossing over ----------
   const phone = matchMedia(PHONE);
-  const placeSad = () => {
-    if (sad && playTrack) (phone.matches ? playTrack : sadHome).append(sad);
-    refits.forEach((f) => f(true));
-  };
-  phone.addEventListener('change', placeSad);
-  placeSad();
+  phone.addEventListener('change', () => refits.forEach((f) => f(true)));
+
+  // ---------- phones: a tapped photo opens full size ----------
+  mountLightbox([...page.querySelectorAll('.sb-photo')], { when: () => phone.matches });
 }

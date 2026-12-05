@@ -3,6 +3,11 @@
        node tools/build-wall.js           check tiles.json, then rewrite the page
        node tools/build-wall.js --check   check only; exit 1 if out of date
 
+   It also writes games.html and photos.html, every game and every photograph on a page of
+   its own. On phones the front page's Games are only the toys and tools without
+   "phone": false (the live ones), then a "More games" link; its Photos the first few, then
+   "More photos". games.html carries the "phone": false ones too, as plain links.
+
    The page is a scrapbook: the ransom-note name and the links, then two headings, Games and
    Photos, over rows that scroll sideways with an arrow either side, and on the right the
    forecast and the planner (drawn by wall/forecast.js and wall/planner.js) with Sad
@@ -19,6 +24,7 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 const DATA = path.join(ROOT, 'wall', 'tiles.json');
 const PAGE = path.join(ROOT, 'index.html');
+const SUBPAGES = { games: path.join(ROOT, 'games.html'), photos: path.join(ROOT, 'photos.html') };
 const BEGIN = '<!-- wall:begin — generated from wall/tiles.json by tools/build-wall.js; edit those, not this -->';
 const END = '<!-- wall:end -->';
 
@@ -26,6 +32,7 @@ const END = '<!-- wall:end -->';
 const NAME = 'Amber van der Rest';
 const FOOTER = 'AI was used in the creation of this website. All photographs are my own.';
 const JOURNAL = 'https://ambervanderrest.wordpress.com/';
+const PHONE_FIRST = 6;            // games and photos a phone shows before "More games" / "More photos"
 const TINTS = ['pink', 'sky', 'mint', 'lilac', 'butter', 'peach'];
 const LETTER_FONTS = ['fre', 'pix', 'cav', 'fra', 'pat', 'lil'];
 const LINKS = [
@@ -164,9 +171,10 @@ function postcard(g) {
 // into); an app links to its folder.
 function playCard(t, extra = '') {
   const r = dice(t.title);
+  if (t.phone === false) extra += ' sb-nophone';   // left off a phone's front page (games.html has it)
   const label = esc(t.title) + (t.line ? ': ' + esc(t.line) : '');
   const style = `--r:${deg(between(r, -2.4, 2.4))};--tape:${deg(between(r, -8, 8))}`;
-  if (t.toy) return `<figure class="sb-play" role="group" aria-label="${label}" title="${label}" style="${style}"><div class="sb-toybox" data-toy="${t.toy}"></div></figure>`;
+  if (t.toy) return `<figure class="sb-play${extra}" role="group" aria-label="${label}" title="${label}" style="${style}"><div class="sb-toybox" data-toy="${t.toy}"></div></figure>`;
   let inner;
   if (t.clip) inner = `<video src="${esc(t.clip)}" poster="${esc(t.img)}" autoplay muted loop playsinline preload="metadata" aria-hidden="true"></video>`;
   else if (t.live) inner = `<canvas class="mi-tile-canvas" id="mi-tile-canvas" width="760" height="475" aria-hidden="true"></canvas>`;
@@ -179,7 +187,7 @@ function playCard(t, extra = '') {
 }
 
 // A photograph: a taped or clipped print, all one height; its own proportions set the width.
-function photoCard(p) {
+function photoCard(p, later = false) {
   const r = dice(p.title);
   const s = imageSize(path.join(ROOT, p.img));
   const ar = s ? s.w / s.h : 1.5;
@@ -187,13 +195,21 @@ function photoCard(p) {
   const tint = TINTS[Math.floor(r() * TINTS.length)];
   const year = (p.photo.match(/\/(\d{4})\//) || [])[1];
   const title = esc(p.title) + (year ? ` (${year})` : '');
-  return `<a class="sb-photo sb-${holder} sb-t-${tint}" href="${esc(p.photo)}" title="${title}" style="--r:${deg(between(r, -3.5, 3.5))};--ar:${ar.toFixed(3)};--tape:${deg(between(r, -10, 10))}"><span class="sb-print"><img src="${esc(p.img)}" alt="${esc(p.alt)}" loading="lazy" width="${s ? s.w : ''}" height="${s ? s.h : ''}"></span></a>`;
+  return `<a class="sb-photo sb-${holder} sb-t-${tint}${later ? ' sb-later' : ''}" href="${esc(p.photo)}" title="${title}" style="--r:${deg(between(r, -3.5, 3.5))};--ar:${ar.toFixed(3)};--tape:${deg(between(r, -10, 10))}"><span class="sb-print"><img src="${esc(p.img)}" alt="${esc(p.alt)}" loading="lazy" width="${s ? s.w : ''}" height="${s ? s.h : ''}"></span></a>`;
 }
 
 function render(data) {
   const links = LINKS.map((l, i) =>
     `<a class="sb-stamp sb-t-${['pink', 'sky', 'mint'][i % 3]}" href="${l.href}">${l.icon}<span>${l.label}</span></a>`).join('\n          ');
-  const photoRows = data.photos.map((row, i) => shelf('photos-' + (i + 1), row.row, row.tiles.map(photoCard))).join('\n');
+  // on phones only the first PHONE_FIRST photographs show, less any marked "phone": false
+  // (the rest are .sb-later, on photos.html), then the link
+  let n = 0, shown = 0;
+  const photoRows = data.photos.map((row, i) => shelf('photos-' + (i + 1), row.row, row.tiles.map((t) => {
+    const later = n++ >= PHONE_FIRST || t.phone === false;
+    if (!later) shown++;
+    return photoCard(t, later);
+  }))).join('\n');
+  const more = (href, label) => `<p class="sb-more"><a href="${href}">${label}</a></p>`;
   const body = `<div class="sb-page">
   <section class="sb-one">
     <header class="sb-cover">
@@ -207,8 +223,10 @@ function render(data) {
       <h2 class="sb-h">Games</h2>
 ${indent(shelf('games', 'Games', data.games.map(postcard)), 6)}
 ${indent(shelf('play', 'Toys and tools', data.toys.map((t) => playCard(t))), 6)}
+      ${more('games.html', 'More games')}
       <h2 class="sb-h sb-h-photos">Photos</h2>
 ${indent(photoRows, 6)}
+      ${more('photos.html', `More photos (${n - shown})`)}
     </div>
     <div class="sb-side">
       <aside class="sb-today" aria-label="Today's forecast and plans">
@@ -224,6 +242,50 @@ ${indent(photoRows, 6)}
   return [BEGIN, indent(body, 0), END].join('\n');
 }
 
+/* games.html / photos.html: every game, or every photograph in its themed groups, as one
+   grid on a page of its own, with a way back. Written whole each build (nobody edits them).
+   photos.html opens a tapped photograph full size (wall/lightbox.js), at any width. */
+function renderSub(kind, data) {
+  const title = kind === 'games' ? 'Games' : 'Photos';
+  const body = kind === 'games'
+    // every game, then the toys and tools a phone's front page leaves off, as links to their folders
+    ? `<div class="sb-grid" aria-label="Games">\n${data.games.map((g) => '  ' + postcard(g))
+      .concat(data.toys.filter((t) => t.phone === false && t.app).map((t) => '  ' + playCard({ ...t, toy: undefined, phone: true }))).join('\n')}\n</div>`
+    : data.photos.map((row) => `<section class="sb-group" aria-label="${esc(row.row)}">\n  <h2 class="sb-group-h">${esc(row.row)}</h2>\n` +
+      `  <div class="sb-grid">\n${row.tiles.map((t) => '    ' + photoCard(t)).join('\n')}\n  </div>\n</section>`).join('\n') +
+      // Sad Flower's clip ends the photographs (on phones it is not on the front page)
+      (data.side ? `\n<div class="sb-sub-sad">${playCard(data.side)}</div>` : '');
+  const script = kind === 'photos'
+    ? `\n  <script type="module">import { mountLightbox } from './wall/lightbox.js'; mountLightbox([...document.querySelectorAll('.sb-photo')]);</script>` : '';
+  return `<!DOCTYPE html>
+<!-- generated from wall/tiles.json by tools/build-wall.js; edit those, not this -->
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="${NAME} — ${kind === 'games' ? 'every game, small and playable in the browser' : 'photographs from the journal'}." />
+  <title>${title} — ${NAME}</title>
+  <link rel="icon" type="image/png" href="images/duck.png" />
+  <link rel="stylesheet" href="lib/touch.css" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+
+<body>
+  <div class="sb-page sb-sub">
+    <header class="sb-sub-top">
+      <a class="sb-sub-home" href="index.html" aria-label="Back to the front page">&larr;</a>
+      <h1 class="sb-h">${title}</h1>
+    </header>
+${indent(body, 4)}
+    <footer class="sb-foot"><p>${FOOTER} <a href="${JOURNAL}">The photo journal &rarr;</a></p></footer>
+  </div>${script}
+</body>
+
+</html>
+`;
+}
+
 function indent(text, n) {
   const pad = ' '.repeat(n);
   return text.split('\n').map((l) => (l ? pad + l : l)).join('\n');
@@ -236,7 +298,7 @@ function splice(page, wall) {
   return page.slice(0, lineStart) + wall.split('\n').map((l) => (l ? '  ' + l : l)).join('\n') + page.slice(b + END.length);
 }
 
-module.exports = { load, check, render, splice, BEGIN, END };
+module.exports = { load, check, render, renderSub, splice, BEGIN, END, SUBPAGES };
 
 if (require.main === module) {
   const { data, tiles } = load();
@@ -248,14 +310,20 @@ if (require.main === module) {
     process.exit(1);
   }
   const page = fs.readFileSync(PAGE, 'utf8');
-  const next = splice(page, render(data));
+  const files = [[PAGE, page, splice(page, render(data))]];
+  for (const [kind, file] of Object.entries(SUBPAGES)) {
+    const was = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+    files.push([file, was, renderSub(kind, data)]);
+  }
+  const stale = files.filter(([, was, next]) => was !== next);
+  const name = (f) => path.basename(f);
   if (process.argv.includes('--check')) {
-    if (next !== page) { console.log('\nindex.html is out of date: run node tools/build-wall.js'); process.exit(1); }
-    console.log('index.html matches wall/tiles.json.');
-  } else if (next === page) {
-    console.log('index.html already up to date.');
+    if (stale.length) { console.log(`\n${stale.map(([f]) => name(f)).join(', ')} out of date: run node tools/build-wall.js`); process.exit(1); }
+    console.log('index.html, games.html and photos.html match wall/tiles.json.');
+  } else if (!stale.length) {
+    console.log('index.html, games.html and photos.html already up to date.');
   } else {
-    fs.writeFileSync(PAGE, next);
-    console.log('index.html rewritten.');
+    for (const [f, , next] of stale) fs.writeFileSync(f, next);
+    console.log(`${stale.map(([f]) => name(f)).join(', ')} rewritten.`);
   }
 }

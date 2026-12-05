@@ -25,15 +25,15 @@
     {"toy": "pond", "title": "Pond Light", "line": "fireflies follow you"},
     {"app": "photo-splats", "title": "Photo Splats", "line": "photos you can turn round in 3D", "moving": true},
     {"app": "machine-imaginaire", "title": "Machine Imaginaire", "line": "pictures drawn by rules", "live": true},
-    {"app": "image-studio", "title": "Image Studio", "line": "restyle a photo in one click", "img": "images/posters/image-studio.jpg"}
+    {"app": "image-studio", "title": "Image Studio", "line": "restyle a photo in one click", "img": "images/posters/image-studio.jpg", "phone": false}
   ],
   "side": {"clip": "images/journal/sad-flower.mp4", "img": "images/journal/sad-flower.jpg", "photo": "https://ambervanderrest.wordpress.com/2014/01/16/sad-flower/", "title": "Sad Flower", "line": "a little film from the journal"},
   "photos": [
     { "row": "Furry & feathered", "tiles": [
       {"photo": "https://ambervanderrest.wordpress.com/2022/07/16/squirrels/", "img": "images/squirrel.jpg", "alt": "Squirrel perched on a wooden fence", "title": "Squirrels"},
-      {"photo": "https://ambervanderrest.wordpress.com/2026/09/11/summer-sun/", "img": "images/journal/summer-sun.jpg", "alt": "Two pigeons on a sunlit engraved stone, a flowering shrub behind", "title": "Summer Sun"},
+      {"photo": "https://ambervanderrest.wordpress.com/2026/09/11/summer-sun/", "img": "images/journal/summer-sun.jpg", "alt": "Two pigeons on a sunlit engraved stone, a flowering shrub behind", "title": "Summer Sun", "phone": false},
       {"photo": "https://ambervanderrest.wordpress.com/2015/07/14/ducks-2/", "img": "images/journal/ducks-2.jpg", "alt": "Two ducklings dabbling in rippled water", "title": "Ducks"},
-      {"photo": "https://ambervanderrest.wordpress.com/2023/03/11/lizards/", "img": "images/journal/lizards.jpg", "alt": "Lizard basking on a sunlit rock", "title": "Lizards"},
+      {"photo": "https://ambervanderrest.wordpress.com/2023/03/11/lizards/", "img": "images/journal/lizards.jpg", "alt": "Lizard basking on a sunlit rock", "title": "Lizards", "phone": false},
       {"photo": "https://ambervanderrest.wordpress.com/2022/07/10/little-yellow-fluffballs/", "img": "images/ducklings.jpg", "alt": "Ducklings swimming in a line across dark water", "title": "Little Yellow Fluffballs"},
       {"photo": "https://ambervanderrest.wordpress.com/2014/10/10/the-forest/", "img": "images/journal/the-forest.jpg", "alt": "A squirrel on a branch in an autumn wood", "title": "The Forest"},
       {"photo": "https://ambervanderrest.wordpress.com/2016/06/05/arboretum-birds/", "img": "images/journal/arboretum-birds.jpg", "alt": "A cockatiel preening on a bamboo perch", "title": "Arboretum Birds"}

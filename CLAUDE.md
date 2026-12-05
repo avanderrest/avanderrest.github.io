@@ -164,6 +164,16 @@ poster (its screenshot if it has none), a toy or tool a taped
 polaroid, a photograph a taped or clipped print; the name is each card's accessible label
 and tooltip. The whole page must fit in **two screen heights**, desktop and phone.
 
+**Phones (under 720px) are different since 2026-12-05** (her calls: mobile-friendliness before
+the scrapbook rules). Rows are two-column grids with no arrows. Games shows only the live
+toys and tools (Paper Garden, Pond Light, Photo Splats, Machine Imaginaire), then a "More
+games" link to `games.html`; the postcards and any tile marked `"phone": false` are there.
+Photos shows the first six less any marked `"phone": false` (the pigeons, the lizard), then
+"More photos" to `photos.html`, which ends with Sad Flower's clip (portrait, centred; it is
+not on a phone's front page). A tapped photo opens full size (`wall/lightbox.js`), on phones
+and on `photos.html` at any width. The forecast goes to the bottom. Still no words on cards.
+`build-wall.js` writes `games.html` and `photos.html` whole from `tiles.json`.
+
 To add something, add a line to `wall/tiles.json` and run `node tools/build-wall.js`
 (`--check` checks without writing):
 
@@ -177,7 +187,9 @@ To add something, add a line to `wall/tiles.json` and run `node tools/build-wall
   `{ toy: "garden" | "pond", title, line }`, or a tool that links to its folder
   `{ app, title, line, moving?, live? }` (`moving` uses `images/thumbs/<slug>.webp` too;
   `live` is Machine Imaginaire's canvas, drawn by `machine-imaginaire/tile.js`).
-- `side` — the clip under the forecast (Sad Flower); on phones it joins the toys row.
+- `side` — the clip under the forecast (Sad Flower); on phones it is on `photos.html` instead.
+- `"phone": false` on a toy, tool or photograph leaves it off a phone's front page (it stays on
+  desktop, and on `games.html` / `photos.html`).
 - `photos` — rows under Photos, each `{ row, tiles: [{ photo, img, alt, title }] }`; the
   rows are grouped by what the pictures show (Furry & feathered, Little creatures, Flowers
   & blossom, Moments & places). Prints are all one height; width follows the picture.
@@ -188,7 +200,8 @@ card. A row that only just overflows shrinks a little to fit instead of growing 
 `tools/build-wall.js` validates every file and writes the markup, so every game and
 photograph is a plain link with JavaScript off. `test/wall/layout.node.js` checks the data
 and that `index.html` is current; `test/wall/rows.js` loads the page at 390 to 3840 wide
-and checks it fits two screen heights, never scrolls sideways, names every card, and that
+and checks it fits two screen heights (on phones also the grid, the four live tiles, the
+first photos, the More links and the lightbox), never scrolls sideways, names every card, and that
 the forecast, planner and toys mount and the arrows move; `test/wall/activities.js` drives
 the planner.
 
