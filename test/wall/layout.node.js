@@ -26,10 +26,11 @@ export default function () {
   const games = wall.renderSub('games', data), photoPage = wall.renderSub('photos', data);
   if ((games.match(/class="gm-postcard"/g) || []).length !== data.games.length) fail.push('games.html is missing a game');
   if (count(/class="gm-postcard"/g) !== data.games.length) fail.push('a game is missing its postcard');
-  if (count(/class="sb-photo /g) !== photos) fail.push('a photograph is missing its print');
+  const swapped = data.photos.flatMap((r) => r.tiles).filter((t) => t.front).length;   // "front" swaps one out
+  if (count(/class="sb-photo /g) !== photos - swapped) fail.push('a photograph is missing its print');
   if ((photoPage.match(/class="sb-photo /g) || []).length !== photos) fail.push('photos.html is missing a photograph');
   if (count(/class="sb-play[ "]/g) !== data.toys.length + (data.side ? 1 : 0)) fail.push('a toy, tool or the clip is missing');
-  if (count(/class="sb-shelf /g) !== 2 + data.photos.length) fail.push('a row is missing');
+  if (count(/class="sb-shelf /g) !== 3) fail.push('a row is missing (games, toys, photographs)');
   return {
     pass: !fail.length,
     detail: `${data.games.length} games, ${data.toys.length} toys and tools, ${photos} photographs in ${data.photos.length} rows; games.html and photos.html current` +

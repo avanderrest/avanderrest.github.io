@@ -62,7 +62,8 @@ Files a project adds beyond the usual `sim.js` / `view.js` (3D games build every
 no image files, unless noted):
 
 - `christmas-card/` — `art.js` (cut-paper scene, stickers, inside), `rooms.js` (the tree,
-  fireside and snow globe scenes, and every scene's things to tap), `gif.js` (an animated GIF
+  fireside and snow globe scenes, and every scene's things to tap), `stickers.js` (the sticker sheet
+  past the first ten, in tabs), `gif.js` (an animated GIF
   encoder). The whole card lives in the link (`#card=`); it also saves an MP4/WebM or a GIF.
 - `creator-rooms/` — the growing medieval town: `pieces.js` (catalogue), `models.js`,
   `trades.js` (baker, farmer, innkeeper, … all open from the start; land grows as you build).
@@ -162,17 +163,27 @@ forecast with "Make plans" (the notebook planner) and Sad Flower's clip under th
 cards carry no words beyond a poster's own title: a game is a postcard of the top of its
 poster (its screenshot if it has none), a toy or tool a taped
 polaroid, a photograph a taped or clipped print; the name is each card's accessible label
-and tooltip. The whole page must fit in **two screen heights**, desktop and phone.
+and tooltip. Wider than a phone the page fits **one screen, with no scrolling** (her call
+2026-12-05: the More links beat the sideways rows): Games is one line of the interactive tiles
+(Neon Roll first, then the toys and tools; exactly five across, four under 1100px, three under
+900px), Photos is two lines of prints sized to fill the rest of the screen's height (one block
+of every photograph in order; the lines that do not fit are clipped), each heading has its
+"More games" / "More photos" link on the right, no arrows, and Sad Flower sits under the
+forecast, as big as the height left allows. A phone fits two screen heights.
 
 **Phones (under 720px) are different since 2026-12-05** (her calls: mobile-friendliness before
 the scrapbook rules). Rows are two-column grids with no arrows. Games shows only the live
 toys and tools (Paper Garden, Pond Light, Photo Splats, Machine Imaginaire), then a "More
 games" link to `games.html`; the postcards and any tile marked `"phone": false` are there.
-Photos shows the first six less any marked `"phone": false` (the pigeons, the lizard), then
-"More photos" to `photos.html`, which ends with Sad Flower's clip (portrait, centred; it is
-not on a phone's front page). A tapped photo opens full size (`wall/lightbox.js`), on phones
-and on `photos.html` at any width. The forecast goes to the bottom. Still no words on cards.
-`build-wall.js` writes `games.html` and `photos.html` whole from `tiles.json`.
+Photos shows four, skipping any marked `"phone": false` (the pigeons), then "More photos" to
+`photos.html`, which ends with Sad Flower's clip (portrait, centred; it is not on a phone's
+front page). Every photo is a link to its journal post, which has the gallery for it (no
+viewer on the site, her call). A photo with `"front": "<title>"` takes that photo's place on
+the front page (Pink Fantasy for the lizard). The forecast goes to the bottom. No words on cards.
+`build-wall.js` writes `games.html` and `photos.html` whole from `tiles.json`. `games.html`
+starts with the front page's toys and tools (the live ones playable, via `wall/games-page.js`),
+then every game's postcard. The interactive tiles are drawn like the postcards (no print frame,
+flat offset shadow, 3:2), everywhere; only Sad Flower keeps its print.
 
 To add something, add a line to `wall/tiles.json` and run `node tools/build-wall.js`
 (`--check` checks without writing):
@@ -200,8 +211,9 @@ card. A row that only just overflows shrinks a little to fit instead of growing 
 `tools/build-wall.js` validates every file and writes the markup, so every game and
 photograph is a plain link with JavaScript off. `test/wall/layout.node.js` checks the data
 and that `index.html` is current; `test/wall/rows.js` loads the page at 390 to 3840 wide
-and checks it fits two screen heights (on phones also the grid, the four live tiles, the
-first photos, the More links and the lightbox), never scrolls sideways, names every card, and that
+and checks it fits one screen wider than a phone (one line of tiles, two of photos, no arrows,
+the More links, Sad Flower) and two on a phone (the grid, the four live tiles, the first photos,
+the More links, photos as journal links), never scrolls sideways, names every card, and that
 the forecast, planner and toys mount and the arrows move; `test/wall/activities.js` drives
 the planner.
 

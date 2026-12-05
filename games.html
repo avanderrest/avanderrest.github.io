@@ -10,6 +10,7 @@
   <link rel="icon" type="image/png" href="images/duck.png" />
   <link rel="stylesheet" href="lib/touch.css" />
   <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="wall/toys.css" />
 </head>
 
 <body>
@@ -19,6 +20,11 @@
       <h1 class="sb-h">Games</h1>
     </header>
     <div class="sb-grid" aria-label="Games">
+      <figure class="sb-play" role="group" aria-label="Paper Garden: tap to plant a flower" title="Paper Garden: tap to plant a flower" style="--r:2.06deg;--tape:-7.31deg"><div class="sb-toybox" data-toy="garden"></div></figure>
+      <figure class="sb-play" role="group" aria-label="Pond Light: fireflies follow you" title="Pond Light: fireflies follow you" style="--r:-0.88deg;--tape:-6.63deg"><div class="sb-toybox" data-toy="pond"></div></figure>
+      <a class="sb-play" href="photo-splats/index.html" aria-label="Photo Splats: photos you can turn round in 3D" title="Photo Splats: photos you can turn round in 3D" style="--r:1.85deg;--tape:-0.90deg"><span class="sb-toybox"><picture><source srcset="images/thumbs/photo-splats.webp" type="image/webp" media="(prefers-reduced-motion: no-preference)"><img src="images/thumbs/photo-splats.jpg" alt="" loading="lazy"></picture></span></a>
+      <a class="sb-play" href="machine-imaginaire/index.html" aria-label="Machine Imaginaire: pictures drawn by rules" title="Machine Imaginaire: pictures drawn by rules" style="--r:-0.19deg;--tape:-0.47deg"><span class="sb-toybox"><canvas class="mi-tile-canvas" id="mi-tile-canvas" width="760" height="475" aria-hidden="true"></canvas></span></a>
+      <a class="sb-play" href="image-studio/index.html" aria-label="Image Studio: restyle a photo in one click" title="Image Studio: restyle a photo in one click" style="--r:1.58deg;--tape:7.23deg"><span class="sb-toybox"><img class="sb-poster" src="images/posters/image-studio.jpg" alt="" loading="lazy"></span></a>
       <a class="gm-postcard" href="neon-roll/index.html" aria-label="Neon Roll" title="Neon Roll" style="--r:-0.75deg"><span class="gm-card"><img class="gm-poster" src="images/posters/neon-roll.jpg" alt="" loading="lazy"></span></a>
       <a class="gm-postcard" href="backing-band/index.html" aria-label="Backing Band" title="Backing Band" style="--r:-1.50deg"><span class="gm-card"><img class="gm-poster" src="images/posters/backing-band.jpg" alt="" loading="lazy"></span></a>
       <a class="gm-postcard" href="creator-rooms/index.html" aria-label="Creator Rooms" title="Creator Rooms" style="--r:1.75deg"><span class="gm-card"><img class="gm-poster" src="images/posters/creator-rooms.jpg" alt="" loading="lazy"></span></a>
@@ -37,10 +43,11 @@
       <a class="gm-postcard" href="lantern-deep/index.html" aria-label="Lantern Deep" title="Lantern Deep" style="--r:-0.81deg"><span class="gm-card"><img class="gm-poster" src="images/posters/lantern-deep.jpg" alt="" loading="lazy"></span></a>
       <a class="gm-postcard" href="reedwater/index.html" aria-label="Reedwater" title="Reedwater" style="--r:0.98deg"><span class="gm-card"><img class="gm-poster" src="images/posters/reedwater.jpg" alt="" loading="lazy"></span></a>
       <a class="gm-postcard" href="hearthvale/index.html" aria-label="Hearthvale" title="Hearthvale" style="--r:-1.56deg"><span class="gm-card"><img class="gm-poster" src="images/posters/hearthvale.jpg" alt="" loading="lazy"></span></a>
-      <a class="sb-play" href="image-studio/index.html" aria-label="Image Studio: restyle a photo in one click" title="Image Studio: restyle a photo in one click" style="--r:1.58deg;--tape:7.23deg"><span class="sb-toybox"><img class="sb-poster" src="images/posters/image-studio.jpg" alt="" loading="lazy"></span></a>
     </div>
     <footer class="sb-foot"><p>AI was used in the creation of this website. All photographs are my own. <a href="https://ambervanderrest.wordpress.com/">The photo journal &rarr;</a></p></footer>
   </div>
+  <script type="module" src="wall/games-page.js"></script>
+  <script type="module" src="machine-imaginaire/tile.js"></script>
 </body>
 
 </html>

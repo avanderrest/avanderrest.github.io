@@ -33,6 +33,7 @@ const NAME = 'Amber van der Rest';
 const FOOTER = 'AI was used in the creation of this website. All photographs are my own.';
 const JOURNAL = 'https://ambervanderrest.wordpress.com/';
 const PHONE_FIRST = 6;            // games and photos a phone shows before "More games" / "More photos"
+const PHONE_PHOTOS = 4;           // photographs a phone's front page shows (an even two lines)
 const TINTS = ['pink', 'sky', 'mint', 'lilac', 'butter', 'peach'];
 const LETTER_FONTS = ['fre', 'pix', 'cav', 'fra', 'pat', 'lil'];
 const LINKS = [
@@ -201,14 +202,19 @@ function photoCard(p, later = false) {
 function render(data) {
   const links = LINKS.map((l, i) =>
     `<a class="sb-stamp sb-t-${['pink', 'sky', 'mint'][i % 3]}" href="${l.href}">${l.icon}<span>${l.label}</span></a>`).join('\n          ');
-  // on phones only the first PHONE_FIRST photographs show, less any marked "phone": false
-  // (the rest are .sb-later, on photos.html), then the link
-  let n = 0, shown = 0;
-  const photoRows = data.photos.map((row, i) => shelf('photos-' + (i + 1), row.row, row.tiles.map((t) => {
-    const later = n++ >= PHONE_FIRST || t.phone === false;
+  // one block of every photograph, in the themed rows' order (the themes head photos.html);
+  // a wide screen shows the lines that fit, a phone the first PHONE_PHOTOS that are not
+  // "phone": false. A photograph with "front": "<title>" takes that one's place here, and
+  // that one is left to photos.html (Pink Fantasy in for the lizard, her call).
+  const all = data.photos.flatMap((row) => row.tiles);
+  const swaps = new Map(all.filter((t) => t.front && all.some((o) => o.title === t.front)).map((t) => [t.front, t]));
+  const front = all.filter((t) => !swaps.has(t.front) || swaps.get(t.front) !== t).map((t) => swaps.get(t.title) || t);
+  let shown = 0;
+  const photoRows = shelf('photos', 'Photographs', front.map((t) => {
+    const later = t.phone === false || shown >= PHONE_PHOTOS;
     if (!later) shown++;
     return photoCard(t, later);
-  }))).join('\n');
+  }));
   const more = (href, label) => `<p class="sb-more"><a href="${href}">${label}</a></p>`;
   const body = `<div class="sb-page">
   <section class="sb-one">
@@ -226,7 +232,7 @@ ${indent(shelf('play', 'Toys and tools', data.toys.map((t) => playCard(t))), 6)}
       ${more('games.html', 'More games')}
       <h2 class="sb-h sb-h-photos">Photos</h2>
 ${indent(photoRows, 6)}
-      ${more('photos.html', `More photos (${n - shown})`)}
+      ${more('photos.html', 'More photos')}
     </div>
     <div class="sb-side">
       <aside class="sb-today" aria-label="Today's forecast and plans">
@@ -244,19 +250,23 @@ ${indent(photoRows, 6)}
 
 /* games.html / photos.html: every game, or every photograph in its themed groups, as one
    grid on a page of its own, with a way back. Written whole each build (nobody edits them).
-   photos.html opens a tapped photograph full size (wall/lightbox.js), at any width. */
+   games.html starts with the front page's toys and tools (the live ones playable, mounted by
+   wall/games-page.js) and then every game's postcard, all in the postcards' look.
+   Every photograph is a link to its journal post, which has the gallery for it. */
 function renderSub(kind, data) {
   const title = kind === 'games' ? 'Games' : 'Photos';
   const body = kind === 'games'
-    // every game, then the toys and tools a phone's front page leaves off, as links to their folders
-    ? `<div class="sb-grid" aria-label="Games">\n${data.games.map((g) => '  ' + postcard(g))
-      .concat(data.toys.filter((t) => t.phone === false && t.app).map((t) => '  ' + playCard({ ...t, toy: undefined, phone: true }))).join('\n')}\n</div>`
+    // the front page's toys and tools (less any that are games, which have a postcard), then every game
+    ? `<div class="sb-grid" aria-label="Games">\n${data.toys.filter((t) => !data.games.some((g) => g.game === t.app))
+      .map((t) => '  ' + playCard({ ...t, phone: true })).concat(data.games.map((g) => '  ' + postcard(g))).join('\n')}\n</div>`
     : data.photos.map((row) => `<section class="sb-group" aria-label="${esc(row.row)}">\n  <h2 class="sb-group-h">${esc(row.row)}</h2>\n` +
       `  <div class="sb-grid">\n${row.tiles.map((t) => '    ' + photoCard(t)).join('\n')}\n  </div>\n</section>`).join('\n') +
       // Sad Flower's clip ends the photographs (on phones it is not on the front page)
       (data.side ? `\n<div class="sb-sub-sad">${playCard(data.side)}</div>` : '');
-  const script = kind === 'photos'
-    ? `\n  <script type="module">import { mountLightbox } from './wall/lightbox.js'; mountLightbox([...document.querySelectorAll('.sb-photo')]);</script>` : '';
+  const script = kind === 'photos' ? ''
+    : `\n  <script type="module" src="wall/games-page.js"></script>` +
+      (data.toys.some((t) => t.live) ? `\n  <script type="module" src="machine-imaginaire/tile.js"></script>` : '');
+  const css = kind === 'games' ? `\n  <link rel="stylesheet" href="wall/toys.css" />` : '';
   return `<!DOCTYPE html>
 <!-- generated from wall/tiles.json by tools/build-wall.js; edit those, not this -->
 <html lang="en">
@@ -268,7 +278,7 @@ function renderSub(kind, data) {
   <title>${title} — ${NAME}</title>
   <link rel="icon" type="image/png" href="images/duck.png" />
   <link rel="stylesheet" href="lib/touch.css" />
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="style.css" />${css}
 </head>
 
 <body>

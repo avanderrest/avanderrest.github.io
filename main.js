@@ -9,11 +9,11 @@
      just overflows shrinks its cards a little to fit instead of growing arrows.
    - phones (2026-12-05): the rows are two-column grids in style.css, the first few games
      and photos then "More games" / "More photos" links to games.html and photos.html (all
-     written by build-wall.js); here, a tapped photo opens full size (wall/lightbox.js). */
+     written by build-wall.js). A photograph stays a link to its journal post, which has
+     the gallery for it (her call). */
 import { mountForecast } from './wall/forecast.js';
 import { mountPlanner } from './wall/planner.js';
 import { mountGarden, mountPond } from './wall/toys.js';
-import { mountLightbox } from './wall/lightbox.js';
 
 // ---------- constants ----------
 const NEAR_FIT = 0.12;            // a row this close to fitting shrinks to fit instead of scrolling
@@ -67,7 +67,4 @@ if (page) {
   // ---------- phones: rows are grids (style.css), so re-measure when crossing over ----------
   const phone = matchMedia(PHONE);
   phone.addEventListener('change', () => refits.forEach((f) => f(true)));
-
-  // ---------- phones: a tapped photo opens full size ----------
-  mountLightbox([...page.querySelectorAll('.sb-photo')], { when: () => phone.matches });
 }

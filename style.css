@@ -439,7 +439,7 @@ body {
    Her call: on phones, being easy to use comes before the scrapbook rules. The rows become
    two-column grids with no arrows (bigger cards, nothing clipped at the edge); Games shows
    only the live toys and tools then "More games" (games.html), Photos six then "More
-   photos" (photos.html), a tapped photo opens full size (wall/lightbox.js), and the forecast goes to
+   photos" (photos.html), each photo a link to its journal post, and the forecast goes to
    the bottom; it still fits two screens. Still no words on the cards.
    Desktop is unchanged (it has no More links: the rows scroll). */
 .sb-more { display: none; }
@@ -482,30 +482,6 @@ body {
   .sb-today { margin: 22px auto 0; }
 }
 
-/* ---------- a photograph full size (wall/lightbox.js: phones, and photos.html) ---------- */
-.sb-lightbox {
-  width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none;
-  margin: 0; padding: 0; border: 0; background: rgba(28, 20, 36, 0.94); color: #fbf6ec;
-  overscroll-behavior: contain; touch-action: pan-y pinch-zoom;
-}
-.sb-lightbox::backdrop { background: rgba(28, 20, 36, 0.6); }
-.sb-lightbox[open] { display: flex; flex-direction: column; }
-.sb-lb-pic { flex: 1; min-height: 0; display: grid; place-items: center; padding: 56px 10px 8px; }
-.sb-lb-pic img { max-width: 100%; max-height: 100%; object-fit: contain; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); }
-.sb-lb-bar {
-  display: flex; align-items: center; gap: 10px; padding: 10px 12px calc(14px + env(safe-area-inset-bottom));
-  font: 0.95rem/1.3 "Space Grotesk", sans-serif;
-}
-.sb-lb-cap { flex: 1; min-width: 0; }
-.sb-lb-cap a { color: #fbf6ec; border-bottom: 2px solid var(--rz-b, #f4a6b8); text-decoration: none; }
-.sb-lightbox button {
-  flex: none; display: grid; place-items: center; width: 48px; height: 48px; padding: 0 0 3px;
-  border: 0; border-radius: 50%; cursor: pointer;
-  background: #fbf6ec; color: #3a2e4f; font: 700 1.6rem/1 sans-serif;
-}
-.sb-lightbox button:disabled { opacity: 0.3; cursor: default; }
-.sb-lb-close { position: absolute; top: 10px; right: 10px; }
-
 /* ---------- games.html and photos.html: everything in one grid (build-wall.js) ---------- */
 .sb-sub { max-width: 1400px; margin: 0 auto; padding: clamp(14px, 3vw, 36px); }
 .sb-sub-top { display: flex; align-items: center; gap: 14px; margin-bottom: 10px; }
@@ -531,3 +507,89 @@ body {
 .sb-sub-sad { display: flex; justify-content: center; margin-top: 18px; }
 .sb-sub-sad .sb-play { width: min(100%, 260px); --r: -2deg; }
 .sb-sub-sad .sb-toybox { aspect-ratio: 4 / 5; }   /* portrait, as under the forecast */
+
+/* ---------- wider than a phone: one line a row, then More (2026-12-05) ----------
+   Her call: the More links beat the sideways rows. Games is one row of the interactive
+   tiles (the postcards are on games.html, as on phones). Each row shows what fits on one line
+   (the cards that would wrap are clipped away, so no script is needed), there are no
+   arrows, the "More games" / "More photos" links sit at the right of their headings, two lines
+   of photographs fill the rest of the screen, and Sad Flower stays under the forecast, small. Card sizes follow the
+   screen's height (and width) so the whole page fits without scrolling. */
+@media (min-width: 720px) {
+  :root {
+    --sb-card: clamp(120px, min(17vh, 13vw), 240px);
+    --sb-play: clamp(150px, min(22vh, 15vw), 290px);
+    --sb-ph: clamp(62px, min(9vh, 8vw), 140px);
+  }
+  .sb-page { padding-bottom: 18px; }
+  .sb-page .sb-step { display: none; }
+  .sb-rail { gap: 0; }
+  .sb-page .sb-track {
+    flex-wrap: wrap; overflow: hidden; scroll-snap-type: none;
+    justify-content: space-between; column-gap: clamp(14px, 1.6vw, 22px); row-gap: 40px;
+    padding: 12px 8px 12px;
+  }
+  /* one line each: the track is as tall as one card and its shadow */
+  .sb-shelf-games .sb-track { height: calc(var(--sb-card) / 1.5 + 12px + 26px); }
+  /* the interactive row: exactly --play-n tiles across the column (container units), so
+     none is cut off and the first ones (Neon Roll first) always show */
+  .sb-shelf-play { container-type: inline-size; --play-n: 5; --play-gap: clamp(14px, 1.6vw, 22px); }
+  .sb-shelf-play .sb-track {
+    --sb-play: min(calc((100cqw - 16px - (var(--play-n) - 1) * var(--play-gap)) / var(--play-n)), 21vh);
+    column-gap: var(--play-gap); height: calc(var(--sb-play) / 1.5 + 30px);
+  }
+  .sb-shelves > .sb-shelf-games { display: none; }
+  /* the page is one screen tall and the photographs take what is left: two close lines of
+     prints sized to fill that height (container units on the shelf); the ones that would
+     start a third line are clipped */
+  .sb-page { display: flex; flex-direction: column; height: 100vh; height: 100dvh; min-height: 560px; }
+  .sb-one { flex: 1; min-height: 0; grid-template-rows: auto minmax(0, 1fr); }
+  .sb-shelves { min-height: 0; height: 100%; grid-template-rows: auto auto auto auto minmax(0, 1fr); }
+  .sb-shelves > .sb-shelf-photos { min-height: 0; align-self: stretch; container-type: size; overflow: clip; }
+  .sb-shelf-photos .sb-rail { height: 100%; }
+  .sb-shelf-photos .sb-track {
+    --ph-gap: 18px;
+    --sb-ph: clamp(60px, calc((100cqh - 8px - 14px - var(--ph-gap)) / 2 - 21px), 300px);
+    column-gap: 12px; row-gap: var(--ph-gap); padding-top: 8px; padding-bottom: 14px;
+    height: min(100%, calc(2 * (var(--sb-ph) + 21px) + var(--ph-gap) + 22px)); align-content: start;
+    /* clipped just under the second line's shadows, so the tilted corners of a third line
+       (which starts a whole gap lower) never peek out */
+    overflow: visible;
+    clip-path: inset(-12px -14px calc(100% - (8px + 2 * (var(--sb-ph) + 21px) + var(--ph-gap) + 6px)) -14px);
+  }
+
+  /* the headings with their More links beside them */
+  .sb-shelves { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 12px; }
+  .sb-shelves > * { grid-column: 1 / -1; }
+  .sb-shelves > h2:nth-of-type(1) { grid-row: 1; grid-column: 1; }
+  .sb-shelves > p.sb-more:nth-of-type(1) { grid-row: 1; grid-column: 2; }
+  .sb-shelves > .sb-shelf-games { grid-row: 2; }
+  .sb-shelves > .sb-shelf-play { grid-row: 3; }
+  .sb-shelves > h2:nth-of-type(2) { grid-row: 4; grid-column: 1; }
+  .sb-shelves > p.sb-more:nth-of-type(2) { grid-row: 4; grid-column: 2; }
+  .sb-shelves > .sb-shelf-photos { grid-row: 5; }
+  .sb-more { display: block; margin: 0 8px 0 0; }
+  .sb-more a { min-height: 44px; padding: 4px 16px; font-size: 0.85rem; }
+  .sb-h { margin-left: 8px; }
+
+  /* Sad Flower under the forecast: as big as the height left under it allows (a 4:5 print is
+     about 1.3 times as tall as it is wide), up to nearly the column's width */
+  .sb-side-sad { margin-top: 14px; }
+  .sb-side-sad .sb-play { width: clamp(96px, calc((100vh - 548px) / 1.3), 92%); }
+}
+@media (min-width: 720px) and (max-width: 1099px) { .sb-shelf-play { --play-n: 4; } }
+@media (min-width: 720px) and (max-width: 899px) { .sb-shelf-play { --play-n: 3; } }
+@media (min-width: 720px) {
+  .sb-foot { margin-top: 12px; }
+}
+
+/* ---------- the interactive tiles look like the game postcards (her call 2026-12-05) ----------
+   Not prints: no paper frame, just the picture with the postcards' flat offset shadow, 3:2
+   like them, on the front page and on games.html. Sad Flower's clip keeps its print. */
+.sb-shelf-play .sb-play,
+.sb-sub .sb-grid > .sb-play { padding: 0; background: none; border-radius: 0; box-shadow: none; }
+.sb-sub .sb-grid > .sb-play { width: auto; }
+.sb-page .sb-shelf-play .sb-toybox,
+.sb-sub .sb-grid > .sb-play .sb-toybox { aspect-ratio: 3 / 2; border-radius: 0; box-shadow: 6px 6px 0 var(--rz-b); }
+.sb-page .sb-shelf-play .sb-play:nth-child(even) .sb-toybox,
+.sb-sub .sb-grid > .sb-play:nth-child(even) .sb-toybox { box-shadow: 6px 6px 0 var(--rz-a); }
