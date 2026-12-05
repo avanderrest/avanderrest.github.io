@@ -356,10 +356,21 @@ export function makeWagon(kind) {
     g.add(box(len - 0.3, 1.0, 1.25, body, 0, 1.12, 0),
       box(len - 0.1, 0.1, 1.42, PAL.cream, 0, 1.67, 0),
       box(0.7, 0.75, 0.04, PAL.cream, 0, 1.08, 0.64), box(0.7, 0.75, 0.04, PAL.cream, 0, 1.08, -0.64));
+    // the sacks are out of sight, so a chalked tally on both sides says how many (one stroke a load)
+    for (const good of ['grain', 'flour']) for (let k = 0; k < 4; k++) {
+      const x = -len / 2 + 0.42 + k * 0.17;
+      keep(good, group(box(0.07, 0.42, 0.03, PAL.goods[good], x, 1.12, 0.64), box(0.07, 0.42, 0.03, PAL.goods[good], x, 1.12, -0.64)));
+    }
   } else {
     g.add(cyl(0.55, 0.55, len - 0.4, 12, body, 0, 1.18, 0, 'x'),
       cyl(0.2, 0.24, 0.24, 8, PAL.brass, 0, 1.8, 0),
       box(len - 0.3, 0.1, 1.15, PAL.under, 0, 0.66, 0));
+    // a sight-glass on each side: a dark slot that fills with milk from the bottom, one step a load
+    for (const z of [0.56, -0.56]) g.add(box(0.2, 0.74, 0.03, PAL.locoDark, len / 2 - 0.55, 1.18, z));
+    for (let k = 0; k < 4; k++) {
+      const y = 0.9 + k * 0.18;
+      keep('milk', group(box(0.13, 0.15, 0.04, PAL.goods.milk, len / 2 - 0.55, y, 0.57), box(0.13, 0.15, 0.04, PAL.goods.milk, len / 2 - 0.55, y, -0.57)));
+    }
   }
   g.userData = { wheels, rods: [], loads };
   return g;
