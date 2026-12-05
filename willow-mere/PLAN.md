@@ -49,6 +49,11 @@ lantern on the bow, every ten minutes.
 - **Nothing is lost.** Untangling progress stays when you let go; a full boat just leaves
   the litter in the water; a shared `#seed=` link starts that lake fresh but keeps your
   count of lakes tidied.
+- **Litter washes in overnight** (2026-12-05, so the lake is never finished for good): at
+  each first light, if no more than 3 pieces are still afloat, 4-6 more turn up by the reeds
+  (stream `wash<dawn>`, so a seed brings the same litter on the same day). A tidy lake opens
+  again for that small round; `S.cleared` keeps it counted as tidied, and finishing it again
+  only gives a hint, not the dialog. `S.dawns` stops a restored save washing in twice.
 
 ## The lake
 
@@ -58,7 +63,9 @@ a signed distance to the bank (positive on the water), from which come collision
 colour, placement and which water the boat can reach from the jetty. Everything placed
 (litter, the young, rafts, tangled birds, nest anchors, homes) is checked against that
 reachable set. Streams: `lake`, `litter`, `young`, `friends` in the sim; `decor`, `water`,
-`life`, `bank` for the paint, so the look is part of the seed too.
+`life`, `bank` for the paint, and `fx` for the water's small life as it plays (wake rings,
+dragonfly darts, fish rises), so the look is part of the seed too. Only the sounds still use
+`Math.random`.
 
 ## Art bible
 

@@ -39,6 +39,8 @@ export const LITTER = {
 };
 const LITTER_MIX = ['bottle', 'bottle', 'bottle', 'can', 'can', 'can', 'crisps', 'crisps', 'bag', 'bag', 'boot', 'ball', 'tyre'];
 export const N_LITTER = 22;
+export const WASH_IN = [4, 6];             // pieces the water brings in at first light ...
+export const WASH_WHEN = 3;                // ... once no more than this many are left afloat
 export const YOUNG = { duckling: { mother: 'duck', clusters: [3, 2, 2] }, cygnet: { mother: 'swan', clusters: [2, 2] } };
 export const FRIENDS = {
   hedgehog: { name: 'the hedgehog', raft: 'log', home: 'bramble' },
@@ -334,11 +336,14 @@ export function createMere({ saved = null, seed = 1, rnd = Math.random, on = () 
   }
   if (saved && saved.v === 1 && saved.boat && Array.isArray(saved.litter)) load(saved);
   else { lake = buildLake(seed >>> 0); S = populate(lake); }
+  const dawnOf = (clock) => Math.floor(clock / DAY + 0.03);   // how many first lights have passed
+  if (S.dawns == null) S.dawns = dawnOf(S.clock);
 
   function newLake(seed2) {
-    const finished = S.lakes + (S.done ? 1 : 0);
+    const finished = S.lakes + (S.done || S.cleared ? 1 : 0);
     lake = buildLake(seed2 >>> 0);
     S = populate(lake);
+    S.dawns = 0;
     S.lakes = finished;
     oars.L = oar(); oars.R = oar();
     on('newlake', { seed: S.seed });
@@ -610,13 +615,46 @@ export function createMere({ saved = null, seed = 1, rnd = Math.random, on = () 
     if (S.young.some((y) => y.state !== 'home')) return;
     if (S.friends.some((f) => f.state !== 'home')) return;
     if (S.tangled.some((t) => t.state !== 'free')) return;
-    S.done = true;
-    on('complete', { lakes: S.lakes + 1 });
+    const again = !!S.cleared;
+    S.done = true; S.cleared = true;
+    on('complete', { lakes: S.lakes + 1, again });
+    on('save');
+  }
+
+  /* Litter washes in overnight, so a lake is never finished for good: at each first light,
+     if no more than WASH_WHEN pieces are still afloat, a few more turn up by the banks.
+     Each dawn has its own stream, so the same lake brings the same litter on the same day.
+     A tidy lake opens again for a small second round; S.cleared keeps the lake counted. */
+  function washIn() {
+    if (S.litter.filter((l) => l.state === 'water').length > WASH_WHEN) return;
+    const wr = streamFor(S.seed, 'wash' + S.dawns);
+    const n = WASH_IN[0] + Math.floor(wr() * (WASH_IN[1] - WASH_IN[0] + 1));
+    const b = S.boat, added = [];
+    for (let i = 0; i < n; i++) {
+      let p = null;
+      for (let t = 0; t < 4000 && !p; t++) {
+        const q = { x: 150 + wr() * (W - 300), y: 150 + wr() * (H - 300) };
+        if (!lake.reachAt(q.x, q.y)) continue;
+        const d = sdAt(lake, q.x, q.y);
+        if (d < 22 || d > 70 || dist(q, lake.jetty.end) < 200 || dist(q, b) < 160) continue;
+        if (added.some((o) => dist(o, q) < 90)) continue;
+        p = q;
+      }
+      if (!p) continue;
+      const kind = LITTER_MIX[Math.floor(wr() * LITTER_MIX.length)];
+      const l = { id: S.litter.length, kind, x: p.x, y: p.y, a: wr() * Math.PI * 2, reeds: true, ph: wr() * 100, state: 'water' };
+      S.litter.push(l); added.push(l);
+    }
+    if (!added.length) return;
+    S.done = false;
+    on('washin', { n: added.length, ids: added.map((l) => l.id) });
     on('save');
   }
 
   function step(dt) {
     S.clock += dt;
+    const dawn = dawnOf(S.clock);
+    if (dawn > S.dawns) { S.dawns = dawn; washIn(); }
     fullT -= dt; bumpT -= dt;
     stepBoat(dt);
     stepLitter(dt);

@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import { createMere, W, H, GENTLE, TRUST_TIME, HOLD_CAP, LITTER, YOUNG, FRIENDS, TANGLED, PULL, dayPhase, clamp, wrapAngle } from './sim.js';
 import { MARGIN, sdAny, groundAt, gradAny, placeDecor, placeLife, blobsFor, paintWater, waveNormals, grassDetail, softDot, lapping, drawBadge, hexRgb } from './art.js';
 import * as M from './models.js';
-import { newSeed } from '../lib/rng.js';
+import { newSeed, streamFor } from '../lib/rng.js';
 import { store, setting } from '../lib/save.js';
 import { readSeed, writeSeed } from '../lib/seed.js';
 import { createAudio, whenUnlocked } from '../lib/audio.js';
@@ -90,12 +90,15 @@ const envTex = new THREE.CanvasTexture(envCanvas); envTex.mapping = THREE.Equire
 const urlSeed = readSeed();
 let saved = save.load();
 let carried = 0;
-if (saved && urlSeed != null && saved.seed !== urlSeed) { carried = (saved.lakes || 0) + (saved.done ? 1 : 0); saved = null; }
+if (saved && urlSeed != null && saved.seed !== urlSeed) { carried = (saved.lakes || 0) + (saved.done || saved.cleared ? 1 : 0); saved = null; }
 const m = createMere({ saved, seed: urlSeed ?? newSeed(), on: onEvent });
 if (carried) m.S.lakes = carried;
 writeSeed(m.S.seed);
 
 let art = null;            // the built lake and everything on it
+// the water's small life (wake rings, dragonfly darts, fish rises) draws from the lake's own
+// stream, not Math.random, so a seed replays the same picture; buildArt() restarts it
+let fx = streamFor(m.S.seed, 'fx');
 let anim = 0, lastNow = performance.now();
 const ripples = [];        // rings on the water: { x, y, r, grow, life, age, a, mesh }
 const floats = [];         // words that rise and fade: { x, y, text, age }
@@ -147,7 +150,14 @@ function onEvent(ev, d = {}) {
     case 'hop': sfx.hop(); break;
     case 'land': sfx.chimes(4); hint(`${cap(FRIENDS[d.kind].name)} is home safe.`); say(b.x, b.y, 'thank you!', 34); break;
     case 'freed': sfx.chimes(5); ring(d.x, d.y, 6, 40, 1.2, 0.6); hint(`You untangled ${TANGLED[d.kind]}. It shakes out its feathers and paddles off.`); break;
-    case 'complete': setTimeout(showComplete, 2200); sfx.chimes(9); break;
+    case 'complete':
+      sfx.chimes(9);
+      if (d.again) hint('The mere is tidy again.'); else setTimeout(showComplete, 2200);
+      break;
+    case 'washin':   // overnight litter: give each new piece its mesh, then say so
+      if (art) for (const id of d.ids) { const l = m.S.litter[id], g = M.makeLitter(l.kind, l.id); art.group.add(g); art.litter[id] = g; }
+      hint(`The water brought in ${d.n} more bits of litter overnight. They are by the reeds.`);
+      break;
     case 'newlake': buildArt(); writeSeed(m.S.seed); snapCamera(); break;
     case 'save': dirty = true; break;
   }
@@ -264,6 +274,7 @@ function sparkles(list, { color, size, thr, wander = false, y = 0.6 }) {
 }
 
 function buildArt() {
+  fx = streamFor(m.S.seed, 'fx');
   textures();
   if (art) {
     scene.remove(art.group);
@@ -615,7 +626,7 @@ function render() {
   }
   wp.needsUpdate = true; wc.needsUpdate = true;
   // a bow wave when she is moving
-  if (spd > 30 && Math.random() < dt * spd / 25) { const hx = Math.cos(b.a), hy = Math.sin(b.a); ring(b.x + hx * 30, b.y + hy * 30, 4, 18, 0.9, clamp(spd / TOP_SPEED, 0, 1) * 0.35); }
+  if (spd > 30 && fx() < dt * spd / 25) { const hx = Math.cos(b.a), hy = Math.sin(b.a); ring(b.x + hx * 30, b.y + hy * 30, 4, 18, 0.9, clamp(spd / TOP_SPEED, 0, 1) * 0.35); }
 
   // rings
   for (let i = ripples.length - 1; i >= 0; i--) {
@@ -675,7 +686,7 @@ function render() {
   }
   S.young.forEach((y, i) => {
     birdAt(A.young[i], y.x, y.y, y.a, y.ph, 1.6);
-    if (y.state !== 'lost' && Math.random() < dt * 2) ring(y.x - Math.cos(y.a) * 6, y.y - Math.sin(y.a) * 6, 2, 8, 0.8, 0.3);
+    if (y.state !== 'lost' && fx() < dt * 2) ring(y.x - Math.cos(y.a) * 6, y.y - Math.sin(y.a) * 6, 2, 8, 0.8, 0.3);
   });
   // the crate filling up, and markers over wherever you are taking someone
   const nearCrate = S.hold.length > 0 && Math.hypot(b.x - m.lake.jetty.end.x, b.y - m.lake.jetty.end.y) < 140;
@@ -691,7 +702,7 @@ function render() {
   // dragonflies by day
   for (const d of A.darts) {
     d.t -= dt;
-    if (d.t <= 0) { d.t = 0.6 + Math.random() * 1.6; d.hx = d.x + (Math.random() - 0.5) * 120; d.hy = d.y + (Math.random() - 0.5) * 80; }
+    if (d.t <= 0) { d.t = 0.6 + fx() * 1.6; d.hx = d.x + (fx() - 0.5) * 120; d.hy = d.y + (fx() - 0.5) * 80; }
     const ox = d.x, oy = d.y;
     d.x += (d.hx - d.x) * Math.min(1, dt * 4); d.y += (d.hy - d.y) * Math.min(1, dt * 4);
     d.mesh.visible = day > 0.3;
@@ -715,8 +726,8 @@ function render() {
   // ambient life that only needs a frame clock: fish rising
   A.fish -= dt;
   if (A.fish <= 0) {
-    A.fish = 1.5 + Math.random() * 4;
-    const p = toWorld(Math.random() * vw, Math.random() * vh);
+    A.fish = 1.5 + fx() * 4;
+    const p = toWorld(fx() * vw, fx() * vh);
     if (p && m.sdAt(p.x, p.y) > 40) { ring(p.x, p.y, 2, 22, 1.8, 0.5); setTimeout(() => ring(p.x, p.y, 2, 16, 1.4, 0.35), 280); }
   }
   updateHelp();
@@ -984,7 +995,7 @@ function showComplete() {
   [['Keep rowing', null], ['Row to a new lake', () => m.newLake(newSeed()), true]]);
 }
 function askNewLake() {
-  openDialog(`<h2>A new lake?</h2><p>${m.S.done ? 'This one is tidy. ' : 'This lake is not finished yet, and its progress will be lost. '}A new lake has new shores, new litter and new little ones to find.</p>`,
+  openDialog(`<h2>A new lake?</h2><p>${m.S.done || m.S.cleared ? 'This one is tidy. ' : 'This lake is not finished yet, and its progress will be lost. '}A new lake has new shores, new litter and new little ones to find.</p>`,
     [['Stay here', null], ['Row to a new lake', () => m.newLake(newSeed()), true]]);
 }
 $('#wm-howto').addEventListener('click', showHelp);
