@@ -165,6 +165,6 @@ change, run it with no ids to re-solve every level.
   and level panels, pointer and keys, sound, the store (`marble-run-save-v1`) and the debug
   handle `window.__run` (also `__game`): `goLevel`, `solve()` hangs the level's solution,
   `release`, `step(n)`.
-- `vendor/three/` — three.js r186, the same build as Physics Playground's.
+- three.js r186 comes from the shared `../vendor/three/` (one copy for the whole site).
 - Tests in `test/marble-run/`: `levels`, `bot`, `save`, `solve` in Node; `play` (taps the
   canvas through the camera) and `scene` in the page.

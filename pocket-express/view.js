@@ -5,7 +5,7 @@
    file only asks it where the vehicles are and puts their models there. */
 
 import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/OrbitControls.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createTrain, poseOn, TOP_SPEED, KINDS, WAGONS, BUSINESSES, BUILDINGS, GOODS, CARGO_REACH } from './sim.js';
 import * as models from './models.js';
 import { newSeed } from '../lib/rng.js';

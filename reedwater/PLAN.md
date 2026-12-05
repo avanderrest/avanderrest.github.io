@@ -129,7 +129,7 @@ who lives on the water will be poorer; worth watching.
 - `view.js`: the scene, camera, picking and tap menu, panels, placing builds, light and weather,
   rowing input (keys, the on-screen oars, a held pointer), the boat bar, sound, saving
   (`reedwater-save-v1`), and `window.__reed` (also `__game`).
-- `vendor/three/`: the same three.js as Hearthvale's.
+- three.js comes from the shared `../vendor/three/` (one copy for the whole site).
 - Tests (`test/reedwater/`): `bot.node.js` (three weeks on three seeds, land and lake),
   `save.node.js` (a round trip, a seed is a place, a save made afloat comes back afloat and rows
   as the original), `scene.js` (the layers, the house, hikers, the windows at night), `rowing.js`

@@ -6,7 +6,7 @@
    thumbnail for the wall, or a change before and after.
 
        node tools/shoot.js hearthvale out.png
-       node tools/shoot.js neon-dark/people.html out.png      (a page, not a folder)
+       node tools/shoot.js wizz-delivery/editor.html out.png  (a page, not a folder)
        node tools/shoot.js "wizz-delivery?3d" out.png          (a query or #hash is kept)
        node tools/shoot.js hearthvale out.png --eval "window.__game.fast(30)"
        node tools/shoot.js hearthvale out.png --file drive.js --size 1400x900 --wait 1500

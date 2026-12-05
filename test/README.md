@@ -27,11 +27,6 @@ One folder per project, named after its folder in the repo. `test/hearthvale/` r
 `/hearthvale/`. Add a project by making `test/<slug>/` and dropping a case in it. A folder
 whose name starts with `_` is not a suite and is skipped.
 
-Before writing a case from scratch, look in [`_salvage/`](_salvage/README.md) — it holds
-the playtests that used to live in session scratchpads, for thirteen projects. None of it
-has been run since, and most of it is standalone Chrome drivers rather than cases, but the
-assertions in them are worth lifting.
-
 A case is a plain script evaluated inside the page. It ends by returning a verdict:
 
 ```js
@@ -78,8 +73,8 @@ in `ideas/for later` to be repainted, not fixed in code.
 A page case may `await` (it runs inside an async function).
 
 The page cases share one load of the project's page. A `host.txt` in the suite's folder adds
-a query to that load (`wizz-delivery` has `?2d`, so the 3D town does not slow the frames its
-traffic cases count); the screenshots still take the plain page.
+a query to that load (no suite uses one at the moment: checks on the rules alone belong in a
+`*.node.js` case on `sim.js` instead); the screenshots still take the plain page.
 
 `test/wall/` runs against the front page: `layout.node.js` checks `wall/tiles.json` and that
 `index.html` is current, `rows.js` loads the page from 390 to 3840 wide (fits two screen

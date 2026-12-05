@@ -9,7 +9,7 @@
    the castle as a link. */
 
 import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/OrbitControls.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createCastle, decodeAll, GRID, CELL, STOREY, FLOORS, UPPER, STAIR_FOOT, STAIR_TURN, STAIR_TOP } from './sim.js';
 import { PIECES, PALETTE, BUILD_TABS, NPCS, NPC_TYPES, ROYALS, footprint, DIRS, edgeInfo, seats, workspots, turn, secretInfo,
   STREET, LAND, UNLOCKS, unlockFor } from './pieces.js';

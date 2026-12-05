@@ -68,9 +68,8 @@ Wizz Delivery has a `?3d` view (`view3d.js` and ASSETS.md are the worked example
    to choose by eye, and `node tools/glb-info.js` on the chosen models for their sizes,
    parts and animations.
 2. Copy only the models the game uses, and the pack's `Textures/colormap.png`, into
-   `<game>/assets/models/<pack>/`. Vendor three.js and `GLTFLoader` (with the two
-   `addons/utils/` files it imports) into `<game>/vendor/three/`, with an import map in
-   `index.html`.
+   `<game>/assets/models/<pack>/`. three.js and `GLTFLoader` are already in the shared
+   `vendor/three/` at the repo root; point the game's `index.html` import map at it.
 3. Keep her painting: a flat painted ground or wall goes in as a picture laid in the scene;
    painted goods and props stand up as cards. Kenney's colours are one small palette picture,
    so repainting that recolours a whole pack.

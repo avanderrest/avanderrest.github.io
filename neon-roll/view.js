@@ -4,10 +4,12 @@ import { createRoll } from './sim.js';
 import { readSeed, writeSeed } from '../lib/seed.js';
 import { newSeed } from '../lib/rng.js';
 import { expose } from '../lib/debug.js';
+import { store } from '../lib/save.js';
 
   // A #seed= in the address is a track somebody shared: the first run is on it. Every new
   // track is written back, so the address is always the track in front of you.
   const SAVE_KEY = 'neon-roll-save-v1';
+  const SAVE = store(SAVE_KEY);
   let pinned = readSeed();
   const pickSeed = () => { if (pinned != null) { const s = pinned; pinned = null; return s; } return newSeed() & 0x7fffffff; };
   // the backdrops the Scene card offers (drawn by SCENES, further down) and their prices in
@@ -129,7 +131,7 @@ import { expose } from '../lib/debug.js';
   function loadSave() {
     const d = freshSave();
     try {
-      const s = JSON.parse(localStorage.getItem(SAVE_KEY));
+      const s = SAVE.load();
       if (s && s.v === 1) {
         Object.assign(d, s);
         d.best = Object.assign(freshSave().best, s.best);
@@ -152,7 +154,7 @@ import { expose } from '../lib/debug.js';
   let wiping = false; // set on the way out of a full restart, so the unload save can't put it back
   function persist() {
     if (wiping) return;
-    try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { /* storage blocked */ }
+    SAVE.save(save);
   }
 
   // ---------- page ----------
@@ -281,7 +283,7 @@ import { expose } from '../lib/debug.js';
     panel.hidden = false;
   }
 
-  try { localStorage.removeItem('neon-roll-log-v1'); } catch (e) { /* storage blocked */ }   // the old play log
+  store('neon-roll-log-v1').clear();   // the old play log
 
   // ---------- effects ----------
   function burst(x, y, col, n, speed) {
@@ -1511,7 +1513,7 @@ import { expose } from '../lib/debug.js';
   wipe.addEventListener('click', () => {
     if (!confirm('Start over from scratch? Every best, shard and ball will be wiped.')) return;
     wiping = true;
-    try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* storage blocked */ }
+    SAVE.clear();
     location.reload();
   });
 

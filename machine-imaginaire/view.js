@@ -5,8 +5,10 @@
    See sim.js for the pictures. */
 import { createMachine } from './sim.js';
 import { expose } from '../lib/debug.js';
+import { store } from '../lib/save.js';
 
   const SAVE_KEY = 'machine-imaginaire-save-v1';
+  const SAVE = store(SAVE_KEY);
 
   // ---------- three.js, for the sculptures ----------
   // Loaded only when a 3D style first asks for it (the import map in index.html points at
@@ -17,7 +19,7 @@ import { expose } from '../lib/debug.js';
   const G3 = { lib: null, loading: null, failed: false, stage: null, cache: new Map(), turn: [0, 0] };
   function need3d() {
     if (!G3.loading) {
-      G3.loading = Promise.all([import('three'), import('three/addons/MarchingCubes.js'), import('three/addons/STLExporter.js')])
+      G3.loading = Promise.all([import('three'), import('three/addons/objects/MarchingCubes.js'), import('three/addons/exporters/STLExporter.js')])
         .then(([THREE, mc, stl]) => { G3.lib = { THREE, MarchingCubes: mc.MarchingCubes, STLExporter: stl.STLExporter }; })
         .catch((e) => { G3.failed = true; console.error(e); });
     }
@@ -279,11 +281,10 @@ import { expose } from '../lib/debug.js';
     return fromQuery(location.hash.slice(1));
   }
   function save() {
-    try { localStorage.setItem(SAVE_KEY, JSON.stringify(toSave(play.moving))); } catch (e) { /* private mode: nothing kept, nothing lost */ }
+    SAVE.save(toSave(play.moving));   // private mode: nothing kept, nothing lost
   }
   function load() {
-    let d = null;
-    try { d = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); } catch (e) { d = null; }
+    const d = SAVE.load();
     if (!d) return false;
     if (d.moving === false || calm) play.moving = false;
     return fromSave(d);

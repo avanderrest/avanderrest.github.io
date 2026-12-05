@@ -53,73 +53,48 @@ not in `notes/`, once it is general enough to use twice.
 - `images/journal/<post-slug>.jpg` — the photographs on the front page, hand-written
   links out to `ambervanderrest.wordpress.com` rather than a runtime feed, so they
   still work with JS off.
-- Exceptions: `letters-to-ashfield/` (since 2026-12-04 a 3D postie game: walk the round, take photographs,
-  solve the village's cosy mysteries; it replaced the Oakhaven murder mystery outright, whose painted
-  art is kept, unused, in `images/letters-to-ashfield/oakhaven/`) adds `content.js` (the map, people,
-  rounds, cases and words) and `models.js` (every mesh in code, no image files), and vendors its own
-  three.js in `vendor/three/`, the same files as Reedwater's;
-  `image-studio/` has `js/` + a vendored `opencv.js`; `machine-imaginaire/` vendors three.js
-  in `vendor/three/` (fetched with npm outside the repo and bundled — see its README);
-  `willow-mere/` adds `art.js` (the lay of the land and its textures, painted in code) and `models.js`
-  (every model from three.js primitives, no image files), and vendors its own three.js in `vendor/three/`:
-  since 2026-12-03 the lake is a three.js scene;
-  `lantern-deep/` adds `content.js`, `player.js` (the adventurer who plays the hero in its Dungeon
-  Master's mode, and the tests' bot), `editor.js` (that mode's map editor) and `art.js`, with
-  Kenney's CC0 Tiny Dungeon sheet in `assets/`. Since 2026-12-04 it has no story text at all (only
-  titles, labels and buttons) and no language model; the storyteller and WebLLM are in git history.
-  `the-wizards-muddle/` (The Cluttered Study until 2026-10-09; a 3D dollhouse since 2026-12-04) adds `content.js` (the things and
-  their riddles), `bodies.js` (each thing's solid), `kit.js` + `models.js` + `things-1/2/3.js` (every thing modelled in code, toon
-  fills and ink outlines, no image files) and `room.js`; it vendors three.js in `vendor/three/` and the cannon-es physics in
-  `vendor/cannon/`, which `sim.js` runs (in Node too), so dropped things tumble.
-  `pocket-pal/` adds `art.js` (all canvas, no image files) and `voice.js` + `voice-worker.js` (the mic
-  through Web Audio, and Whisper tiny run in the browser through Transformers.js from jsDelivr).
-  `physics-playground/` is four toys in one page: one `sim.js` holds every toy's rules, and the view
-  is split per toy (`view.js` the shell, then `view-gummy.js`, `view-lava.js`, `view-sand.js`,
-  `view-pendulum.js`); it vendors its own copy of three.js in `vendor/three/`, loaded only by the
-  sand tray. Its old synth became Backing Band's Mega Jam.
-  `neon-dark/` adds `art.js`: a noodle stall in a rainy neon city, every pixel painted in code
-  (no image files), on a 480x270 stage the page stretches with nearest-neighbour. Its look
-  comes from three SDXL renders made with `tools/pixel-art.py`.
-  `hearthvale/` (Furrow's 3D successor, which replaced Furrow outright on 2026-12-03, joining it
-  with Creator Rooms' room-snapping) adds `pieces.js` (the catalogue as data) and `models.js`
-  (every mesh built in code, no image files), and vendors its own three.js in `vendor/three/`,
-  the same files as Machine Imaginaire's.
-  `creator-rooms/` (removed 2026-12-03, restored from git 2026-12-04, as it stood then) adds `pieces.js`
-  (the piece catalogue as data) and `models.js` (every brick built in code, no image files), and
-  vendors its own three.js in `vendor/three/`. Since 2026-12-04 it is the growing medieval town
-  (Hearthvale came out too serious): `trades.js` runs the town's trades (baker, farmer, innkeeper,
-  tailor, bard, toymaker, gardener, painter, stablehand, builder); all open from the start, on land that grows as you build.
-  `marble-run/` (which replaced Marble Tray outright on 2026-10-16) adds `levels.js` and
-  `solve.js` (the beam-search solver that proves every level; Node only, the page never loads
-  it), and vendors its own three.js in `vendor/three/`: the whole board is a three.js scene.
-  `donut-works/` (a 3D diorama since 2026-12-03; the floor grows past the kitchen into negative rows and columns) adds
-  `models.js` (every mesh, and the animal customers, built in code) and `paint.js` (Amber's donut and
-  topping pictures on 2D canvases), and vendors its own three.js in `vendor/three/`.
-  `glowbound/` (the lava-lamp blob in deep caves, 2026-12-03; Wax & Wane until 2026-12-04, when it took a
-  warm storybook look and its save key `wax-and-wane-save-v2` was carried to `glowbound-save-v2`) adds `levels.js` (the six caves as
-  strings; the sim melts their blocky rock into organic shapes) and `solve.js` (the solver and
-  plan-follower that prove every cave, three stars included; Node only, the page never loads it).
-  `the-garden-shed/` is 3D since 2026-12-04 (the garden, shed and stall one three.js scene along a lane):
-  it adds `models.js` (every model in code; her painted stems are only on the packets and in the sheets)
-  and vendors its own three.js in `vendor/three/`, the same files as Hearthvale's.
-  `hollowmarch/` (a three.js diorama since 2026-12-04) adds `board3d.js` (the scene, camera and
-  picking), `models.js` (the buildings) and `monsters.js` (the horde and knights), all built in
-  code, and vendors its own three.js in `vendor/three/`. Since 2026-12-04 it has no hotbar or
-  rails: the build pieces, the next wave and the gold stand on the table round the board.
-  `reedwater/` (a one-person cosy life sim, tent to cabin, on a Willow Mere-sized lake rowed one oar
-  at a time, with its litter, lost young and tangled birds, 2026-12-04; it replaced Driftwood Lake
-  outright the same day, folder deleted, its saves not carried) adds `content.js` (items, recipes,
-  builds, needs, the lake's creatures as data) and `models.js` (every mesh in code, no image files),
-  and vendors its own three.js in `vendor/three/`, the same files as Hearthvale's. Willow Mere stays.
-  `toy-racers/` (3D since 2026-12-04, a chase camera; tracks have height on posts; `?2d` is the flat
-  desk the page tests run under) adds `view3d.js` (the scene, the track lifted on a ribbon) and
-  `models.js` (cars, gantries and every prop, low poly, in code), and vendors its own three.js in
-  `vendor/three/`, the same files as Hearthvale's.
+- `vendor/three/` — three.js r186, **one copy for every 3D game** (since 2026-12-04; each game
+  used to carry its own). A game's `index.html` maps it with an import map,
+  `"three": "../vendor/three/three.module.min.js", "three/addons/": "../vendor/three/addons/"`;
+  its README lists the addons and how to update. Upgrading moves every 3D game at once.
 
-On 2026-12-04 eight deleted games were restored from git and put back on the front page: Letters to
-Ashfield, The Garden Shed, The Wizard's Muddle, Blackout, Hollowmarch, Marble Run, Toy Racers and
-Lantern Deep (folders from `48d0ec6^` / `c516be4^`, tests and thumbnails from `5292e2c^`). The Games
-row is ordered by a design rating, best on the left, worst on the right (her call).
+Files a project adds beyond the usual `sim.js` / `view.js` (3D games build every mesh in code,
+no image files, unless noted):
+
+- `christmas-card/` — `art.js` (cut-paper scene, stickers, inside), `rooms.js` (the tree,
+  fireside and snow globe scenes, and every scene's things to tap), `gif.js` (an animated GIF
+  encoder). The whole card lives in the link (`#card=`); it also saves an MP4/WebM or a GIF.
+- `creator-rooms/` — the growing medieval town: `pieces.js` (catalogue), `models.js`,
+  `trades.js` (baker, farmer, innkeeper, … all open from the start; land grows as you build).
+- `donut-works/` — `models.js` (meshes and the animal customers), `paint.js` (Amber's donut and
+  topping pictures on 2D canvases). The floor grows into negative rows and columns.
+- `glowbound/` — `levels.js` (the caves as strings, melted into organic rock by the sim) and
+  `solve.js` (proves every cave, three stars included; Node only). Save key carried from
+  `wax-and-wane-save-v2`.
+- `hearthvale/` — `pieces.js`, `models.js`.
+- `hollowmarch/` — `board3d.js` (scene, camera, picking), `models.js`, `monsters.js`. No hotbar:
+  build pieces, next wave and gold stand on the table round the board.
+- `image-studio/` — classic scripts in `js/` and a vendored `opencv.js` (the one unsplit project).
+- `lantern-deep/` — `content.js`, `player.js` (the hero in Dungeon Master's mode, and the tests'
+  bot), `editor.js` (that mode's map editor), `art.js`, Kenney's CC0 Tiny Dungeon sheet in
+  `assets/`. No story text and no language model (both in git history).
+- `letters-to-ashfield/` — the 3D postie game: `content.js` (map, people, rounds, cases, words),
+  `models.js`.
+- `machine-imaginaire/` — generative pictures; `tile.js` draws its live card on the front page.
+- `marble-run/` — `levels.js`, `solve.js` (beam search that proves every level; Node only).
+- `reedwater/` — `content.js` (items, recipes, builds, needs, creatures), `models.js`.
+- `the-garden-shed/` — `models.js`; her painted flowers (`assets/flowers/`) and people
+  (`assets/people/`) are on the packets and in the dialogue.
+- `the-wizards-muddle/` — `content.js` (things and riddles), `bodies.js`, `kit.js` + `models.js` +
+  `things-1/2/3.js`, `room.js`; vendors cannon-es in `vendor/cannon/`, which `sim.js` runs (in
+  Node too), so dropped things tumble.
+- `toy-racers/` — `view3d.js` (chase camera, track on posts), `models.js`.
+- `willow-mere/` — `art.js` (land and textures painted in code), `models.js`.
+- `wizz-delivery/` — `view3d.js` with Kenney city-kit models in `assets/models/`, `level.js`,
+  `town-level.js`, `outskirts.js`, and a level editor (`editor.html` + `editor.js`).
+
+The Games row is ordered by a design rating, best on the left, worst on the right (her call).
+Removed games are in git history; there is no need to keep their art in the tree.
 
 ## A project folder
 
@@ -160,7 +135,7 @@ Either way:
   button or gesture; nothing may live only on hover (first tap shows, second tap does, as in
   Blackout and Hollowmarch); a wheel zoom needs a pinch. Size full-height things with
   `dvh` after a `vh` fallback. Games that move with keys show an on-screen pad under
-  `.has-touch` (Tithe, Toy Racers, Wizz) or `any-pointer: coarse` (Hearthvale's walking stick).
+  `.has-touch` (Toy Racers, Wizz) or `any-pointer: coarse` (Hearthvale's walking stick).
 - A `.topbar` header with `<a class="home" href="../index.html">&larr;</a>`, an
   `<h1>`, any tabs/modes, a `.spacer`, then `.tiny` buttons (sound, How to play).
 - `style.css` defines its **own** `:root` palette — projects don't share the
@@ -173,8 +148,8 @@ Either way:
 - A generated world takes its seed from the URL (`lib/seed.js`: `#seed=123`), so a
   world can be shared as a link. Lay each part out from its own stream
   (`streamFor(seed, 'ch' + i)`) when it is generated lazily, so the world depends on
-  the seed alone and not on how the player got there. Hearthvale, Route Builder
-  and Neon Roll do this; Hollowmarch's board is fixed, so its seed picks the waves.
+  the seed alone and not on how the player got there. Hearthvale and Neon Roll
+  do this; Hollowmarch's board is fixed, so its seed picks the waves.
 
 ## The front page
 
@@ -218,15 +193,15 @@ the forecast, planner and toys mount and the arrows move; `test/wall/activities.
 the planner.
 
 Every folder is named after its game's display name, so the slug and the tile's `title`
-agree: `backing-band`, `blackout`, `creator-rooms`, `donut-works`, `hearthvale`, `hollowmarch`, `image-studio`, `lantern-deep`, `letters-to-ashfield`, `machine-imaginaire`, `marble-run`, `my-little-kitchen`, `neon-roll`, `physics-playground`, `pocket-express`, `pocket-pal`, `route-builder`,
-`the-garden-shed`, `the-wizards-muddle`, `tithe`, `toy-racers`, `glowbound`, `willow-mere`, `wizz-delivery`, `reedwater`. Name a new folder the same way.
+agree: `backing-band`, `blackout`, `christmas-card`, `creator-rooms`, `donut-works`, `glowbound`, `hearthvale`,
+`hollowmarch`, `image-studio`, `lantern-deep`, `letters-to-ashfield`, `machine-imaginaire`,
+`marble-run`, `neon-roll`, `photo-splats`, `pocket-express`, `reedwater`, `the-garden-shed`,
+`the-wizards-muddle`, `toy-racers`, `willow-mere`, `wizz-delivery`. Name a new folder the same way.
 
 If a game is renamed, rename its folder, thumbnail and `test/` folder with it, and carry its
-`localStorage` keys across once on load (`store(newKey, { was: [oldKey] })`). The eight
-renamed on 2026-09-24 do this; their old slugs were `spy-assassin` (since replaced outright:
-the side-on Blackout was scrapped for the isometric one on 2026-10-01, which starts fresh on
-`blackout-save-v3`), `cafe-rush`, `crossroads-inn`, `image-filters`, `ashfield`,
-`cottage-diary` and `paddock`. Toy Train became Pocket Express (`pocket-express`) on 2026-12-04, carrying `toy-train-home-v1` and `toy-train-visit-v1` across. Old URLs are not redirected.
+`localStorage` keys across once on load (`store(newKey, { was: [oldKey] })`), as Pocket Express
+(was Toy Train), Glowbound (was Wax & Wane) and The Wizard's Muddle (was The Cluttered Study)
+do. Old URLs are not redirected.
 
 Thumbnails are **760x475 JPEG**; the postcards crop them to 3:2.
 

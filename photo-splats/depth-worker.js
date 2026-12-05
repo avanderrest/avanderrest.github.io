@@ -1,6 +1,6 @@
 /* Photo Splats: the quick way, run in a worker. Depth Anything V2 Small (Apache-2.0,
    about 27 MB quantised) guesses how far away each part of the photo is, through
-   Transformers.js from jsDelivr, the same build Pocket Pal uses for Whisper. Only the depth
+   Transformers.js from jsDelivr, the same build Pocket Pal (since removed) used for Whisper. Only the depth
    map comes back; splats.js turns it into splats, so the depth slider can rebuild a scene
    without running the model again. The model is cached by the browser after the first
    visit. */

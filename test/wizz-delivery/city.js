@@ -4,26 +4,22 @@
    precision in its mixing step and never returned a value above 0.5, so every
    threshold read against half a distribution: the whole map came out as
    building, with no tree and no garden anywhere, and nothing on screen said so.
-   Second, the painted sprites are fetched at runtime, so a renamed or missing
-   PNG just quietly leaves the drawn fallback in place.
+   Second, the marker pictures (her pins, the bag, the dishes) are fetched at
+   runtime, so a renamed or missing PNG just quietly leaves a stand-in.
 
-   So: assert that every sprite loaded, that the generated city contains all
-   three kinds of ground, and that the hash is actually uniform. */
+   So: assert that every marker picture loaded, that the town has trees, bushes,
+   addresses and estate roads but no loose building lots, that no traffic is on an
+   estate road, and that the hash is actually uniform. (The town is 3D now; the
+   painted building and garden sprites this used to check are gone.) */
 const D = window.__wizz;
 if (!D) return JSON.stringify({ pass: false, detail: 'window.__wizz is not exposed' });
 
 const missing = D.artMissing();
 const loaded = D.artLoaded().length;
 
-// tile kinds, counted off the live map through the lot and prop plans
 const lots = D.lots.size;
-const props = D.props.size;
 let trees = 0, beds = 0;
 for (const p of D.props.values()) (p.kind === 'tree' ? trees++ : beds++);
-
-// every lot must point at a sprite that actually exists
-const badLot = [...D.lots.values()].find((l) => !D.artNames.includes(l.name));
-const badProp = [...D.props.values()].find((p) => !D.artNames.includes(p.name));
 
 // the hash has to spread across the whole 0..1 range, not just the bottom half
 const seen = new Array(10).fill(0);
@@ -38,17 +34,9 @@ for (let y = 0; y < 34; y++) {
 const emptyDeciles = seen.filter((n) => n === 0).length;
 
 const problems = [];
-if (missing.length) problems.push('sprites missing: ' + missing.join(', '));
-if (badLot) problems.push('lot points at unknown sprite ' + badLot.name);
-if (badProp) problems.push('prop points at unknown sprite ' + badProp.name);
-// Since 2026-10-02 the town has no loose buildings: every house faces a street
-// and the backs of the blocks are gardens. So no lots is right, and gardens
-// are what must exist instead.
-const gardens = D.gardens.length;
-const badGarden = D.gardens.find((g) => !D.artNames.includes(g.name));
+if (missing.length) problems.push('marker pictures missing: ' + missing.join(', '));
+// Since 2026-10-02 the town has no loose buildings: every house faces a street.
 if (lots) problems.push(lots + ' loose building lots — the town should have none');
-if (!gardens) problems.push('no back gardens were planned');
-if (badGarden) problems.push('garden points at unknown sprite ' + badGarden.name);
 if (!trees) problems.push('no trees — kindAt never returned T');
 if (!beds) problems.push('no bushes — kindAt never returned open ground');
 if (!D.houses.length) problems.push('no delivery addresses');
@@ -62,7 +50,7 @@ return JSON.stringify({
   pass: !problems.length,
   detail: problems.length
     ? problems.join('; ')
-    : `${loaded}/${D.artNames.length} sprites loaded; ${gardens} gardens, ${trees} trees, ${beds} bushes, `
+    : `${loaded}/${D.artNames.length} marker pictures loaded; ${trees} trees, ${beds} bushes, `
       + `${D.minorTiles.size} estate road tiles, `
       + `${D.houses.length} addresses; hash deciles ${seen.join('/')}`,
 });

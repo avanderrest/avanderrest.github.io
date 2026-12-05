@@ -1311,8 +1311,8 @@ body {
   }
 }
 
-/* ---------- the 3D town (?3d) ---------- */
-/* The WebGL canvas lies under the 2D one, which then only carries pins and labels. */
+/* ---------- the 3D town ---------- */
+/* The WebGL canvas lies under the 2D one, which only carries pins and labels. */
 .canvas-wrap canvas.gl { position: absolute; inset: 0; }
 .is-3d-ready #game-canvas { position: relative; cursor: default; pointer-events: none; }
 .is-3d-ready .canvas-wrap { background: #bfe0ee; }

@@ -5,12 +5,12 @@ return (async () => {
   const problems = [];
   // a script run over the debugger has no module base, so name the files in full; the
   // addons' own `from 'three'` still has to go through the page's import map
-  const at = (f) => new URL('vendor/three/' + f, location.href).href;
+  const at = (f) => new URL('../vendor/three/' + f, location.href).href;
   let THREE, STLExporter, MarchingCubes;
   try {
     THREE = await import(at('three.module.min.js'));
-    ({ STLExporter } = await import(at('addons/STLExporter.js')));
-    ({ MarchingCubes } = await import(at('addons/MarchingCubes.js')));
+    ({ STLExporter } = await import(at('addons/exporters/STLExporter.js')));
+    ({ MarchingCubes } = await import(at('addons/objects/MarchingCubes.js')));
   } catch (e) { return JSON.stringify({ pass: false, detail: 'import failed: ' + e.message }); }
   const mesh = new THREE.Mesh(new THREE.TorusKnotGeometry(1, 0.3, 64, 12), new THREE.MeshStandardMaterial());
   const stl = new STLExporter().parse(mesh);

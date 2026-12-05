@@ -11,6 +11,13 @@ scripts that cut them are in `notes/toy-racers-assets/`. Re-run any of them from
 repo root; they write straight into `toy-racers/assets/` — the desk's 26 files
 (~900K) at the top, and a folder per theme (~1.9M across six) below it.
 
+**Since the race went 3D only (2026-12-04)**, every prop that stands up (everything in
+`PROP_KINDS` in `sim.js`: lamps, tools, gamepads, the floppy stack, the book, the hose and
+rail, the trays and pins...) is a model in `models.js`, and its cut PNG was deleted with the
+flat top-down desk; they are in git history, and the scripts below still make them. What is
+left in `assets/` is what the floor and the track are painted with: the grounds, textures,
+spills, flat props (packets, cards, bubbles, sprinkles), the tinsel and the two flags.
+
 `Toy racers.jpg` is the target — the framing mockup with the logo, the desk
 circuit and the standings panel. It is the thing being matched, not a source.
 

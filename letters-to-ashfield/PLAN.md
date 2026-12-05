@@ -132,7 +132,7 @@ if you chase them; nothing forces you to.
   bubbles, panels (bag, notebook, album), the puzzles, the ending, sound, saving
   (`letters-to-ashfield-save-v5`, photos in `…-photos-v1`), and `window.__ashfield` (also
   `__game`).
-- `vendor/three/`: the same three.js as Reedwater's.
+- three.js comes from the shared `../vendor/three/` (one copy for the whole site).
 - Tests (`test/letters-to-ashfield/`): `bot.node.js` (reachability, the camera's sense of
   direction and walls, two whole games), `save.node.js` (a round trip, same seed same everyday
   post), `play.js` (in the page: walking, the bag from the prompt, the right and wrong envelope,

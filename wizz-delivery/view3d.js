@@ -1,7 +1,8 @@
-/* Wizz Delivery: the town in 3D, the way the game is drawn (the painted town only under ?2d).
+/* Wizz Delivery: the town in 3D, the only way the game is drawn.
 
-   The street surface is still her painting: view.js bakes the whole ground (tarmac, kerbs,
-   lines, gardens, the green, the courts) into one canvas and it is laid flat as a texture.
+   The street surface is painted in code: view.js bakes the whole ground (tarmac, kerbs,
+   lines, the green and ponds, the courts' floors) into one canvas, outskirts.js adds the
+   back gardens, and it is laid flat as a texture.
    Everything that stands up is a model: Kenney's CC0 city and car kits (see ASSETS.md),
    with the round trees, bushes, benches and signal heads built here from boxes and balls.
    Pins, bubbles and labels are not in the scene at all: view.js paints them on the 2D
@@ -92,7 +93,6 @@ export async function createWorld3d(o) {
   field.receiveShadow = true;
   scene.add(ground, field);
   const rebake = () => { groundTex.image = bake(); groundTex.needsUpdate = true; };
-  if (o.artSettled) o.artSettled.then(rebake);
 
   // ---------- models ----------
   const loader = new GLTFLoader();

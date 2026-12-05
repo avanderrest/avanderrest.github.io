@@ -20,9 +20,9 @@ import { expose } from '../lib/debug.js';
 // where a thing has a position and a turn. A v2 save keeps its score (sim.js) and gets a new mess.
 // Renamed from The Cluttered Study on 2026-10-09: its save and preferences move across once.
 const save = store('the-wizards-muddle-save-v3', { was: ['the-wizards-muddle-save-v2', 'the-cluttered-study-save-v2', { key: 'the-cluttered-study-save-v1', upgrade: () => null }] });
-for (const k of ['seen-help', 'sound']) {
-  try { const v = localStorage.getItem('the-cluttered-study-' + k); if (v != null) { if (localStorage.getItem('the-wizards-muddle-' + k) == null) localStorage.setItem('the-wizards-muddle-' + k, v); localStorage.removeItem('the-cluttered-study-' + k); } } catch (e) { /* private mode */ }
-}
+// Both old preferences are valid JSON (seen-help was true, the sound legacyFlag's '1' / '0'),
+// so store() carries them byte for byte.
+for (const k of ['seen-help', 'sound']) store('the-wizards-muddle-' + k, { was: ['the-cluttered-study-' + k] }).load();
 const seenHelp = setting('the-wizards-muddle-seen-help', false);
 const audio = createAudio('the-wizards-muddle-sound');
 const FOV = 36;

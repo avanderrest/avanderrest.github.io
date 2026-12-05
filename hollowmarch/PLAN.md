@@ -87,8 +87,8 @@ board: the red-edged tile they battered through, the keep shaking at the door.
   centred again. The canvas takes every gesture (`touch-action: none`), so on a phone the page
   scrolls from outside the board.
 - `models.js` (buildings, gate, trees) and `monsters.js` (the horde, knights, bones, and
-  `animate()` for walking, striking, flapping, a knight laid down). three.js r186 is vendored
-  in `vendor/three/`.
+  `animate()` for walking, striking, flapping, a knight laid down). three.js r186 comes from the
+  shared `../vendor/three/`.
 - Debug handle `window.__hollowmarch` (also `window.__game`).
 - Tests: `bot.node.js`, `save.node.js`, `seed.node.js` (Node, seeded); `opening.js`, `teeth.js`,
   `walled.js`, `link.js`, `touch.js`, `scene.js` (in the page; `scene.js` clicks the canvas);

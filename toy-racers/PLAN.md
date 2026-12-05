@@ -53,8 +53,8 @@ Good feels like: a slide round the mug that comes out pointing straight down the
 
 - **3D since 2026-12-04** (her "make toy racers 3D"): a three.js scene (`view3d.js`) with a
   chase camera behind and above your car that swoops down from a tilted view of the whole
-  desk over the countdown. `?2d` still gives the flat top-down desk; the page tests run
-  under it (`test/toy-racers/host.txt`), and `three-d.js` checks the 3D page.
+  desk over the countdown. It is the only view: the flat top-down desk (`?2d`) was removed,
+  with the cut PNGs of every prop that is now a model (see `ASSETS.md`).
 - **What is flat and what stands up:** two bakes at 1.6 pixels per unit, both lit by the
   theme's lamp: the floor (ground and the flat things: spills, cards, suds, packets) laid flat,
   and the track (toy track, puddles, start line) on a ribbon at the track's own height, with a
@@ -65,8 +65,7 @@ Good feels like: a slide round the mug that comes out pointing straight down the
 - **Pressing Go** shows a spinner while the theme's art arrives, the floor is baked and the
   scene compiles and draws once; only then does the countdown start (it used to freeze
   mid-count while that happened).
-- **Projection (2D):** straight down onto a 2400x1500 desk, each theme's ground photo
-  stretched over it.
+- **The floor:** a 2400x1500 desk, each theme's ground photo stretched over it.
 - **Materials:** Amber's plates per theme (`images/minigames/toy-racers/reference/`), cut
   by `notes/toy-racers-assets/cut_themes.py`; the desk's sheet is background-removed, the
   themed ones are not (border-flood cutting). See `ASSETS.md`.
@@ -76,13 +75,14 @@ Good feels like: a slide round the mug that comes out pointing straight down the
   piece uses the map's road, with what the piece does shown on top (walls as crash
   barriers, the fast strip as a streaked glossy lane, ramp chevrons, and the boost effects
   such as the rainbow kept over it). Only drawn; the physics of each surface is unchanged. Each theme's `light` bakes
-  a lamp pool and shade over the scene. Steel gantries stand over the start (its lights
-  follow the countdown) and the head of the boost strip, drawn after the cars.
+  a lamp pool and shade over the floor and the track. Steel gantries (models) stand over the
+  start (its lights follow the countdown) and the head of the boost strip.
 - **Still wanted from her:** a plan-view car sheet, driver portraits, toy grandstands
   (prompts in `notes/gemini-prompts/Toy racers art prompts.txt`).
-- **Baking:** everything static (ground, track surfaces, props) is baked into an offscreen
-  layer once a race loads; only cars, skid marks and particles are drawn per frame.
-- **Cars:** one toy shape in five colours, drawn in code, with a soft shadow.
+- **Baking:** the floor and the track pictures are baked once a race loads (and again when
+  the theme's art lands); skid marks go into a layer of their own that the scene lays over
+  the floor and the track.
+- **Cars:** one low-poly toy shape in five colours (`models.js`), a marker over each rival.
 
 ## Open questions
 
@@ -101,10 +101,15 @@ Good feels like: a slide round the mug that comes out pointing straight down the
 - `models.js`: the toy car, the gantry, the bauble and every prop, low poly, from three.js
   primitives.
   three.js r186 is vendored in `vendor/three/`.
-- `view.js`: loading a theme's art, baking the scene, the camera, drawing cars, skid
-  marks and particles, the HUD and minimap, the countdown, results, menu, touch pads,
-  audio, and the save (`toy-racers-save-v2`).
+- `view.js`: loading a theme's art, baking the floor and track pictures for the scene, the
+  swoop (`cam.k`, 0 the whole desk to 1 the chase), skid marks, the vignette and corner map
+  on the `#desk` canvas over the WebGL one, the HUD and minimap, the countdown, results,
+  menu, touch pads, audio, and the save (`toy-racers-save-v2`). It makes the scene at boot;
+  without WebGL the page says so.
 - Debug handle `window.__toyRacers` (also `window.__game`), with the sim as
   `__toyRacers.sim`; `__toyRacers.seedDice(n)` pins the dice.
-- Tests: `bot.node.js` (every track, a race to the flag) and `save.node.js` in Node; five
-  page cases, `circuit` and `fairness` among them.
+- Tests: in Node on `sim.js`, `bot.node.js` (every track, a race to the flag), `save.node.js`,
+  `circuit.node.js` (corners, props, room to pass, the field finishes), `fairness.node.js`
+  (the plain driver), `height.node.js` and `clipping.node.js`; in the page, `driving.js`
+  (real keys reach the car), `camera.js` (the chase keeps your car on screen over a stretch
+  of driving), `three-d.js` (models, lights, pixels) and `touch-controls.js`.

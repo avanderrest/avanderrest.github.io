@@ -32,7 +32,7 @@ a customer's reply that shows the bunch said the right thing.
 
 ## Art bible
 
-- **Since 2026-12-04 it is 3D** (three.js, vendored in `vendor/three/`; Willow Mere's techniques:
+- **Since 2026-12-04 it is 3D** (three.js, from the shared `../vendor/three/`; Willow Mere's techniques:
   models from primitives, `bake()` into one vertex-coloured mesh, a shadow map redrawn only
   when something changes, resolution stepped down while frames run slow). The garden, the
   shed and the stall stand left to right along one lane and the camera glides between them.

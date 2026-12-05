@@ -36,16 +36,8 @@ export function createRacers({ save = readSave(null), rnd, on = () => {} } = {})
   const STEP = 1 / 120;          // fixed physics step, s
   const MAX_FRAME = 0.1;         // never simulate more than this much in one frame
 
-  // The race camera follows your car rather than showing the whole desk, so a
-  // lap is something you drive round rather than watch from above. CAM_AREA is
-  // how much desk is on screen, in world units squared, so a phone and a wide
-  // monitor see about the same amount of track (~760x475 on a 1.6:1 arena).
-  // It leads the car in the direction it is going, far enough that a corner is
-  // on screen before its braking point (~120 units at top speed).
-  const CAM_AREA = 760 * 475;
-  const CAM_LEAD_T = 0.55;       // s of travel the camera looks ahead
-  const CAM_LEAD_MAX = 150;      // world units, however fast the car
-  const CAM_FOLLOW = 5;          // how quickly the camera catches the car, 1/s
+  // The race camera swoops down from the whole desk to behind your car over the countdown
+  // (view3d.js has the chase itself).
   const CAM_ZOOM_IN = 2.4;       // s to swoop in from the whole desk at the grid
 
   // Centreline resampling. Small enough that a sample is always a good local
@@ -201,7 +193,8 @@ export function createRacers({ save = readSave(null), rnd, on = () => {} } = {})
   //             (`ruler` and `ramp` in SURF) are drawn — see RUN_ART
   //   boost     what the boost strip is strewn with
   //   puddle    a sprite of her spill, or `null` for the drawn coffee stain
-  //   sprites   every prop image the theme's tracks use, so it loads as one
+  //   sprites   the pictures the theme's floor and track are painted with (flat props,
+  //             spills, the tinsel), so they load as one; a prop in PROP_KINDS is a model
   //   words     what the help sheet calls things on this ground
   //
   // `r` on a prop is its collision radius; a prop with no `r` is scenery you drive
@@ -236,10 +229,7 @@ export function createRacers({ save = readSave(null), rnd, on = () => {} } = {})
       puddle: null,
       wet: '86,54,26',
       dust: '#cbb996',
-      sprites: ['lamp', 'lamp-small', 'pencil', 'screwdriver', 'gamepad-snes', 'plant',
-        'gamepad-ps', 'eraser', 'ruler', 'floppies', 'mug-spill', 'pliers', 'bolt-tall',
-        'toolbox', 'cables', 'pen-blue', 'bolt-wide', 'pen-green', 'bolt-small', 'bolt',
-        'paperclip', 'chips-tall', 'chips-flat'],
+      sprites: [],
       dressing: DESK_DRESSING,
       words: { tube: 'Clear tubing', fast: 'The steel rule', ramp: 'the floppy stack', spill: 'spilt coffee' },
     },
@@ -257,7 +247,7 @@ export function createRacers({ save = readSave(null), rnd, on = () => {} } = {})
       puddle: ['bath/foam', 'bath/foam-b'],
       wet: '150,180,210',
       dust: '#e4ecf2',
-      sprites: ['bath/hose', 'bath/rail', 'bath/file', 'bath/bubbles', 'bath/bubbles-b', 'bath/foam', 'bath/foam-b'],
+      sprites: ['bath/bubbles', 'bath/bubbles-b', 'bath/foam', 'bath/foam-b'],
       textures: ['bath/towel'],
       words: { tube: 'The shower hose', fast: 'The chrome rail', ramp: 'the rail', spill: 'soap suds' },
     },
@@ -275,7 +265,7 @@ export function createRacers({ save = readSave(null), rnd, on = () => {} } = {})
       puddle: ['bedroom/honey'],
       wet: '200,130,30',
       dust: '#d8c6a4',
-      sprites: ['bedroom/book', 'bedroom/honey', 'gamepad-ps', 'gamepad-snes', 'lamp-small', 'pencil', 'eraser', 'floppies'],
+      sprites: ['bedroom/honey'],
       textures: ['bedroom/chequer'],
       words: { tube: 'The wooden train track', fast: 'The polished plank', ramp: 'the picture book', spill: 'spilt honey' },
     },
@@ -293,7 +283,7 @@ export function createRacers({ save = readSave(null), rnd, on = () => {} } = {})
       puddle: ['bench/mud'],
       wet: '70,46,28',
       dust: '#a8916e',
-      sprites: ['bench/packet', 'bench/trowel', 'bench/mud', 'bench/pipe', 'plant', 'pliers', 'screwdriver', 'bolt', 'bolt-small'],
+      sprites: ['bench/packet', 'bench/mud'],
       textures: ['bench/slate', 'bench/coir'],
       words: { tube: 'The guttering', fast: 'The slate', ramp: 'the slate', spill: 'mud' },
     },
@@ -329,7 +319,7 @@ export function createRacers({ save = readSave(null), rnd, on = () => {} } = {})
       puddle: ['craft/glue'],
       wet: '120,150,170',
       dust: '#cfe2d6',
-      sprites: ['craft/tape', 'craft/glue', 'pencil', 'eraser', 'pen-blue', 'pen-green', 'paperclip', 'ruler'],
+      sprites: ['craft/glue'],
       textures: ['craft/chequer'],
       words: { tube: 'The cardboard strip', fast: 'The steel rule', ramp: 'the tape roll', spill: 'spilt glue' },
     },
@@ -347,7 +337,7 @@ export function createRacers({ save = readSave(null), rnd, on = () => {} } = {})
       puddle: ['kitchen/milk'],
       wet: '200,196,186',
       dust: '#f4f0ea',
-      sprites: ['kitchen/sprinkles', 'kitchen/milk', 'kitchen/pin', 'kitchen/card', 'kitchen/tray', 'kitchen/straw', 'mug-spill'],
+      sprites: ['kitchen/sprinkles', 'kitchen/milk', 'kitchen/card'],
       words: { tube: 'The bendy straws', fast: 'The baking tray', ramp: 'the rolling pin', spill: 'spilt milk' },
     },
   };
@@ -1694,7 +1684,7 @@ export function createRacers({ save = readSave(null), rnd, on = () => {} } = {})
   }
 
   return {
-    wrapAngle, fmtTime, ordinal, trackProps, gapText, buildTrack, nearest, place, makeCar, layOut, setupRace, stepCar, scale, hitProps, hitCars, slipstream, spendSlipstream, updateProgress, finishCar, standings, driveAi, drivePlayer, rescue, puff, spark, smoke, stepFx, layMarks, endRace, tick, DESK_W, DESK_H, UNITS_PER_CM, STEP, MAX_FRAME, CAM_AREA, CAM_LEAD_T, CAM_LEAD_MAX, CAM_FOLLOW, CAM_ZOOM_IN, SAMPLE_STEP, SEARCH, TRACK_WIDEN, SURF, OFF, GRIP_RATE, TURN, TURN_V, LAT_ACCEL, LAT_FLOOR, TOP_SPEED, ACCEL, BRAKE, REVERSE, ROLL_DRIVE, ROLL_COAST, HANDBRAKE_GRIP, DRIFT_HOLD, SPIN_SLIP, CORNER_A, G_AIR, JUMP_MIN, JUMP_VZ, WET_TIME, WET_GRIP, DRAFT_DIST, DRAFT_CONE, DRAFT_FILL, DRAFT_PULL, BOOST_TIME, BOOST_POWER, CAR_LEN, CAR_WID, CAR_R, RESTITUTION, LAP_OPTS, CLASS_OPTS, RIVALS, COLOURS, PLAYER_COLOURS, DESK_DRESSING, THEMES, COMMON_SPRITES, TRACKS, clamp, lerp, TAU, themeOf, state, keys, HELD,
+    wrapAngle, fmtTime, ordinal, trackProps, gapText, buildTrack, nearest, place, makeCar, layOut, setupRace, stepCar, scale, hitProps, hitCars, slipstream, spendSlipstream, updateProgress, finishCar, standings, driveAi, drivePlayer, rescue, puff, spark, smoke, stepFx, layMarks, endRace, tick, DESK_W, DESK_H, UNITS_PER_CM, STEP, MAX_FRAME, CAM_ZOOM_IN, SAMPLE_STEP, SEARCH, TRACK_WIDEN, SURF, OFF, GRIP_RATE, TURN, TURN_V, LAT_ACCEL, LAT_FLOOR, TOP_SPEED, ACCEL, BRAKE, REVERSE, ROLL_DRIVE, ROLL_COAST, HANDBRAKE_GRIP, DRIFT_HOLD, SPIN_SLIP, CORNER_A, G_AIR, JUMP_MIN, JUMP_VZ, WET_TIME, WET_GRIP, DRAFT_DIST, DRAFT_CONE, DRAFT_FILL, DRAFT_PULL, BOOST_TIME, BOOST_POWER, CAR_LEN, CAR_WID, CAR_R, RESTITUTION, LAP_OPTS, CLASS_OPTS, RIVALS, COLOURS, PLAYER_COLOURS, DESK_DRESSING, THEMES, COMMON_SPRITES, TRACKS, clamp, lerp, TAU, themeOf, state, keys, HELD,
     solidProps, supports, propPoses, PROP_KINDS, PROP_SOLID, SLOPE_G, UNDER_R,
     seedDice(n) { R = mulberry32(n); },
   };

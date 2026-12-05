@@ -112,7 +112,7 @@ looked at first, and like arranging a shelf the way you want it.
   sparkles, the owl's turn, sound (knocks as things land), saving
   (`the-wizards-muddle-save-v3`; a v2 flat-room save keeps its score and gets a new mess).
   Debug handle `window.__study` (`settle()`, `pickAt`, `toScreen`, `cam`).
-- `vendor/three/`, `vendor/cannon/`: the two libraries, vendored.
+- `vendor/cannon/`: the cannon-es physics, vendored; three.js comes from the shared `../vendor/three/`.
 - Tests: `bot.node.js` (depth over 40 messes; five messes cleared by rays from a player's
   eye, digging when buried; a shelf drop; a whole tidy), `save.node.js` (restore is exact,
   physics replays alike), `play.js` (real pointer events: ping, carry to a shelf, find, swing,

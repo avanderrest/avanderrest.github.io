@@ -1,23 +1,29 @@
 # Assets used by Wizz Delivery
 
-Everything here is free to use and vendored into the folder, so the page pulls
-nothing from a third party at runtime and still works offline. Total weight of
-the folder is about 330 KB.
+Everything here is free to use and vendored, so the page pulls nothing from a third
+party at runtime and still works offline. The town is 3D (Kenney's kits, last section,
+about 4.3 MB); the 2D art is about 0.8 MB.
+
+**Who uses what, since the painted top-down town was deleted (2026-12-05).** The game
+loads only `food/` and `markers/` (the pins over the 3D town), plus the fonts and
+textures. `buildings/`, `shops/`, `trees/` and `ground/` are kept for the **level editor**
+(`editor.js`), which still draws its map from her sprites. Art only the painted town used
+went with it, and is in git history: `gardens/garden-00`…`27`, `vehicles/car`, and from
+`buildings/` `flowerbed-a`…`c`, `tree-a`…`c`, `shop-awning`, `shop-manor` and `shop-market`.
 
 ## Buildings — `assets/buildings/`
 
-**Amber's own art.** 27 sprites cut out of one background-removed sheet she
+**Amber's own art.** Sprites cut out of one background-removed sheet she
 generated, `images/minigames/wizz-delivery/reference/delivery game - buildings.png`.
 No licence question: it is hers, and the staging folder it came from is
 gitignored, so the cut pieces are the only copy in the repo.
 
 | Group | Files | Used for |
 | --- | --- | --- |
-| Shopfronts | `shop-curry`, `shop-diner`, `shop-market`, `shop-awning`, `shop-manor` | the eight restaurants |
-| Single houses | `house-a`…`house-h`, `garage` | one-tile footprints, and every delivery address |
-| Terraces, 2x2 | `block-a`…`block-d` | a square run of four building tiles |
-| Terraces, 1x2 | `row-a`, `row-c` | a run two tiles deep |
-| Props | `flowerbed-a`…`flowerbed-c`, `tree-a`…`tree-c` | superseded by `trees/` (still loaded) |
+| Shopfronts | `shop-curry`, `shop-diner` | Curry Corner and Bella's Diner, in the editor |
+| Single houses | `house-a`…`house-h`, `garage` | houses, in the editor |
+| Terraces, 2x2 | `block-a`…`block-d` | a square run of four building tiles, in the editor |
+| Terraces, 1x2 | `row-a`, `row-c` | a run two tiles deep, in the editor |
 
 `row-b` is cut but deliberately unused — it is the one piece with a flat teal
 shopfront on it, and at one sprite in three it tiled the old English-villages map in
@@ -26,9 +32,6 @@ shops.
 
 Two of the shopfronts have their name lettered on the sheet itself, so
 `shop-diner` is always Bella's Diner and `shop-curry` is always Curry Corner.
-The other six restaurants get a painted board over the door instead, drawn in
-`view.js`; all eight get a dish badge, because a sign has to be read and a
-badge does not.
 
 ### Rebuilding the cut
 
@@ -66,15 +69,12 @@ the faint grid it drew behind the vehicles fall away.
 
 | Folder | Files | Used for |
 | --- | --- | --- |
-| `shops/` | `shop-wok`, `-pizza`, `-barn`, `-taco`, `-sushi`, `-noodle` | the six restaurants that used to share three sprites |
-| `food/` | `egg`, `takeaway`, `pizza`, `burger`, `taco`, `sushi`, `curry`, `ramen` | the dish badge on each shop board and in each pickup pin |
-| `markers/` | `pin-orange`, `pin-green`, `bag` (+ unused `pin-red`, `house`, `parcel`, `tick`, `coin`) | destination pins, the offer bubble |
-| `vehicles/` | `car` (+ unused `scooter`) | the courier, nose up and rotated like the old drawn shell |
-| `buildings/` | `cottage-a`…`l`, `garage-b`…`e` | more single houses |
-| `ground/` | `green`, `allotment`, `playground`, `tennis`, `roundabout` (+ unused `pond`, `car-park`) | the painted grounds in the town's blocks, the roundabout islands |
-| `props/` | benches, bins, post box, phone box, lamps, bus stop… | not placed yet |
-| `trees/` | `round-*`, `oak`, `pine-*`, `young-*`, `bush-*`, `shrubs` | every tree, and the bushes that replaced the garden flowerbeds |
-| `gardens/` | `garden-00`…`garden-27` | the back gardens filling the middle of every block, 2x2 tiles where they fit |
+| `shops/` | `shop-wok`, `-pizza`, `-barn`, `-taco`, `-sushi`, `-noodle` | the other six restaurants, in the editor |
+| `food/` | `egg`, `takeaway`, `pizza`, `burger`, `taco`, `sushi`, `curry`, `ramen` | the dish in each restaurant's pin and pickup pin (game and editor), and the poster |
+| `markers/` | `pin-orange`, `pin-green`, `bag` | the game's pins over the 3D town and the offer bubble; the editor's restaurant pins |
+| `buildings/` | `cottage-a`…`l`, `garage-b`…`e` | more single houses, in the editor |
+| `ground/` | `green`, `allotment`, `playground`, `tennis`, `roundabout` | the painted grounds and roundabout islands, in the editor (the 3D town paints plain floors and stands models on them) |
+| `trees/` | `round-*`, `oak`, `pine-*`, `young-*`, `bush-*`, `shrubs` | trees and bushes, in the editor (the 3D town's are models; `view.js` still names its props after these, to tell pines and saplings apart) |
 
 Also cut but unused: `bungalow-*` and `longhouse-*` are two tiles wide, and the
 town has no 2x1 lot yet. The **traffic** sheet Gemini drew in side view, so
@@ -85,11 +85,11 @@ is a top-down sheet.
 
 | File | Family | Axes | Licence | Source |
 | --- | --- | --- | --- | --- |
-| `Baloo2.woff2` | Baloo 2 | `wght` 400–800 | SIL Open Font License 1.1 (`OFL.txt`) | [Google Fonts](https://fonts.google.com/specimen/Baloo+2) |
+| `SourGummy.woff2` | Sour Gummy | variable | SIL Open Font License 1.1 (`OFL.txt`) | [Google Fonts](https://fonts.google.com/specimen/Sour+Gummy) |
 | `Nunito.woff2` | Nunito | `wght` 200–1000 | SIL Open Font License 1.1 (`OFL.txt`) | [Google Fonts](https://fonts.google.com/specimen/Nunito) |
 
-Baloo 2 does the lettering — headings, the cash strip, the shop boards and the
-map pins. Nunito does the running text. Both are the latin subset as variable
+Sour Gummy does the lettering — headings, the cash strip and the map pins (it
+replaced Baloo 2, whose copyright line is still at the top of `OFL.txt`). Nunito does the running text. Both are the latin subset as variable
 files, so one download each covers the whole weight range. Copied across from
 another project's fonts, which had already fetched them, rather than
 downloaded again.
@@ -111,23 +111,17 @@ original paper tile averages 125, so multiplying it halved every panel and the
 parchment came out as grey noise. `grain.py` high-passes each tile against its
 own blur and rescales it — paper to mean 249 / sd 2.6, wood to mean 246 / sd 4.
 
-## Everything else is drawn in code
+## The street surface is drawn in code
 
-The roads are the main one. The network is generated from the map's curves, so the tarmac,
-kerbs, lane dashes, junction stop lines and zebra crossings are all painted from
-the road shape every frame in `drawGround()` — there is no tile set for them and
-there could not be. The traffic and the shop boards are canvas drawing
-too.
+The network is generated from the map's curves, so the tarmac, pavement, kerbs, lane
+dashes and stop lines are painted from the road shape, once, by `bakeGround()` in
+`view.js` into the picture the 3D town lies on — there is no tile set for them and there
+could not be. A pin whose picture has not loaded yet is drawn as a plain teardrop.
 
-Every sprite draw site goes through `blit()`, which returns false if the image
-has not loaded, and every caller falls back to the drawn block it used before
-the art existed. A missing PNG costs detail and nothing else.
-
-## The 3D town (`?3d`) — `assets/models/`, `vendor/three/`
+## The 3D town — `assets/models/`, `../vendor/three/`
 
 **Kenney, CC0** (licence checked in each kit's `License.txt`, 2026-11-15; the full kits are
-staged, gitignored, in `images/minigames/cc0/`). Only `view3d.js` loads these, and only
-when the page is opened with `?3d`. About 4.3 MB, so the painted town stays the default.
+staged, gitignored, in `images/minigames/cc0/`). `view3d.js` loads these; about 4.3 MB.
 
 | Kit | Files | Used for |
 | --- | --- | --- |
@@ -143,9 +137,9 @@ when the page is opened with `?3d`. About 4.3 MB, so the painted town stays the 
 
 Each kit's `Textures/colormap.png` is its whole palette (one small picture every model
 samples), so it travels with the models. The ground is not a model: `bakeGround()` in
-`view.js` paints the town's streets, gardens and courts from her sheets into one picture
-that is laid flat. Signal heads, benches, round trees and bushes are boxes and balls.
+`view.js` paints the town's streets and courts' floors in code into one picture that is
+laid flat, and `outskirts.js` paints the back gardens onto it. Signal heads, benches,
+round trees and bushes are boxes and balls.
 
-`vendor/three/` is three.js r186 (MIT): `three.module.min.js` as in Pocket Express, plus
-`addons/loaders/GLTFLoader.js` and the two `addons/utils/` files it imports, unmodified
-from `examples/jsm/` of `three@0.186.1`.
+three.js (MIT) comes from the site's shared `vendor/three/`, through the import map in
+`index.html`.

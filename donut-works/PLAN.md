@@ -115,7 +115,7 @@ a quip. Nothing should ever be stuck without the game saying so.
   customers; no page access.
 - `models.js`: every mesh. `paint.js`: Amber's pictures on 2D canvases.
 - `view.js`: the scene, camera, picking, labels, panels, bench and input.
-- `vendor/three/`: three.js r186, the same files as Hearthvale's.
+- three.js r186 comes from the shared `../vendor/three/` (one copy for the whole site).
 - Save key `donut-works-save-v4` (carries v3, v2, v1); the save's own `v: 3` carries the built floor.
 - Debug handle `window.__donut` (also `window.__game`): `place`, `belt`, `ramp`, `knock`,
   `floor(c0, r0, c1, r1)`, `turn`, `topDown`, `tilt(deg)`, `look(zoom, x, z)`, `draw`, `scene()`, `worldToClient`, `pickAt`.

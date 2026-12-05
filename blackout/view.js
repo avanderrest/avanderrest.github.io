@@ -4,19 +4,28 @@
    saved bests. See sim.js for the rules. */
 import { createBlackout, freshRecords, fromV3 } from './sim.js';
 import { expose } from '../lib/debug.js';
+import { store, setting, legacyFlag } from '../lib/save.js';
 
   const SAVE_KEY = 'blackout-save-v4';
   const OLD_SAVE_KEY = 'blackout-save-v3';
   const SOUND_KEY = 'blackout-sound';
   const DIFF_KEY = 'blackout-difficulty';
-  ['blackout-save-v2', 'blackout-scale'].forEach((k) => { try { localStorage.removeItem(k); } catch (e) { /* storage blocked */ } });
+  ['blackout-save-v2', 'blackout-scale'].forEach((k) => store(k).clear());
+  // best: { missionId: { normal, hard } } in moves; unlocked: how many missions are open.
+  // v3 (the one-mission game) is carried across once; MISSIONS is read only when it is loaded.
+  const SAVE = store(SAVE_KEY, { was: [{ key: OLD_SAVE_KEY, upgrade: (old) => (old && old.best ? fromV3(old, MISSIONS[0].id) : null) }] });
+  const SOUND = legacyFlag(SOUND_KEY, false);   // kept as the bare word 'on' / 'off' until 2026-12; legacyFlag reads both
+  const DIFF = setting(DIFF_KEY, 'normal');
+  // The difficulty was kept as the bare word ('hard' / 'normal'), which is not JSON, so
+  // setting() cannot read it: rewrite it as JSON once. Remove after 2027-06.
+  try { const raw = localStorage.getItem(DIFF_KEY); if (raw === 'hard' || raw === 'normal') DIFF.set(raw); } catch (e) { /* storage blocked */ }
 
   const bo = createBlackout({ records: { load: () => loadSave(), write: (r) => writeSave(r) }, on: onEvent,
     anchor: (t) => targetAnchor(t) });
   const {
     begin, use, loadMission, mkGuard, newGame, opaque, losF, lampPoint, computeLight, coneRangeOf, conePlane, inCone, seesTile, camPoint, camSees, watchedAt, computeTorch, hintCard, computeVision, seeFrom, passable, neighbours, stairOther, bfs, nextStep, computeReach, computeDanger, pathTo, resolveTarget, dropMoves, cancelMoves, moveTo, stepTarget, stepDir, stopWalk, stay, wait, spend, walkStep, playerStep, afterAction, act, pickUp, advance, checkWin, adjacent, canTakedown, contextAction, doAction, doActionNow, targetPos, fireCheck, targets, fire, fireNow, toggleRun, toggleNV, makeNoise, detect, foundBody, spottedBy, raiseAlarm, tickBegin, worldTick, guardStep, guardBlockedOnly, walkToward, nearestWaypoint, wanderTarget, guardShoots, die, win, takeCheckpoint, restoreCheckpoint, startHack, stepHack, hackPress, finishHack, leaveHack, enqueue, pump, flush, snapAll, fxText, HW, HH, STOREY, WALL_H, WALL_CUT, SLAB, FENCE_H, RAIL_H, CRATE_H, POST_H, WT, GUARD_EVERY, GUARD_EVERY_ALARM, MOVE_RUN, MOVE_DRAG, STEP_T, RUN_T, CAM_EVERY, LOOK_EVERY, CORNER_WAIT, RING, START_HP, ROUNDS, NV_DRAIN, NV_CHARGE, SIGHT_DARK, SIGHT_NV, SIGHT_MAX, SHOT_RANGE, LAMP_R, LIT, SEE_LIGHT, AMBIENT_OUT, AMBIENT_IN, CONE_HALF, CONE_RANGE, TORCH_REACH, HUNT_REACH, FLOOD_RANGE, CAM_RANGE, CAM_HALF, SEEN_GAIN, SEEN_CAM, SEEN_DECAY, REINFORCE, REINFORCE_DELAY, NOISE_RUN, NOISE_GLASS, NOISE_HACK, HACK, DIRS, DIR_A, PHASES_BASE, MISSIONS, W, H, LV, N, TILE, key, kx, ky, kl, inb, ch, tile, inRegion, regionOf, angDiff, dirIndex, clamp, doorOpen, los, lampTile, flood, guardAt, bodyAt, pkey, canAct, idle, ringSize, ARROW_DIR, arrowTarget, SNAP_KEYS, hackStatus, bestOf,
   } = bo;
-  try { if (localStorage.getItem(DIFF_KEY) === 'hard') bo.difficulty = 'hard'; } catch (e) { /* storage blocked */ }
+  if (DIFF.get() === 'hard') bo.difficulty = 'hard';
 
   function onEvent(ev, d) {
     switch (ev) {
@@ -1360,26 +1369,12 @@ import { expose } from '../lib/debug.js';
   function hideEnd() { el.end_.hidden = true; }
 
   // ---------- saving ----------
-  // best: { missionId: { normal, hard } } in moves; unlocked: how many missions are open
+  // (the keys and the v3 carry are at the top)
   function loadSave() {
-    try {
-      const s = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
-      if (s && s.best) return s;
-    } catch (e) { /* storage blocked */ }
-    let rec = freshRecords();
-    try {
-      const old = JSON.parse(localStorage.getItem(OLD_SAVE_KEY) || 'null');
-      if (old && old.best) {
-        rec = fromV3(old, MISSIONS[0].id);
-        writeSave(rec);
-      }
-      localStorage.removeItem(OLD_SAVE_KEY);
-    } catch (e) { /* storage blocked */ }
-    return rec;
+    const s = SAVE.load();
+    return s && s.best ? s : freshRecords();
   }
-  function writeSave(s) {
-    try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch (e) { /* storage blocked */ }
-  }
+  function writeSave(s) { SAVE.save(s); }
 
   function showTitle(mi) {
     const rec = loadSave();
@@ -1672,14 +1667,14 @@ import { expose } from '../lib/debug.js';
 
   function setDifficulty(d) {
     bo.difficulty = d;
-    try { localStorage.setItem(DIFF_KEY, d); } catch (e) { /* storage blocked */ }
+    DIFF.set(d);
     document.querySelectorAll('[data-diff]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.diff === d)));
     if (bo.state && bo.state.mode === 'title') { newGame(d); bo.state.mode = 'title'; drawMissionPicker(); }
   }
 
   // ---------- sound ----------
   let soundOn = false, actx = null;
-  try { const v = localStorage.getItem(SOUND_KEY); soundOn = v === 'on' || v === '1'; } catch (e) { /* storage blocked */ }
+  soundOn = SOUND.get();
   function ensureAudio() {
     if (!soundOn || actx) return;
     try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { actx = null; }
@@ -1721,7 +1716,7 @@ import { expose } from '../lib/debug.js';
   el.sound.setAttribute('aria-pressed', String(soundOn));
   el.sound.addEventListener('click', () => {
     soundOn = !soundOn;
-    try { localStorage.setItem(SOUND_KEY, soundOn ? 'on' : 'off'); } catch (e) { /* storage blocked */ }
+    SOUND.set(soundOn);
     el.sound.textContent = 'Sound: ' + (soundOn ? 'on' : 'off');
     el.sound.setAttribute('aria-pressed', String(soundOn));
     if (soundOn) { ensureAudio(); sfx(660, 0.08, 0.05, 'triangle'); }

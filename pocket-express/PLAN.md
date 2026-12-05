@@ -194,7 +194,7 @@ sixpence when you want to.
   `makeScenery`, `makeStation`, `makePuff`, `roll`). Imports three.js, so the page only.
 - `view.js`: the scene, lights and camera, steam, boarding/alighting walkers, sound, the
   controls and keys, the save.
-- `vendor/three/`: Pocket Express's own copy of three.js r186 and `OrbitControls`.
+- three.js r186 and `OrbitControls` come from the shared `../vendor/three/`.
 - Debug handle `window.__train`: `sim`, `S`, `trains`, `layout`, `cars`, `three`, `view`,
   `mode` (home or visit), `stations`, `setView(name)`, `setThrottle`, `brake`, `setReverser`,
   `build(seed)` (a fresh home railway, without asking), `goHome()`, `setBuildTool(name)`,

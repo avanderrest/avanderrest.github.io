@@ -12,6 +12,7 @@ import {
   freshSave, fromV1, createBand, createJam, JAM_KNOBS, JAM_GROOVES, JAM_PADS, JAM_STEPS,
 } from './sim.js';
 import { expose } from '../lib/debug.js';
+import { store } from '../lib/save.js';
 
 
   // ---------- constants ----------
@@ -37,21 +38,9 @@ import { expose } from '../lib/debug.js';
   const MOUTH = { la: 'ah', hey: 'eh' };
 
   // ---------- save ----------
-  let save = freshSave();
-  try {
-    let raw = localStorage.getItem(SAVE_KEY);
-    const old = localStorage.getItem(OLD_SAVE_KEY);
-    if (!raw && old) {
-      // carried across once
-      raw = JSON.stringify(fromV1(JSON.parse(old)));
-      localStorage.setItem(SAVE_KEY, raw);
-      localStorage.removeItem(OLD_SAVE_KEY);
-    }
-    if (raw) save = Object.assign(save, JSON.parse(raw));
-  } catch (e) { /* private mode: play unsaved */ }
-  function persist() {
-    try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { /* ignore */ }
-  }
+  const SAVE = store(SAVE_KEY, { was: [{ key: OLD_SAVE_KEY, upgrade: fromV1 }] });   // v1 carried across once
+  let save = Object.assign(freshSave(), SAVE.load() || {});
+  function persist() { SAVE.save(save); }
 
   // ---------- audio ----------
   let ac = null;
@@ -3095,7 +3084,7 @@ import { expose } from '../lib/debug.js';
   syncStageView();
   syncUrl();
   greet();
-  try { if (!localStorage.getItem(SAVE_KEY)) { openHelp(); persist(); } } catch (e) { /* ignore */ }
+  if (SAVE.load() == null) { openHelp(); persist(); }
 
   // ---------- debug handle ----------
   expose('__band', {

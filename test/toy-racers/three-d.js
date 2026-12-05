@@ -1,22 +1,16 @@
-/* The 3D race (the default since 2026-12-04) loads, draws, and keeps its models with the sim.
+/* The 3D race (the only view since 2026-12-04) loads, draws, and keeps its models with the sim.
 
-   The page cases run under ?2d (host.txt), so this one opens the real page in a frame and
-   checks: the scene arrives, the WebGL canvas has pixels in it, the stood-up props and the
+   Checks: the scene is there, the WebGL canvas has pixels in it, the stood-up props and the
    gantries are built on every track that should have them, there is one car model per car
-   and each moves with its car, and the chase camera ends up behind your car, not in front. */
+   and each moves with its car, and the chase camera ends up behind your car, not in front.
+   camera.js follows the chase over a stretch of driving. */
 return (async () => {
-  const f = document.createElement('iframe');
-  f.style.cssText = 'position:fixed;left:-9999px;top:0;width:1200px;height:760px';
-  f.src = '/toy-racers/index.html?case=three-d';
+  const w = window;
   const errors = [];
-  document.body.appendChild(f);
-  await new Promise((r) => { f.onload = r; });
-  const w = f.contentWindow;
   w.addEventListener('error', (e) => errors.push(e.message));
   const P = w.__toyRacers;
-  let world = null;
-  for (let i = 0; i < 150 && !world; i++) { await new Promise((r) => setTimeout(r, 100)); world = P.world3d; }
-  if (!world) { f.remove(); return JSON.stringify({ pass: false, detail: 'the 3D scene never loaded' }); }
+  const world = P.world3d;
+  if (!world) return JSON.stringify({ pass: false, detail: 'the 3D scene never loaded' });
 
   const problems = [];
   const counts = {};
@@ -77,7 +71,6 @@ return (async () => {
 
   if (errors.length) problems.push('errors: ' + errors.join('; '));
   const info = world.three.renderer.info.render;
-  f.remove();
   return JSON.stringify({
     pass: problems.length === 0,
     detail: problems.length ? problems.join('; ')

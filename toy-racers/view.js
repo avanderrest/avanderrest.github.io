@@ -1,9 +1,10 @@
-/* Toy Racers: the screen and the sound. The desk is one canvas: everything static about a
-   track (the ground off Amber's plate, the track surfaces, the props) is baked into an
-   offscreen layer once when the race loads; only the cars, the skid marks and the
-   particles are drawn per frame. Also the follow camera, the HUD and minimap, the menu,
-   the engine and the save. See sim.js for the racing. */
+/* Toy Racers: the screen and the sound. The race is a three.js scene (view3d.js); this
+   file bakes the two pictures it is laid with once a track loads: the floor (the ground off
+   Amber's plate and the flat things on it) and the track (the toy track, puddles, start
+   line). Also the swoop of the camera, the HUD and minimap, the menu, the engine and the
+   save. See sim.js for the racing. */
 import { createRacers, readSave } from './sim.js';
+import { createWorld3d } from './view3d.js';
 import { expose } from '../lib/debug.js';
 
 
@@ -22,10 +23,7 @@ import { expose } from '../lib/debug.js';
 
   // ---------- constants ----------
   const SAVE_KEY = 'toy-racers-save-v2';
-  // The race is drawn in 3D (view3d.js) since 2026-12-04; ?2d still gives the flat
-  // top-down desk, for the tests that count frames and check the 2D camera.
-  const WANT_3D = !new URLSearchParams(location.search).has('2d');
-  let world = null, w3 = null;   // the 3D scene, and its module (standsUp)
+  let world = null;   // the 3D scene (view3d.js), made at boot
   // The game lived in paddock/ until 2026-09-24; carry its saved keys across once.
   [[SAVE_KEY, 'paddock-save-v2']].forEach(([now, was]) => {
     try {
@@ -40,7 +38,10 @@ import { expose } from '../lib/debug.js';
   const save = loadSave();
   const racers = createRacers({ save, on: onEvent });
   const {
-    wrapAngle, fmtTime, ordinal, trackProps, gapText, buildTrack, nearest, place, makeCar, layOut, setupRace, stepCar, scale, hitProps, hitCars, slipstream, spendSlipstream, updateProgress, finishCar, standings, driveAi, drivePlayer, rescue, puff, spark, smoke, stepFx, layMarks, endRace, tick, DESK_W, DESK_H, UNITS_PER_CM, STEP, MAX_FRAME, CAM_AREA, CAM_LEAD_T, CAM_LEAD_MAX, CAM_FOLLOW, CAM_ZOOM_IN, SAMPLE_STEP, SEARCH, TRACK_WIDEN, SURF, OFF, GRIP_RATE, TURN, TURN_V, LAT_ACCEL, LAT_FLOOR, TOP_SPEED, ACCEL, BRAKE, REVERSE, ROLL_DRIVE, ROLL_COAST, HANDBRAKE_GRIP, DRIFT_HOLD, SPIN_SLIP, CORNER_A, G_AIR, JUMP_MIN, JUMP_VZ, WET_TIME, WET_GRIP, DRAFT_DIST, DRAFT_CONE, DRAFT_FILL, DRAFT_PULL, BOOST_TIME, BOOST_POWER, CAR_LEN, CAR_WID, CAR_R, RESTITUTION, LAP_OPTS, CLASS_OPTS, RIVALS, COLOURS, PLAYER_COLOURS, DESK_DRESSING, THEMES, COMMON_SPRITES, TRACKS, clamp, lerp, TAU, themeOf, state, keys, HELD,
+    fmtTime, ordinal, trackProps, gapText, buildTrack, layOut, setupRace, standings, spendSlipstream, rescue, tick,
+    DESK_W, DESK_H, STEP, MAX_FRAME, CAM_ZOOM_IN, SURF, TURN, TURN_V, LAT_ACCEL, LAT_FLOOR, TOP_SPEED, ACCEL, BRAKE,
+    CAR_WID, CAR_R, LAP_OPTS, CLASS_OPTS, RIVALS, COLOURS, PLAYER_COLOURS, THEMES, COMMON_SPRITES, TRACKS,
+    clamp, TAU, themeOf, state, keys, HELD,
   } = racers;
 
   function onEvent(ev, d) {
@@ -131,8 +132,7 @@ import { expose } from '../lib/debug.js';
       if (mine !== starting) return;
       layRace(trackDef, opts);
       state.paused = true;              // the clock waits on the scene, not the other way round
-      if (world) await world.prepare(cam.k);
-      else await new Promise((r) => requestAnimationFrame(r));
+      await world.prepare(cam.k);
     } catch (e) {
       console.error('getting the race ready', e);
     }
@@ -145,7 +145,7 @@ import { expose } from '../lib/debug.js';
   function layRace(trackDef, opts) {
     previewed = null;
     const tr = setupRace(trackDef, opts);
-    cam.k = 0; cam.lx = cam.ly = 0; cam.snap = true;   // every race swoops in from the whole desk
+    cam.k = 0;   // every race swoops in from the whole desk
     bakeScene(tr);
     newMarks();
     $('#arena').classList.add('racing');
@@ -202,12 +202,12 @@ import { expose } from '../lib/debug.js';
 
   function newMarks() {
     state.marks = makeLayer();
-    if (world) world.setMarks(state.marks.canvas);
+    world.setMarks(state.marks.canvas);
   }
 
   // a skid mark, into the layer that keeps them for the whole race
   function drawMark(m) {
-    if (world) world.markDirty();
+    world.markDirty();
     const g = state.marks.ctx;
     g.fillStyle = m.wet ? `rgba(${themeOf(state.track.def).wet},${m.a * 0.22})` : `rgba(42,36,32,${m.a})`;
     const c = Math.cos(m.ang), s = Math.sin(m.ang);
@@ -219,15 +219,15 @@ import { expose } from '../lib/debug.js';
   }
   // ---------- canvas plumbing ----------
 
-  const debug = { show: false };
-
+  // #desk lies over the WebGL canvas and carries only the vignette and, where the panel
+  // has no room for it, the corner map
   const canvas = $('#desk');
   const ctx = canvas.getContext('2d');
   const mini = $('#minimap');
   const mctx = mini.getContext('2d');
-  const view = { scale: 1, ox: 0, oy: 0, w: 0, h: 0, dpr: 1, fit: 1, near: 1 };
-  // k blends the whole-desk view (0) into the follow view (1)
-  const cam = { x: DESK_W / 2, y: DESK_H / 2, lx: 0, ly: 0, k: 0 };
+  const view = { w: 0, h: 0, dpr: 1 };
+  // k blends the whole-desk view (0) into the chase camera behind your car (1)
+  const cam = { k: 0 };
 
   function fitCanvas() {
     const r = canvas.getBoundingClientRect();
@@ -236,58 +236,16 @@ import { expose } from '../lib/debug.js';
     view.w = r.width; view.h = r.height;
     canvas.width = Math.max(1, Math.round(r.width * dpr));
     canvas.height = Math.max(1, Math.round(r.height * dpr));
-    // Off the grid the whole desk is fitted inside the arena; racing, the
-    // camera is close enough that only a stretch of the lap is on screen.
-    view.fit = Math.min(r.width / DESK_W, r.height / DESK_H);
-    view.near = Math.max(view.fit, Math.sqrt((r.width * r.height) / CAM_AREA));
     if (world) world.resize(r.width, r.height, canvas.offsetLeft, canvas.offsetTop);
-    placeCamera();
   }
 
-  // Where the camera wants to be this frame: the whole desk, or your car plus
-  // a lead in the direction it is travelling.
+  // swoop in over the countdown, back out once the flag has fallen
   function stepCamera(dt) {
-    const you = state.player;
-    const racing = (state.screen === 'racing' || state.screen === 'done') && you;
-    let want = 0;
-    if (racing) {
-      // swoop in over the countdown, back out once the flag has fallen
-      want = state.screen === 'done' ? 0 : 1;
-      const rate = 1 / CAM_ZOOM_IN;
-      cam.k = want > cam.k ? Math.min(want, cam.k + dt * rate) : Math.max(want, cam.k - dt * rate * 0.6);
-      let lx = you.vx * CAM_LEAD_T, ly = you.vy * CAM_LEAD_T;
-      const len = Math.hypot(lx, ly);
-      if (len > CAM_LEAD_MAX) { lx *= CAM_LEAD_MAX / len; ly *= CAM_LEAD_MAX / len; }
-      // the lead eases on its own so a spin does not whip the view round
-      const e = 1 - Math.exp(-dt * CAM_FOLLOW * 0.5);
-      cam.lx += (lx - cam.lx) * e;
-      cam.ly += (ly - cam.ly) * e;
-      const f = 1 - Math.exp(-dt * CAM_FOLLOW);
-      const tx = you.x + cam.lx, ty = you.y + cam.ly;
-      if (dt === 0 || cam.snap) { cam.x = tx; cam.y = ty; cam.snap = false; }
-      else { cam.x += (tx - cam.x) * f; cam.y += (ty - cam.y) * f; }
-    } else {
-      cam.k = 0;
-      cam.lx = cam.ly = 0;
-      cam.snap = true;
-    }
-    placeCamera();
-  }
-
-  function placeCamera() {
-    // ease in and out so the swoop does not start or land with a jolt
-    const k = cam.k * cam.k * (3 - 2 * cam.k);
-    const scale = view.fit * Math.pow(view.near / view.fit, k);
-    view.scale = scale;
-    // centre on the car, but never show past the desk's edge once it is
-    // bigger than the arena; a desk smaller than the arena stays centred
-    const hw = view.w / (2 * scale), hh = view.h / (2 * scale);
-    const cx = hw * 2 >= DESK_W ? DESK_W / 2 : clamp(cam.x, hw, DESK_W - hw);
-    const cy = hh * 2 >= DESK_H ? DESK_H / 2 : clamp(cam.y, hh, DESK_H - hh);
-    const x = DESK_W / 2 + (cx - DESK_W / 2) * k;
-    const y = DESK_H / 2 + (cy - DESK_H / 2) * k;
-    view.ox = view.w / 2 - x * scale;
-    view.oy = view.h / 2 - y * scale;
+    const racing = (state.screen === 'racing' || state.screen === 'done') && state.player;
+    if (!racing) { cam.k = 0; return; }
+    const want = state.screen === 'done' ? 0 : 1;
+    const rate = 1 / CAM_ZOOM_IN;
+    cam.k = want > cam.k ? Math.min(want, cam.k + dt * rate) : Math.max(want, cam.k - dt * rate * 0.6);
   }
 
   // `scale` pixels per world unit: the 3D floor is seen close up, so it is baked finer
@@ -307,7 +265,7 @@ import { expose } from '../lib/debug.js';
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
   function bakeScene(tr) {
-    const layer = makeLayer(world ? world.GROUND_SCALE : 1);
+    const layer = makeLayer(world.GROUND_SCALE);
     const g = layer.ctx;
     const T = themeOf(tr.def);
     seed = 1;
@@ -315,32 +273,24 @@ import { expose } from '../lib/debug.js';
     if (loaded(T.ground)) g.drawImage(art[T.ground], 0, 0, DESK_W, DESK_H);
     else { g.fillStyle = T.base; g.fillRect(0, 0, DESK_W, DESK_H); }
 
-    // in 3D whatever stands up is a model, so it is left out of the floor, and the track
-    // is painted on a picture of its own that the scene lifts to the track's height
+    // Whatever stands up (and what a ramp rests on) is a model in the scene, so it is left
+    // out of the floor; the track is painted on a picture of its own that the scene lifts
+    // to the track's height.
     const all = trackProps(tr.def);
     const stands = (p) => p.under || p.draw === 'bauble' || !!racers.PROP_KINDS[p.img];
-    const standing = world ? all.filter(stands) : [];
-    const props = world ? all.filter((p) => !stands(p)) : all;
-    const byY = (a, b) => a.y - b.y;
-    const trackLayer = world ? makeLayer(world.GROUND_SCALE) : layer;
+    const standing = all.filter(stands);
+    const flat = all.filter((p) => !stands(p)).sort((a, b) => a.y - b.y);
+    const trackLayer = makeLayer(world.GROUND_SCALE);
     const tg = trackLayer.ctx;
 
-    // A few things are what the track is resting *on* — the rule is propped on
-    // the floppy stack — so they go down before it.
-    props.filter((p) => p.under).sort(byY).forEach((p) => drawProp(g, p));
-
-    noTrackShadow = !!world;            // the scene casts a real one
     drawTrack(tg, tr, T);
-    noTrackShadow = false;
     for (const pd of state.puddles) drawPuddle(tg, pd, T);
-
-    // everything else sits on the desk beside the track, and overlaps its edge
-    props.filter((p) => !p.under).sort(byY).forEach((p) => drawProp(g, p));
+    // the flat things lie on the floor beside the track
+    flat.forEach((p) => drawProp(g, p));
 
     drawStartLine(tg, tr);
-    gantries = T.road && !world ? placeGantries(g, tr, T) : [];
-    if (T.light) bakeLight(g, T.light);
-    if (T.light && world) {
+    if (T.light) {
+      bakeLight(g, T.light);
       // light the track the same, then cut it back to its own outline
       const shape = document.createElement('canvas');
       shape.width = trackLayer.canvas.width; shape.height = trackLayer.canvas.height;
@@ -353,13 +303,11 @@ import { expose } from '../lib/debug.js';
       tg.restore();
     }
     state.bg = layer;
-    if (world) {
-      const spots = T.road ? gantrySpots(tr).map(({ i, start }) => {
-        const p = tr.pts[i % tr.count];
-        return { x: p.x, y: p.y, h: p.h, ang: p.ang, span: p.w + 30, start };
-      }) : [];
-      world.setTrack(tr, T, layer.canvas, trackLayer.canvas, standing, spots);
-    }
+    const spots = T.road ? gantrySpots(tr).map(({ i, start }) => {
+      const p = tr.pts[i % tr.count];
+      return { x: p.x, y: p.y, h: p.h, ang: p.ang, span: p.w + 30, start };
+    }) : [];
+    world.setTrack(tr, T, layer.canvas, trackLayer.canvas, standing, spots);
   }
 
   // The lamp: a warm pool where it shines and the far side of the floor in shade, so
@@ -384,154 +332,13 @@ import { expose } from '../lib/debug.js';
   }
 
   // ---------- gantries ----------
-  // Steel truss arches over the track, off her mockup: one just past the start line
-  // with the start lights on it, one at the head of the boost strip. Their shadows go
-  // into the baked floor; the arches themselves are drawn after the cars, so a car
-  // drives under them.
-  let gantries = [];
-  const GANTRY_RES = 2;   // drawn at twice the desk's resolution, for the close camera
-
+  // Steel truss arches over the track (models.js), off her mockup: one just past the start
+  // line with the start lights on it, one at the head of the boost strip.
   function gantrySpots(tr) {
     const at = [{ i: Math.round(34 / tr.step), start: true }];
     const boost = tr.runs.find((r) => r.surf === 'boost') || tr.runs.find((r) => r.surf === 'ruler');
     if (boost && boost.from > tr.count * 0.15) at.push({ i: boost.from + 2, start: false });
     return at;
-  }
-
-  function placeGantries(g, tr, T) {
-    return gantrySpots(tr).map(({ i, start }) => {
-      const p = tr.pts[i % tr.count];
-      const gt = makeGantry(p.w, T, start);
-      gt.x = p.x; gt.y = p.y; gt.ang = p.ang;
-      // its shadow on the floor, thrown down and to the right like everything else's
-      const sh = document.createElement('canvas');
-      sh.width = gt.canvas.width; sh.height = gt.canvas.height;
-      const s = sh.getContext('2d');
-      s.drawImage(gt.canvas, 0, 0);
-      s.globalCompositeOperation = 'source-in';
-      s.fillStyle = 'rgba(0,0,0,0.28)';
-      s.fillRect(0, 0, sh.width, sh.height);
-      g.save();
-      g.translate(p.x + 20, p.y + 30);
-      g.rotate(p.ang);
-      g.drawImage(sh, -gt.hw, -gt.hh, gt.hw * 2, gt.hh * 2);
-      g.restore();
-      return gt;
-    });
-  }
-
-  function makeGantry(w, T, start) {
-    const span = w + 30;          // from the middle out to each foot
-    const hw = 22, hh = span + 16;
-    const c = document.createElement('canvas');
-    c.width = hw * 2 * GANTRY_RES; c.height = hh * 2 * GANTRY_RES;
-    const g = c.getContext('2d');
-    g.scale(GANTRY_RES, GANTRY_RES);
-    g.translate(hw, hh);
-    // local frame: x runs along the track, y across it
-    g.lineCap = 'round';
-    // the two feet, posts standing up out of a base plate
-    for (const s of [-1, 1]) {
-      g.fillStyle = '#4c5158';
-      roundRect(g, -12, s * span - 12, 24, 24, 4);
-      g.fill();
-      const post = g.createLinearGradient(-8, 0, 8, 0);
-      post.addColorStop(0, '#e2e6ea');
-      post.addColorStop(1, '#7d838b');
-      g.fillStyle = post;
-      roundRect(g, -8, s * span - 8, 16, 16, 3);
-      g.fill();
-    }
-    // the truss: two rails, braced in a zigzag
-    g.strokeStyle = '#7d838b';
-    g.lineWidth = 2.6;
-    g.beginPath();
-    let up = true;
-    for (let y = -span; y <= span; y += 14) {
-      g.lineTo(up ? -8 : 8, y);
-      up = !up;
-    }
-    g.stroke();
-    for (const x of [-8, 8]) {
-      g.strokeStyle = '#3e4248';
-      g.lineWidth = 5.5;
-      g.beginPath();
-      g.moveTo(x, -span);
-      g.lineTo(x, span);
-      g.stroke();
-      g.strokeStyle = x < 0 ? '#eef1f4' : '#aab0b8';
-      g.lineWidth = 3;
-      g.stroke();
-    }
-    const R = T.road;
-    if (R.kerb === 'neon') {
-      // a lit strip along the beam in the track's own colours
-      const grd = g.createLinearGradient(0, -span, 0, span);
-      R.cols.forEach((col, k) => grd.addColorStop(k / Math.max(1, R.cols.length - 1), col));
-      g.globalAlpha = 0.35;
-      g.strokeStyle = grd;
-      g.lineWidth = 10;
-      g.beginPath();
-      g.moveTo(0, -span + 10);
-      g.lineTo(0, span - 10);
-      g.stroke();
-      g.globalAlpha = 1;
-      g.lineWidth = 2.5;
-      g.stroke();
-    }
-    if (start) {
-      // the start lights: a dark board with five lamps on it
-      g.fillStyle = '#1d1f24';
-      roundRect(g, -9, -40, 18, 80, 4);
-      g.fill();
-      // the lamps, unlit; drawGantries lights them with the countdown
-      for (let k = 0; k < 5; k++) {
-        g.fillStyle = '#3a3c42';
-        g.beginPath();
-        g.arc(0, -32 + k * 16, 4, 0, TAU);
-        g.fill();
-      }
-    } else {
-      // a chequered board across the middle
-      g.fillStyle = '#1d1f24';
-      roundRect(g, -9, -30, 18, 60, 3);
-      g.fill();
-      for (let r = 0; r < 2; r++) {
-        for (let k = 0; k < 7; k++) {
-          g.fillStyle = (r + k) % 2 ? '#f4f1ea' : '#26262a';
-          g.fillRect(-7 + r * 7, -26 + k * 7.4, 7, 7.4);
-        }
-      }
-    }
-    return { canvas: c, hw, hh, start };
-  }
-
-  function drawGantries(g) {
-    for (const gt of gantries) {
-      g.save();
-      g.translate(gt.x, gt.y);
-      g.rotate(gt.ang);
-      g.drawImage(gt.canvas, -gt.hw, -gt.hh, gt.hw * 2, gt.hh * 2);
-      if (gt.start && state.screen === 'racing') {
-        // red lamps come on one by one over the countdown, all go green at GO, then dark
-        const cd = state.countdown;
-        const green = cd <= 0 && state.time < 1500;
-        for (let k = 0; k < 5; k++) {
-          const on = green || (cd > 0 && cd < 3 - k * 0.55);
-          if (!on) continue;
-          const y = -32 + k * 16;
-          g.fillStyle = green ? 'rgba(80,255,120,0.4)' : 'rgba(255,60,50,0.4)';
-          g.beginPath();
-          g.arc(0, y, 8, 0, TAU);
-          g.fill();
-          g.fillStyle = green ? '#5dff86' : '#ff4a3a';
-          g.beginPath();
-          g.arc(0, y, 4, 0, TAU);
-          g.fill();
-        }
-      }
-      g.restore();
-    }
   }
 
   function drawProp(g, p) {
@@ -579,29 +386,6 @@ import { expose } from '../lib/debug.js';
       g.strokeStyle = 'rgba(255,255,255,0.75)';
       g.beginPath();
       g.arc(0, 0, r - 7, Math.PI * 1.02, Math.PI * 1.62);
-      g.stroke();
-    },
-    // a glass bauble, cap and all
-    bauble(g, p) {
-      const r = p.size || 26, col = p.colour || '#c8202c';
-      g.fillStyle = 'rgba(40,6,10,0.32)';
-      g.beginPath();
-      g.ellipse(5, 8, r, r * 0.9, 0, 0, TAU);
-      g.fill();
-      const grd = g.createRadialGradient(-r * 0.35, -r * 0.4, r * 0.08, 0, 0, r);
-      grd.addColorStop(0, '#fffaf0');
-      grd.addColorStop(0.25, col);
-      grd.addColorStop(1, shade(col, -0.45));
-      g.fillStyle = grd;
-      g.beginPath();
-      g.arc(0, 0, r, 0, TAU);
-      g.fill();
-      g.fillStyle = '#d9b54a';
-      g.fillRect(-r * 0.22, -r - 7, r * 0.44, 9);
-      g.strokeStyle = '#b08a2a';
-      g.lineWidth = 2;
-      g.beginPath();
-      g.arc(0, -r - 9, 4, 0, TAU);
       g.stroke();
     },
   };
@@ -701,25 +485,9 @@ import { expose } from '../lib/debug.js';
     }
   }
 
-  let noTrackShadow = false;
+  // (the scene casts the track's shadow, so none is painted here)
   function drawTrack(g, tr, T) {
     if (T.road) {
-      // the track is a thing lying on the floor, so it throws a shadow
-      if (!noTrackShadow) {
-      g.save();
-      g.translate(7, 11);
-      g.lineCap = 'butt';
-      g.lineJoin = 'round';
-      for (const [extra, a] of [[36, 0.10], [18, 0.16]]) {
-        for (const run of tr.runs) {
-          centreLine(g, tr, run);
-          g.strokeStyle = `rgba(0,0,0,${a})`;
-          g.lineWidth = tr.pts[run.from].w * 2 + extra;
-          g.stroke();
-        }
-      }
-      g.restore();
-      }
       for (const run of tr.runs) {
         const fn = RUN_ART[run.surf] || RUN_ART.desk;
         g.save();
@@ -1715,186 +1483,6 @@ import { expose } from '../lib/debug.js';
     stand(art.flags, -(p.w + 42), 0.58);
   }
 
-  // ---------- drawing a car ----------
-
-  function drawCar(g, car, t) {
-    const col = COLOURS[car.colour] || COLOURS.red;
-    const lift = 1 + car.z * 0.0042;
-    const L = CAR_LEN * lift, W = CAR_WID * lift;
-
-    // shadow — further out and softer the higher the car is
-    g.save();
-    g.translate(car.x + 4 + car.z * 0.11, car.y + 7 + car.z * 0.16);
-    g.rotate(car.ang);
-    g.fillStyle = `rgba(28,20,12,${clamp(0.34 - car.z * 0.0011, 0.08, 0.34)})`;
-    roundRect(g, -L / 2, -W / 2, L, W, 8);
-    g.fill();
-    g.restore();
-
-    // near flat out, streaks of air peel off the back corners
-    const sp = Math.hypot(car.vx, car.vy);
-    const flat = clamp((sp / (car.topSpeed || 1) - 0.72) * 3.5, 0, 1);
-    if (flat > 0) {
-      g.save();
-      g.translate(car.x, car.y);
-      g.rotate(car.ang);
-      g.lineCap = 'round';
-      for (const oy of [-CAR_WID / 2 + 2, CAR_WID / 2 - 2]) {
-        const len = 22 + 34 * flat + Math.sin(t * 31 + oy) * 5;
-        const st = g.createLinearGradient(-CAR_LEN / 2, 0, -CAR_LEN / 2 - len, 0);
-        st.addColorStop(0, `rgba(255,255,255,${0.5 * flat})`);
-        st.addColorStop(1, 'rgba(255,255,255,0)');
-        g.strokeStyle = st;
-        g.lineWidth = 2;
-        g.beginPath();
-        g.moveTo(-CAR_LEN / 2, oy);
-        g.lineTo(-CAR_LEN / 2 - len, oy);
-        g.stroke();
-      }
-      g.restore();
-    }
-
-    g.save();
-    g.translate(car.x, car.y);
-    g.rotate(car.ang);
-    g.scale(lift, lift);
-
-    // wheels first, so the body overlaps them
-    const steerVis = car.steer * 0.45;
-    g.fillStyle = '#25262a';
-    for (const [ox, oy, turn] of [[13, -13, 1], [13, 13, 1], [-13, -13, 0], [-13, 13, 0]]) {
-      g.save();
-      g.translate(ox, oy);
-      if (turn) g.rotate(steerVis);
-      roundRect(g, -7.5, -3.6, 15, 7.2, 2.6);
-      g.fill();
-      g.restore();
-    }
-
-    // body
-    const body = g.createLinearGradient(0, -CAR_WID / 2, 0, CAR_WID / 2);
-    body.addColorStop(0, col.light);
-    body.addColorStop(0.45, col.body);
-    body.addColorStop(1, col.dark);
-    g.fillStyle = body;
-    carShell(g);
-    g.fill();
-    g.strokeStyle = 'rgba(20,14,10,0.55)';
-    g.lineWidth = 1.6;
-    g.stroke();
-
-    // a stripe down the middle, because they all have one
-    g.fillStyle = 'rgba(255,255,255,0.55)';
-    g.fillRect(-CAR_LEN / 2 + 5, -2.4, CAR_LEN - 12, 4.8);
-
-    // and a rear wing on two struts
-    g.fillStyle = '#2a2b30';
-    g.fillRect(-CAR_LEN / 2 + 3, -6, 4, 2.4);
-    g.fillRect(-CAR_LEN / 2 + 3, 3.6, 4, 2.4);
-    g.fillStyle = col.dark;
-    roundRect(g, -CAR_LEN / 2 - 2, -CAR_WID / 2 + 1, 6, CAR_WID - 2, 2);
-    g.fill();
-    g.fillStyle = 'rgba(255,255,255,0.35)';
-    g.fillRect(-CAR_LEN / 2 - 1, -CAR_WID / 2 + 2.5, 1.6, CAR_WID - 5);
-
-    // cabin
-    g.fillStyle = 'rgba(28,38,52,0.85)';
-    roundRect(g, -8, -8.5, 17, 17, 5);
-    g.fill();
-    g.fillStyle = 'rgba(150,200,235,0.75)';
-    roundRect(g, 3, -7.5, 5.5, 15, 2.5);
-    g.fill();
-
-    // lights
-    g.fillStyle = '#fff3cf';
-    roundRect(g, CAR_LEN / 2 - 5.5, -9.5, 3.4, 4.4, 1.4);
-    g.fill();
-    roundRect(g, CAR_LEN / 2 - 5.5, 5.1, 3.4, 4.4, 1.4);
-    g.fill();
-    g.fillStyle = car.brake > 0.1 ? '#ff5540' : '#a8342a';
-    roundRect(g, -CAR_LEN / 2 + 1.6, -9, 2.6, 4, 1.2);
-    g.fill();
-    roundRect(g, -CAR_LEN / 2 + 1.6, 5, 2.6, 4, 1.2);
-    g.fill();
-
-    // gloss
-    g.fillStyle = 'rgba(255,255,255,0.20)';
-    g.beginPath();
-    g.ellipse(2, -8, 15, 3.6, 0, 0, TAU);
-    g.fill();
-
-    g.restore();
-
-    // the tow, and what you do with it
-    if (car.boost > 0) {
-      const a = clamp(car.boost / BOOST_TIME, 0, 1);
-      g.save();
-      g.translate(car.x, car.y);
-      g.rotate(car.ang);
-      const fl = g.createLinearGradient(-22, 0, -76, 0);
-      fl.addColorStop(0, hexA(col.trail, 0.75 * a));
-      fl.addColorStop(1, hexA(col.trail, 0));
-      g.fillStyle = fl;
-      g.beginPath();
-      g.moveTo(-22, -9);
-      g.lineTo(-30 - 46 * a, -3 + Math.sin(t * 40) * 2);
-      g.lineTo(-30 - 46 * a, 3 + Math.sin(t * 37) * 2);
-      g.lineTo(-22, 9);
-      g.closePath();
-      g.fill();
-      // and fire out of both pipes: orange, then yellow, then a white-hot core
-      for (const oy of [-6, 6]) {
-        const f = (0.78 + 0.22 * Math.sin(t * 53 + oy * 3)) * (0.55 + 0.45 * a);
-        const x0 = -CAR_LEN / 2 - 1;
-        for (const [len, half, colour] of [[30, 5, '#ff7a22'], [19, 3.4, '#ffd54a'], [9, 1.8, '#fffbe6']]) {
-          g.fillStyle = colour;
-          g.beginPath();
-          g.moveTo(x0, oy - half);
-          g.quadraticCurveTo(x0 - len * f * 0.6, oy - half * 0.9, x0 - len * f, oy + Math.sin(t * 47 + oy) * 1.2);
-          g.quadraticCurveTo(x0 - len * f * 0.6, oy + half * 0.9, x0, oy + half);
-          g.closePath();
-          g.fill();
-        }
-      }
-      g.restore();
-    } else if (car.tow > 0.15) {
-      g.save();
-      g.globalAlpha = car.tow * 0.35;
-      g.strokeStyle = '#bfe8ff';
-      g.lineWidth = 2;
-      g.beginPath();
-      g.moveTo(car.x, car.y);
-      g.lineTo(car.x - Math.cos(car.ang) * 26, car.y - Math.sin(car.ang) * 26);
-      g.stroke();
-      g.restore();
-    }
-
-    // a ring under the player's car so it is never lost in the clutter
-    if (car.isPlayer) {
-      g.save();
-      g.strokeStyle = 'rgba(255,255,255,0.5)';
-      g.lineWidth = 2;
-      g.beginPath();
-      g.ellipse(car.x, car.y + 12, 22, 9, 0, 0, TAU);
-      g.stroke();
-      g.restore();
-    }
-  }
-
-  function carShell(g) {
-    const L = CAR_LEN / 2, W = CAR_WID / 2;
-    g.beginPath();
-    g.moveTo(L - 3, -W + 2);
-    g.quadraticCurveTo(L, -W + 1, L, -W + 5);
-    g.lineTo(L, W - 5);
-    g.quadraticCurveTo(L, W - 1, L - 3, W - 2);
-    g.lineTo(-L + 4, W);
-    g.quadraticCurveTo(-L, W, -L, W - 4);
-    g.lineTo(-L, -W + 4);
-    g.quadraticCurveTo(-L, -W, -L + 4, -W);
-    g.closePath();
-  }
-
   function roundRect(g, x, y, w, h, r) {
     g.beginPath();
     g.moveTo(x + r, y);
@@ -1932,86 +1520,8 @@ import { expose } from '../lib/debug.js';
     const g = ctx;
     g.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
     g.clearRect(0, 0, view.w, view.h);
-    if (world) {
-      // the 3D scene draws everything on the desk; this canvas only keeps the overlays
-      world.render(state.paused ? 0 : dt, cam.k, t);
-      overlays(g);
-      return;
-    }
-
-    // The camera follows smoothly and never shakes. Shaking the whole desk on a
-    // bump was tried and it reads as a rendering glitch rather than an impact —
-    // the feedback belongs on the car: sparks, dust and a thud.
-    g.save();
-    g.translate(view.ox, view.oy);
-    g.scale(view.scale, view.scale);
-
-    if (state.bg) g.drawImage(state.bg.canvas, 0, 0);
-    if (state.marks) g.drawImage(state.marks.canvas, 0, 0);
-
-    // puffs of dust under the cars
-    for (const f of state.fx) {
-      if (f.kind === 'spark') continue;
-      const a = 1 - f.t / f.life;
-      g.globalAlpha = a * (f.kind === 'smoke' ? 0.34 : 0.5);
-      g.fillStyle = f.colour;
-      g.beginPath();
-      g.arc(f.x, f.y, f.r * (1 + (1 - a) * 0.8), 0, TAU);
-      g.fill();
-    }
-    g.globalAlpha = 1;
-
-    const cars = state.cars.slice().sort((a, b) => (a.z - b.z) || (a.y - b.y));
-    for (const car of cars) drawCar(g, car, t);
-
-    for (const f of state.fx) {
-      if (f.kind !== 'spark') continue;
-      g.globalAlpha = 1 - f.t / f.life;
-      g.fillStyle = f.colour;
-      g.beginPath();
-      g.arc(f.x, f.y, f.r, 0, TAU);
-      g.fill();
-    }
-    g.globalAlpha = 1;
-
-    drawGantries(g);
-
-    // Laying props out beside a track by typing coordinates is guesswork, so
-    // there is a switch that draws what the physics actually sees.
-    if (debug.show && state.track) {
-      const tr = state.track;
-      g.lineWidth = 2;
-      g.strokeStyle = 'rgba(255,60,60,0.75)';
-      for (const p of state.props) {
-        g.beginPath();
-        g.arc(p.x, p.y, p.r, 0, TAU);
-        g.stroke();
-      }
-      g.strokeStyle = 'rgba(80,255,120,0.8)';
-      for (const side of [-1, 1]) {
-        g.beginPath();
-        for (let i = 0; i <= tr.count; i++) {
-          const p = tr.pts[i % tr.count];
-          const x = p.x + p.nx * p.w * side, y = p.y + p.ny * p.w * side;
-          if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
-        }
-        g.stroke();
-      }
-    }
-
-    // a caret over each rival so the standings can be read on the desk too
-    for (const car of state.cars) {
-      if (car.isPlayer) continue;
-      g.fillStyle = hexA(COLOURS[car.colour].body, 0.9);
-      g.beginPath();
-      g.moveTo(car.x, car.y - 26 - car.z * 0.12);
-      g.lineTo(car.x - 5, car.y - 34 - car.z * 0.12);
-      g.lineTo(car.x + 5, car.y - 34 - car.z * 0.12);
-      g.closePath();
-      g.fill();
-    }
-
-    g.restore();
+    // the 3D scene draws everything on the desk; this canvas only keeps the overlays
+    world.render(state.paused ? 0 : dt, cam.k, t);
     overlays(g);
   }
 
@@ -2525,25 +2035,20 @@ import { expose } from '../lib/debug.js';
 
   // ---------- boot ----------
 
+  // the scene first: every track is baked for it, the menu's preview included
+  try {
+    world = await createWorld3d({
+      host: $('#arena'), before: canvas,
+      sim: { state, COLOURS, DESK_W, DESK_H, SURF, TAU, PROP_KINDS: racers.PROP_KINDS, UNDER_R: racers.UNDER_R, supports: racers.supports, propPoses: racers.propPoses, trackProps },
+    });
+  } catch (e) {
+    $('#loading').hidden = false;
+    $('#loading').textContent = 'Toy Racers needs WebGL, and this browser could not start it.';
+    throw e;
+  }
   fitCanvas();
   renderMenu();
   requestAnimationFrame(frame);
-
-  // The 3D scene loads behind the flat desk, which draws until it is ready; then the
-  // track on the desk is baked again for it.
-  if (WANT_3D) {
-    import('./view3d.js').then(async (mod) => {
-      w3 = mod;
-      world = await mod.createWorld3d({
-        host: $('#arena'), before: canvas,
-        sim: { state, COLOURS, DESK_W, DESK_H, SURF, TAU, PROP_KINDS: racers.PROP_KINDS, UNDER_R: racers.UNDER_R, supports: racers.supports, propPoses: racers.propPoses, trackProps },
-      });
-      $('#arena').classList.add('is-3d');
-      fitCanvas();
-      if (state.track) bakeScene(state.track);
-      if (state.marks) world.setMarks(state.marks.canvas);
-    }).catch((e) => { console.error('3D view failed, staying flat', e); world = null; });
-  }
 
   // the picked track's theme first, then the rest one after another, so the
   // menu's cards fill in without the first race waiting behind all of them
@@ -2557,8 +2062,8 @@ import { expose } from '../lib/debug.js';
 
   expose('__toyRacers', {
     sim: racers, seedDice: racers.seedDice,
-    state, TRACKS, THEMES, COLOURS, SURF, debug, cam, view, trackProps, loadTheme,
-    get world3d() { return world; },
+    state, TRACKS, THEMES, COLOURS, SURF, cam, view, trackProps, loadTheme,
+    world3d: world,
     get cars() { return state.cars; },
     get track() { return state.track; },
     get player() { return state.player; },

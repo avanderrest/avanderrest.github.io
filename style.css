@@ -6,7 +6,7 @@
    (wall/planner.css) and the two toys (wall/toys.css), which keep their own stylesheets.
    Palette and type below; every size is checked to fit two screen heights by
    test/wall/rows.js. */
-@import url("https://fonts.googleapis.com/css2?family=Caveat:wght@400..700&family=DM+Sans:opsz,wght@9..40,400..700&family=Fraunces:ital,opsz,wght@1,9..144,800&family=Fredoka:wght@500;600;700&family=Pixelify+Sans:wght@600&family=Patrick+Hand&family=Lilita+One&family=Archivo+Black&family=Space+Grotesk:wght@500;700&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Caveat:wght@400..700&family=DM+Sans:opsz,wght@9..40,400..700&family=Fredoka:wght@500;600;700&family=Archivo+Black&family=Space+Grotesk:wght@500;700&display=swap");
 
 *,
 *::before,
@@ -32,28 +32,19 @@ body {
   --sb-butter: #ffeea0;
   --sb-peach: #ffd2b0;
   --sb-round: "Fredoka", "DM Sans", system-ui, sans-serif;
-  --sb-hand: "Caveat", "Patrick Hand", cursive;
+  --sb-hand: "Caveat", cursive;
   --sb-sans: "DM Sans", system-ui, sans-serif;
   --sb-line: 2px solid var(--sb-ink);
   --sb-shadow: 3px 4px 0 rgba(58, 46, 79, 0.55);
   --sb-soft: 0 10px 24px -10px rgba(58, 46, 79, 0.45);
   --sb-gap: clamp(16px, 2vw, 30px);
   --sb-side: clamp(250px, 20vw, 280px);
-  background: #d9c9fb;
 }
 
 body {
   color: var(--sb-ink);
   font-family: var(--sb-sans);
   line-height: 1.4;
-  background-color: #d9c9fb;
-  background-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Crect x='11' y='11' width='2' height='2' fill='%23ffffff' fill-opacity='.4'/%3E%3C/svg%3E"),
-    radial-gradient(ellipse 50% 30% at 10% 6%, rgba(255, 196, 218, 0.9), transparent 70%),
-    radial-gradient(ellipse 45% 30% at 92% 4%, rgba(185, 220, 255, 0.9), transparent 70%),
-    radial-gradient(ellipse 55% 30% at 82% 62%, rgba(255, 210, 176, 0.85), transparent 70%),
-    radial-gradient(ellipse 50% 30% at 12% 80%, rgba(189, 238, 211, 0.85), transparent 70%),
-    linear-gradient(170deg, #e3d6fc 0%, #d4c4f4 55%, #f0d2e8 100%);
 }
 
 .sb-page a { color: inherit; text-decoration: none; }
@@ -109,13 +100,6 @@ figure { margin: 0; }
   transform: translateY(var(--y)) rotate(var(--r));
 }
 
-.sb-f-fre { font: 700 1em/1 var(--sb-round); }
-.sb-f-pix { font: 600 0.92em/1 "Pixelify Sans", monospace; }
-.sb-f-cav { font: 700 1.12em/0.9 var(--sb-hand); }
-.sb-f-fra { font: 800 0.96em/1 "Fraunces", Georgia, serif; font-style: italic; }
-.sb-f-pat { font: 400 1.04em/1 "Patrick Hand", cursive; }
-.sb-f-lil { font: 400 0.98em/1 "Lilita One", var(--sb-round); }
-
 .sb-links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
 
 .sb-stamp {
@@ -137,20 +121,7 @@ figure { margin: 0; }
 .sb-stamp .ab-glyph { fill: var(--tint); }
 .sb-stamp .ab-glyph-line { fill: none; stroke: var(--tint); stroke-width: 1.3; }
 
-.sb-flower {
-  position: absolute;
-  right: 3%;
-  bottom: 8px;
-  width: clamp(44px, 5vw, 70px);
-  fill: var(--sb-pink);
-  stroke: var(--sb-ink);
-  stroke-width: 2;
-  animation: sb-spin 40s linear infinite;
-}
-
-.sb-flower circle { fill: var(--sb-butter); }
-
-@keyframes sb-spin { to { transform: rotate(360deg); } }
+.sb-flower { display: none; }
 
 /* ---------- rows ---------- */
 .sb-shelves { grid-area: shelves; min-width: 0; }
@@ -257,39 +228,6 @@ a.sb-play:focus-visible { transform: rotate(0deg) translateY(-3px); }
 .sb-print { display: block; height: calc(var(--sb-ph, 124px) * var(--fit, 1)); overflow: hidden; }
 .sb-print img { display: block; width: 100%; height: 100%; object-fit: cover; }
 
-/* tape and clips */
-.sb-today::before,
-.sb-play::before,
-.sb-tape::before {
-  content: "";
-  position: absolute;
-  top: -11px;
-  left: 50%;
-  width: 92px;
-  height: 22px;
-  margin-left: -46px;
-  background: rgba(255, 196, 218, 0.8);
-  background-image: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.35) 0 4px, transparent 4px 9px);
-  transform: rotate(var(--tape, -4deg));
-  z-index: 2;
-}
-
-.sb-play:nth-child(even)::before { background-color: rgba(189, 238, 211, 0.85); }
-.sb-play::before { width: 70px; margin-left: -35px; }
-.sb-tape::before { width: 56px; margin-left: -28px; background-color: color-mix(in srgb, var(--tint) 85%, transparent); }
-
-.sb-clip::before {
-  content: "";
-  position: absolute;
-  top: -14px;
-  left: 22%;
-  width: 12px;
-  height: 34px;
-  border: 3px solid #9b8fb5;
-  border-radius: 8px;
-  z-index: 2;
-}
-
 /* ---------- the forecast, taped in; it stays in view down the rows ---------- */
 .sb-side { grid-area: side; position: sticky; top: 18px; }
 .sb-side-sad { display: flex; justify-content: center; margin-top: 26px; }
@@ -307,15 +245,12 @@ a.sb-play:focus-visible { transform: rotate(0deg) translateY(-3px); }
   transform: rotate(1.2deg);
 }
 
-.sb-today::before { background-color: rgba(185, 220, 255, 0.85); --tape: 3deg; }
-
 .sb-foot { margin-top: 30px; text-align: center; font: 0.82rem var(--sb-sans); color: var(--sb-ink-soft); }
 .sb-foot a { color: var(--sb-ink); border-bottom: 2px solid var(--sb-pink); margin-left: 6px; }
 
 /* ---------- narrower ---------- */
 @media (max-width: 1099px) {
   :root { --sb-side: 250px; --sb-card: 176px; --sb-play: 210px; --sb-ph: 112px; }
-  .sb-flower { display: none; }
   .sb-side-sad .sb-play { width: 72%; }
 }
 
@@ -347,7 +282,6 @@ a.sb-play:focus-visible { transform: rotate(0deg) translateY(-3px); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sb-flower { animation: none; }
   .sb-photo,
   .sb-play { transition: none; }
 }
@@ -420,7 +354,7 @@ a.gm-postcard { color: var(--sb-ink); text-decoration: none; }
 
 /* ---------- the look: a risograph print on a heather page ----------
    Amber's pick of 2026-12-04 ("Heather, peach inks"), chosen from a run of style variants.
-   It restyles the scrapbook above rather than replacing it: cream letters with a berry
+   It restyles the scrapbook above (the pastel tape, clips and flower are gone): cream letters with a berry
    misprint, peach and pink inks for the cards' offset shadows and the buttons, grainy
    paper, no tape, clips or flower. Every colour is one of the variables below.
 
@@ -474,8 +408,6 @@ body {
 .sb-page .sb-stamp:nth-child(2) { --tint: var(--rz-c); background: var(--rz-c); box-shadow: 4px 4px 0 var(--rz-a); }
 .sb-page .sb-stamp:hover { box-shadow: 6px 6px 0 var(--rz-a); }
 
-.sb-flower { display: none; }
-
 .sb-h {
   width: fit-content; padding: 0 6px;
   font: 400 clamp(1.4rem, 2vw, 1.9rem)/1.1 "Archivo Black", sans-serif;
@@ -494,8 +426,7 @@ body {
 .sb-photo:nth-child(odd) { box-shadow: 5px 5px 0 var(--rz-b); }
 .sb-photo:nth-child(3n) { box-shadow: 5px 5px 0 var(--rz-c); }
 
-/* no tape or paper clips: the offset shadows hold the cards */
-.sb-today::before, .sb-play::before, .sb-tape::before, .sb-clip::before,
+/* no tape on the forecast's picture: the offset shadows hold the cards */
 .pd-pic-wrap::before, .pd-pic-wrap::after { display: none; }
 
 .sb-foot { font-family: "Space Grotesk", sans-serif; color: var(--rz-text); }

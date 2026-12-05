@@ -26,12 +26,13 @@ main.js             the front page's behaviour: the row arrows, and mounting the
 wall/tiles.json     what is on the front page, one entry per line
 wall/forecast.*     the paper-doll forecast
 wall/planner.*      the notebook planner ("Make plans")
-wall/toys.*         Paper Garden and Pond Light
+wall/toys*.*        the toys drawn live on the page (Paper Garden, Pond Light, …)
 <slug>/             one project per folder
 images/thumbs/      each project's picture (760x475 JPEG), shown as a postcard
 images/posters/     3:4 portrait posters of the games (tools/posters/); the postcards show their tops
 images/journal/     the photographs on the front page
 lib/                the modules every project shares
+vendor/three/       three.js, one copy for every 3D game (each maps it with an import map)
 test/               the local test runner
 tools/              the workbench scripts
 ideas/              notes and plans          (local only, not in the repo)
@@ -46,16 +47,16 @@ serves loads them.
 Every folder is named after its game's display name, so the folder and its name on the
 front page agree. The game folders:
 
-`backing-band`, `blackout`, `creator-rooms`, `donut-works`, `hearthvale`, `hollowmarch`,
-`image-studio`, `lantern-deep`, `letters-to-ashfield`, `machine-imaginaire`, `marble-run`,
-`my-little-kitchen`, `neon-roll`, `physics-playground`, `pocket-express`, `pocket-pal`, `route-builder`,
-`the-wizards-muddle`, `tithe`, `toy-racers`, `glowbound`,
+`backing-band`, `blackout`, `creator-rooms`, `donut-works`, `glowbound`, `hearthvale`,
+`hollowmarch`, `lantern-deep`, `letters-to-ashfield`, `marble-run`, `neon-roll`,
+`pocket-express`, `reedwater`, `the-garden-shed`, `the-wizards-muddle`, `toy-racers`,
 `willow-mere`, `wizz-delivery`
 
-Plus `photo-splats/`, the photo gallery.
+Plus three tools: `photo-splats/` (photos you can turn round in 3D), `machine-imaginaire/`
+(pictures drawn by rules) and `image-studio/` (restyle a photo).
 
 The front page is a scrapbook: under **Games**, a row of game postcards and a row of toys
-and tools (Paper Garden, Pond Light, Photo Splats, Machine Imaginaire, Image Studio); under
+and tools (toys drawn live on the page, then Photo Splats, Machine Imaginaire, Image Studio); under
 **Photos**, four rows of photographs grouped by what they show; on the right, the forecast,
 the planner and Sad Flower's clip. It fits in two screen heights, on a desktop and a phone.
 

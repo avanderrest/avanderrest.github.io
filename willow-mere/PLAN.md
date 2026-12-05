@@ -62,7 +62,7 @@ reachable set. Streams: `lake`, `litter`, `young`, `friends` in the sim; `decor`
 
 ## Art bible
 
-3D since 2026-12-03 (three.js, vendored in `vendor/three/`); the flat canvas painter it
+3D since 2026-12-03 (three.js, from the shared `../vendor/three/`); the flat canvas painter it
 replaced is in git history. The sim did not change.
 
 - **Projection:** a perspective camera (38° FOV) looking down at 54° from the south, so

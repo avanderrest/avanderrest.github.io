@@ -54,7 +54,7 @@ const SHOTS_ONLY = process.argv.includes('--shots');
 const SHOT_DIR = path.join(__dirname, '_shots');
 const urlFor = (slug) => (slug === 'wall' ? '/' : `/${slug}/`);
 // The page the in-page cases run in. A suite can name a lighter one in test/<slug>/host.txt
-// (a query such as ?2d), so a heavy default view does not slow the frames its cases count;
+// (a query such as ?lite), so a heavy default view does not slow the frames its cases count;
 // the screenshots still take the plain page.
 const hostFor = (slug) => {
   const f = path.join(__dirname, slug, 'host.txt');
@@ -82,8 +82,7 @@ const CHROMES = [
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Each subfolder of test/ is a project, and its name is the folder it exercises.
-// A leading underscore means "not a suite" — see test/_salvage/, which holds old
-// scratchpad scripts that are not cases and must not be evaluated in a page.
+// A leading underscore means "not a suite" (test/_shots/ holds the screenshots).
 function suites() {
   return fs.readdirSync(__dirname, { withFileTypes: true })
     .filter((d) => d.isDirectory() && !d.name.startsWith('.') && !d.name.startsWith('_'))

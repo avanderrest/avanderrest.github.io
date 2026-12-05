@@ -1,4 +1,4 @@
-/* Toy Racers: the race in 3D, the way the game is drawn (the flat top-down desk only under ?2d).
+/* Toy Racers: the race in 3D, the only way the game is drawn.
 
    view.js bakes two pictures: the floor (the ground and the flat things on it) and the track
    (the toy track, puddles, start line), both lit by the theme's lamp. The floor is laid down

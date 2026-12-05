@@ -12,7 +12,7 @@ import {
   EDGE_TOOLS, specOf, nameOf, costText, footprint, frontDoor, edgeCells, sideAngle,
 } from './pieces.js';
 import * as MD from './models.js';
-import { store, setting } from '../lib/save.js';
+import { store, setting, legacyFlag } from '../lib/save.js';
 import { readSeed, writeSeed } from '../lib/seed.js';
 import { newSeed } from '../lib/rng.js';
 import { createAudio } from '../lib/audio.js';
@@ -23,6 +23,7 @@ import { frameLoop } from '../lib/loop.js';
 const SAVE = store('hearthvale-save-v1');
 const SPEEDS = [1, 2, 4];
 const SPEED_PREF = setting('hearthvale-speed', 0);
+const SEEN = legacyFlag('hearthvale-seen', false);   // the bare '1' it has always been
 const ICONS = {
   bedroom: '🛏️', dining: '🍽️', parlour: '🛋️', kitchen: '🍲', well: '🪣', barn: '🏚️', woodcutter: '🪓', mason: '⛏️',
   forester: '🌱', bakery: '🍞', forge: '⚒️', laundry: '🧺', weaver: '🧶', field: '🌾', coop: '🐔', pen: '🐑', paddock: '🐄',
@@ -1015,7 +1016,7 @@ if (saved && saved.v === 1 && (urlSeed == null || urlSeed === saved.seed) && w.r
   if (first) { cam.tx = first.x; cam.tz = first.z; }
 } else {
   newValley(urlSeed != null ? urlSeed : newSeed());
-  if (!localStorage.getItem('hearthvale-seen')) { try { localStorage.setItem('hearthvale-seen', '1'); } catch (e) { /* private mode */ } }
+  if (!SEEN.get()) SEEN.set(true);
 }
 renderItems();
 const loop = frameLoop(frame);

@@ -61,20 +61,9 @@ the corner.
 
 ## Art bible
 
-- **Projection:** top-down, 44 px tiles. Her painted building sheets (`assets/buildings/`)
-  for houses, rows, blocks, gardens, trees and the restaurants; streets drawn as curves.
-- **Signs:** two restaurants have painted fronts; the other six get a board drawn in code,
-  and all eight a dish badge (see ASSETS.md).
-- **HUD:** warm brown wood and cream card; Sour Gummy for signs, Nunito for text.
-- **After her mock-up** (`images/minigames/new/Gemini_Generated_Image_i5o4mfi5o4mfi5o4.jpg`,
-  2026-10-14): the camera sits closer (`viewZoom`, 1.3x the sprites' native size, 1.1x on a
-  phone); yellow centre dashes and a white edge line inside each kerb; every restaurant has her
-  orange pin with its dish and its name in white over it, the offer bubble beside the pin; the
-  drop you are following gets a red crosshair. Not taken from the mock-up: bigger houses (her
-  sheets are painted for one tile each) and lane arrows.
-
-- **The 3D town** (built 2026-11-15 behind `?3d`; **the only view since 2026-12-03**, the
-  2D/3D switch removed at her request; `?2d` still opens the painted town, for tests): Kenney's CC0
+- **The town is 3D, and only 3D** (built 2026-11-15 behind `?3d`; the only view since
+  2026-12-03; the painted top-down town that `?2d` still opened for the tests was deleted
+  2026-12-05, with the sprites only it used): Kenney's CC0
   city and car kits (see ASSETS.md) stood on a ground that `bakeGround()` lays
   flat as one picture. **2D art only where it is flat**: the bake is tarmac, kerbs, lines,
   paving, ponds and smooth lawn. Her back-garden plots are gone from it (her call,
@@ -83,6 +72,11 @@ the corner.
   things standing on it as models built from primitives. The painted roundabout picture is
   left out too, since its tree is a model. Pins, bubbles, the route and the minimap stay 2D:
   they are markers, not things in the town.
+- **HUD:** warm brown wood and cream card; Sour Gummy for signs, Nunito for text.
+- **After her mock-up** (`images/minigames/new/Gemini_Generated_Image_i5o4mfi5o4mfi5o4.jpg`,
+  2026-10-14): yellow centre dashes and a white edge line inside each kerb; every restaurant
+  has her orange pin with its dish and its name in white over it, the offer bubble beside the
+  pin; the drop you are following gets a red crosshair. Not taken from the mock-up: lane arrows.
 - **Between the roads** (`outskirts.js`, 3D only): a band of back gardens behind every
   house (mown stripes, a patio, a shed or greenhouse or flowers, a fence or hedge where
   they end, low fences between neighbours), and in the middle of each block lawn, meadow
@@ -95,10 +89,11 @@ the corner.
   with trees, farms with barns. Scenery only: the sim, the player and the traffic keep to
   the map, so a car leaving by a road still vanishes at the edge. Houses keep their kit shapes but take one of seven roof-and-wall coats.
   The sun is warm and from the upper left, with real shadows; a pale sky fog hides the
-  world's edge. Two cameras: **Above** (high, looking a little forward, like the painted
-  view) and **Behind** the car (C or the button). Pins, bubbles, the route and the drop
-  crosshair are the same painters as the 2D game, drawn on the 2D canvas over the 3D one at
-  the points the 3D camera projects to.
+  world's edge. Two cameras: **Above** (high, looking a little forward) and **Behind** the car (C or
+  the button). Pins, bubbles and the drop crosshair are painted on a 2D canvas over the
+  WebGL one, at the points the 3D camera projects to; the route is a ribbon in the scene.
+  The shift's clock waits until the models are in ("Building the town…"); if WebGL will not
+  start, a toast says so and there is no town to drive.
 
 ## Open questions
 
@@ -120,8 +115,10 @@ the corner.
   the car, orders and the shift clock. No page access. `wz.step(dt)` runs it; `wz.input`
   is what the driver is pressing; `wz.G` is the shift. Without `map` it builds Wizzby;
   with one it builds that level (see `level.js`).
-- `view.js`: painting the town, the cars, markers, minimap, the order board and bag, keys
-  and the touch pad, toasts, the summary, and the save (`dash-save-v1`: best shift and
+- `view.js`: the baked street surface (`bakeGround()`: tarmac, kerbs and lines as curves,
+  lawn, the ponds and green, the courts' floors, stop lines), the lot plan, props and kerb
+  offsets view3d.js stands things on, the pins and bubbles over the 3D canvas, the minimap,
+  the order board and bag, keys and the touch pad, toasts, the summary, and the save (`dash-save-v1`: best shift and
   tallies only). `?level=draft` or `?level=<base64>` plays a level of your own, and falls
   back to Wizzby if the level is not complete.
 - `level.js`: a level as data — roads, grounds, buildings, trees, delivery houses,
@@ -146,14 +143,17 @@ the corner.
   Delete; the tool palette keeps to tools.
 - `outskirts.js`: the gardens and copses in the blocks, and the country round the town,
   built once by `view3d.js` (`surroundings()` -> `fillBlocks`, `paintBlocks`, `buildCountry`).
-- `view3d.js`: the 3D town, loaded by `view.js` unless the link says `?2d` (and the painted
-  town stays up if WebGL will not start). `createWorld3d()` builds the
+- `view3d.js`: the 3D town, always loaded by `view.js`. `createWorld3d()` builds the
   scene from the sim and view.js's own lot plan, props and kerb offsets, and returns
   `render(dt, focus, now)`, `project(x, height, y)` and the camera switch. The camera choice is
   saved under `wizz-camera-v1`.
 - Debug handle `window.__wizz` (also `window.__game`); `__wizz.world3d()` is the 3D town.
-- Tests: `bot.node.js` (two full shifts driven through the real car), `save.node.js`
-  (the shift's lifecycle and the pause) and `custom.node.js` (a level round-trips through
-  the share link and drives) in Node; ten in-page cases (`three-d.js` loads the 3D town in a frame; the traffic cases load `?2d`,
-  as does the suite's own page via `test/wizz-delivery/host.txt`, because they count frames
-  and the 3D town in software GL slows them past their limits).
+- Tests: in Node on `sim.js`, `bot.node.js` (full shifts driven through the real car),
+  `save.node.js` (the shift's lifecycle and the pause), `custom.node.js` (a level
+  round-trips through the share link and drives), `bump.node.js`, and the town and traffic
+  cases that used to run in the painted page under `?2d` (moved 2026-12-05, since they read
+  the rules and not the screen): `maps` (one road network, roundabout laps, signal phasing,
+  keeping left), `route`, `pace`, `signals`, `swerve`, `junctions`, `giveway`, the traffic
+  ones over three sets of dice at 60 steps a second. In the page: `three-d.js` (the models,
+  pixels, pins, the camera), `city.js` (marker art, trees, estate roads, the hash),
+  `keys.js`, `touch-controls.js` and `touch-slide.js`.
