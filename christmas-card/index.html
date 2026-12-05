@@ -50,37 +50,47 @@
         <button type="button" class="tool" id="sel-flip">&#8646; Flip</button>
         <button type="button" class="tool danger" id="sel-remove">&#10005; Remove</button>
       </div>
-      <p class="hint" id="hint"></p>
     </section>
 
-    <section class="tools">
+    <!-- folding sections, one open at a time (details name="tools"), so it all fits a screen -->
+    <section class="tools" id="tools">
       <div id="tools-front">
-        <h2>Scene</h2>
-        <div class="row" id="scenes"></div>
-        <div class="row"><button type="button" class="tool" id="btn-shuffle">&#10227; Rearrange</button></div>
-        <h2>Sky</h2>
-        <div class="row" id="skies"></div>
-        <h2>Snow</h2>
-        <div class="row" id="snows"></div>
-        <h2>Stickers</h2>
-        <div class="stickers" id="stickers"></div>
+        <details class="sec" name="tools">
+          <summary>Scene</summary>
+          <div class="row" id="scenes"></div>
+          <div class="row"><button type="button" class="tool" id="btn-shuffle">&#10227; Rearrange</button></div>
+        </details>
+        <details class="sec" name="tools">
+          <summary>Sky and snow</summary>
+          <div class="row" id="skies"></div>
+          <div class="row" id="snows"></div>
+        </details>
+        <details class="sec" name="tools" open>
+          <summary>Stickers</summary>
+          <div class="row sticker-tabs" id="sticker-tabs"></div>
+          <div class="stickers" id="stickers"></div>
+        </details>
       </div>
 
       <div id="tools-inside" hidden>
-        <label class="field">To <input id="in-to" type="text" autocomplete="off" placeholder="Their name" /></label>
-        <label class="field">Message
-          <textarea id="in-msg" rows="5"></textarea>
-          <span class="count" id="msg-count"></span>
-        </label>
-        <label class="field">From <input id="in-from" type="text" autocomplete="off" placeholder="Your name" /></label>
-        <h2>Lettering</h2>
-        <div class="row" id="fonts"></div>
-        <h2>Ink</h2>
-        <div class="row" id="inks"></div>
+        <details class="sec" name="tools" open>
+          <summary>Message</summary>
+          <label class="field">To <input id="in-to" type="text" autocomplete="off" placeholder="Their name" /></label>
+          <label class="field">Message
+            <textarea id="in-msg" rows="4"></textarea>
+            <span class="count" id="msg-count"></span>
+          </label>
+          <label class="field">From <input id="in-from" type="text" autocomplete="off" placeholder="Your name" /></label>
+        </details>
+        <details class="sec" name="tools">
+          <summary>Lettering and ink</summary>
+          <div class="row" id="fonts"></div>
+          <div class="row" id="inks"></div>
+        </details>
       </div>
 
-      <div class="send">
-        <h2>Send it</h2>
+      <details class="sec send" name="tools" id="send">
+        <summary>Send it</summary>
         <div class="row">
           <button type="button" class="big" id="btn-copy">Copy link</button>
           <button type="button" class="big" id="btn-share" hidden>Share link&hellip;</button>
@@ -102,7 +112,7 @@
           </div>
         </div>
         <div class="row"><button type="button" class="tool quiet" id="btn-start-over">Start a new card</button></div>
-      </div>
+      </details>
     </section>
   </main>
 

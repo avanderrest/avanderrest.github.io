@@ -10,6 +10,7 @@
 import { ASPECT, STICKERS, INDOOR, hillY } from './sim.js';
 import { paintRoom, createFx, stepFx, drawFx, poke, shake, showoff } from './rooms.js';
 import { streamFor } from '../lib/rng.js';
+import { MORE } from './stickers.js';
 
 // ---------- constants ----------
 const TAU = Math.PI * 2;
@@ -354,11 +355,14 @@ const DRAW = {
   },
 };
 
+Object.assign(DRAW, MORE);
+
 export function drawSticker(x, s) {
   const d = STICKERS[s.k], h = d.h * s.s;
   x.save();
   x.translate(s.x, s.y);
-  x.scale(s.f ? -h : h, h);
+  // words read the right way round whichever way they face
+  x.scale(s.f && d.g !== 'words' ? -h : h, h);
   DRAW[s.k](x);
   x.restore();
 }

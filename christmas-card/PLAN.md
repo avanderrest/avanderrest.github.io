@@ -35,6 +35,10 @@ fire flaring, the globe shaken.
 - **A link is untrusted.** `decode()` clamps every field, drops unknown stickers and control
   characters, and refuses anything that is not a format-1 card. Text is only ever drawn on a
   canvas or set with `textContent`, never as HTML. A broken link opens the maker with a toast.
+- **Stickers are stored by their place in `STICKERS`**, so new ones are only ever appended
+  (`test/christmas-card/stickers.js` checks the first ten have not moved). 57 of them in six tabs:
+  Classics, Characters, Treats, Decorations, Toys & fun, Words. Words never mirror when
+  flipped; the Santa hat and antlers are for popping on other stickers.
 - **The guest's card never overwrites the maker's draft.** The draft is
   `christmas-card-draft-v1`, saved only from the maker.
 - **The video and the GIF play one film** (`FILM` in `view.js`): 3.6 s of the front with its
@@ -47,6 +51,10 @@ fire flaring, the globe shaken.
 - **Link previews are one picture for every card.** WhatsApp and Facebook read the `og:` tags in
   the HTML, and a static page cannot change them per card, so every link shows
   `images/thumbs/christmas-card.jpg` and "A Christmas card for you".
+
+- **The maker fits one screen on a computer.** The card is sized by the window's height, and the
+  panel beside it folds into sections (Scene, Sky and snow, Stickers; Message, Lettering and
+  ink; Send it), one open at a time. No hint text under the card.
 
 ## Art bible
 
@@ -73,9 +81,11 @@ card, a thin ink border, holly in two corners. Fonts: Caveat, Fraunces, DM Sans.
 - `rooms.js`: the indoor scenes' painting, and everything that moves when played with
   (`createFx`, `poke`, `shake`, `stepFx`, `drawFx`, `showoff`). The scenes' layouts and the tap
   tests (`hitAt`) are in `sim.js`, so the bot checks that every toy can be hit.
+- `stickers.js`: the 47 stickers after the first ten (characters, treats, decorations, toys,
+  words), drawn with `paper()` from `art.js`, which merges them into its own.
 - `gif.js`: an animated GIF encoder (median-cut palette, ordered dither, LZW).
 - `view.js`: the maker, the guest's envelope and card, sending, video and GIF.
 - Tests: `test/christmas-card/` (`save.node.js` link round trip and hostile links,
   `bot.node.js` 40 bot-made cards, aiming a tap at every toy in each, `send.js` link to envelope to Make your own plus the GIF read
   back by the browser, `video.js` the recording plays back at the right length, `play.js` every toy answers a tap in
-  the real page and in the guest's view).
+  the real page and in the guest's view, `stickers.js` every sticker draws and sits under its tab).

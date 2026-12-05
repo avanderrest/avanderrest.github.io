@@ -8,7 +8,7 @@
 
    The card's rules are in sim.js, its drawing in art.js, the GIF encoder in gif.js. */
 
-import { createCard, decode, ASPECT, SCENES, SKIES, STICKERS, MAX, FONTS, INKS } from './sim.js';
+import { createCard, decode, ASPECT, SCENES, SKIES, STICKERS, STICKER_GROUPS, MAX, FONTS, INKS } from './sim.js';
 import { createRenderer, stickerIcon, SKY, INK, FONT } from './art.js';
 import { encodeGif } from './gif.js';
 import { store } from '../lib/save.js';
@@ -177,17 +177,9 @@ function buildTools() {
   for (const b of $('fonts').children) b.style.fontFamily = `"${FONT[b.dataset.v]}"`;
   row($('inks'), INKS, () => '', 'swatch', (v) => maker.setInk(v));
   for (const b of $('inks').children) { b.style.setProperty('--sw', INK[b.dataset.v]); b.title = INK_LABEL[b.dataset.v]; b.setAttribute('aria-label', INK_LABEL[b.dataset.v]); }
-  // the sticker sheet
-  $('stickers').replaceChildren(...Object.keys(STICKERS).map((k) => {
-    const b = document.createElement('button');
-    b.type = 'button'; b.className = 'sticker'; b.title = STICKERS[k].label; b.setAttribute('aria-label', 'Add a ' + STICKERS[k].label.toLowerCase());
-    b.append(stickerIcon(k, 96));
-    b.addEventListener('click', () => {
-      if (maker.addSticker(k) < 0) toast(`That's the most a card can hold (${MAX.stickers})`);
-      showSide('front');
-    });
-    return b;
-  }));
+  // the sticker sheet: a tab per group, the group's stickers under it
+  row($('sticker-tabs'), Object.keys(STICKER_GROUPS), (g) => STICKER_GROUPS[g], 'chip', (g) => showStickers(g));
+  showStickers('classic');
   for (const f of ['to', 'msg', 'from']) {
     const el = $('in-' + f);
     el.maxLength = MAX[f] * 2;
@@ -202,7 +194,16 @@ function syncTools() {
   for (const f of ['to', 'msg', 'from']) { const el = $('in-' + f); if (document.activeElement !== el && el.value !== c[f]) el.value = c[f]; }
   $('msg-count').textContent = `${Array.from(c.msg).length} / ${MAX.msg}`;
   $('selbar').hidden = side !== 'front' || maker.selected < 0;
-  if (side === 'front') $('hint').textContent = `Play with it: ${PLAY[c.scene]}. Drag stickers about; tap one to size, flip or remove it.`;
+}
+
+// One folding section open at a time. details[name] does this in new browsers; this does it
+// in the rest, and opening one never leaves the panel empty.
+function openSection(d) { if (d) d.open = true; }
+for (const d of document.querySelectorAll('#tools details')) {
+  d.addEventListener('toggle', () => {
+    if (!d.open) return;
+    for (const o of document.querySelectorAll('#tools details[open]')) if (o !== d) o.open = false;
+  });
 }
 
 function showSide(s) {
@@ -211,9 +212,8 @@ function showSide(s) {
   $('tools-front').hidden = s !== 'front';
   $('tools-inside').hidden = s !== 'inside';
   if (s === 'inside') maker.select(-1);
-  $('hint').textContent = s === 'front'
-    ? `Play with it: ${PLAY[maker.card.scene]}. Drag stickers about; tap one to size, flip or remove it.`
-    : 'Write inside the card. It turns to this side when it is opened.';
+  // the side's first section opens, unless Send it is open
+  if (!$('send').open) { const first = $(s === 'front' ? 'tools-front' : 'tools-inside').querySelector('details[open]'); if (!first) openSection($(s === 'front' ? 'tools-front' : 'tools-inside').querySelector(s === 'front' ? 'details:last-of-type' : 'details')); }
   syncTools();
 }
 
@@ -338,9 +338,27 @@ function filmRenderer(card) {
     },
   };
 }
+// The sticker sheet shows one group at a time; its icons are drawn when the group is opened
+// (and again once the lettering's font has loaded, for the words).
+function showStickers(g) {
+  $('stickers').dataset.g = g;
+  for (const b of $('sticker-tabs').children) b.setAttribute('aria-pressed', String(b.dataset.v === g));
+  $('stickers').replaceChildren(...Object.keys(STICKERS).filter((k) => STICKERS[k].g === g).map((k) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'sticker'; b.title = STICKERS[k].label; b.dataset.k = k;
+    b.setAttribute('aria-label', 'Add: ' + STICKERS[k].label);
+    b.append(stickerIcon(k, 96));
+    b.addEventListener('click', () => {
+      if (maker.addSticker(k) < 0) toast(`That's the most a card can hold (${MAX.stickers})`);
+      showSide('front');
+    });
+    return b;
+  }));
+}
+
 async function fontsReady(card) {
   try {
-    await Promise.all([document.fonts.load(`600 40px "${FONT[card.font]}"`), document.fonts.load('500 20px "DM Sans"')]);
+    await Promise.all([document.fonts.load(`600 40px "${FONT[card.font]}"`), document.fonts.load('500 20px "DM Sans"'), document.fonts.load('700 40px "Caveat"')]);
     await document.fonts.ready;
   } catch (e) { /* draw with what there is */ }
 }
@@ -571,7 +589,7 @@ buildTools();
 showSide('front');
 syncSound();
 route();
-fontsReady(maker.card);
+fontsReady(maker.card).then(() => showStickers($('stickers').dataset.g || 'classic'));
 
 expose('__card', {
   maker,
