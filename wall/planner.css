@@ -117,21 +117,6 @@
     linear-gradient(90deg, transparent 0 8px, #8d80a8 8px 9.5px, #d9d2e8 9.5px 11.5px, #8d80a8 11.5px 13.5px, transparent 13.5px) 0 0 / 22px 100% repeat-x;
 }
 
-/* washi tape holding the page's lower corner */
-.nb-page::after {
-  content: "";
-  position: absolute;
-  left: -24px;
-  bottom: 22px;
-  width: 78px;
-  height: 22px;
-  background-color: rgba(185, 220, 255, 0.85);
-  background-image: repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.4) 0 4px, transparent 4px 9px);
-  rotate: 40deg;
-  z-index: 4;
-  pointer-events: none;
-}
-
 .nb-scroll {
   position: relative;
   padding: 8px 16px 22px calc(var(--nb-margin) + 12px);
@@ -862,7 +847,6 @@
   .sb-today:has(.nb.is-open) { background: var(--sb-paper); box-shadow: var(--sb-soft); }
   .sb-today:has(.nb.is-open)::before { display: block; }
   .nb-scroll { padding-right: 12px; padding-left: calc(var(--nb-margin) + 8px); --nb-margin: 30px; }
-  .nb-page::after { left: -10px; }
 
 }
 
