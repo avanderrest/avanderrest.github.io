@@ -27,7 +27,8 @@
     {"toy": "snow", "app": "christmas-card", "title": "Christmas Card", "heading": "Christmas Cards", "line": "tap a house to light it, or tap the title to make a card", "phone": false},
     {"app": "photo-splats", "title": "Photo Splats", "line": "photos you can turn round in 3D", "moving": true},
     {"app": "machine-imaginaire", "title": "Machine Imaginaire", "line": "pictures drawn by rules", "live": true},
-    {"app": "image-studio", "title": "Image Studio", "line": "restyle a photo in one click", "img": "images/posters/image-studio.jpg", "phone": false}
+    {"app": "image-studio", "title": "Image Studio", "line": "restyle a photo in one click", "img": "images/posters/image-studio.jpg", "phone": false},
+    {"app": "weekly-shop", "title": "Weekly Shop", "line": "plan meals, calories and a Sainsbury's list", "img": "images/posters/neon-roll.jpg"}
   ],
   "side": {"clip": "images/journal/sad-flower.mp4", "img": "images/journal/sad-flower.jpg", "photo": "https://ambervanderrest.wordpress.com/2014/01/16/sad-flower/", "title": "Sad Flower", "line": "a little film from the journal"},
   "photos": [

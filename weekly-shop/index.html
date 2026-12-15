@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Weekly Shop Planner</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <div class="sticky-summary" id="stickySummary">
+      <div class="sticky-summary-inner">
+        <div class="sticky-left">
+          <span class="eyebrow">Weekly plan</span>
+          <strong id="stickyPlanned">Planned 0 / 0 kcal</strong>
+          <span class="pill" id="stickyRemaining">Remaining 0 kcal</span>
+        </div>
+        <div class="sticky-actions">
+
+          <button class="btn btn-ghost btn-sm" id="exportBtn" type="button">Export JSON</button>
+          <label class="btn btn-ghost btn-sm file-btn" for="importInput">Import JSON</label>
+          <input id="importInput" type="file" accept="application/json" hidden>
+          <button class="btn btn-ghost btn-sm" id="clearPlanBtn" type="button">Clear plan</button>
+        </div>
+      </div>
+    </div>
+
+    <section class="card budget-card" aria-labelledby="budgetTitle">
+      <div class="section-head compact-head">
+        <div>
+          <p class="eyebrow">Step 1</p>
+          <h2 id="budgetTitle">Household &amp; budget</h2>
+        </div>
+        <button class="btn btn-soft btn-sm" id="toggleBudgetBtn" type="button" aria-expanded="true">Collapse</button>
+      </div>
+
+      <p class="budget-inline-summary" id="budgetInlineSummary"></p>
+      <div class="budget-body" id="budgetBody">
+        <div class="budget-layout">
+          <div class="people-section">
+            <div class="people-list" id="peopleList"></div>
+            <div class="people-actions">
+              <button class="btn btn-soft btn-sm" id="addPersonBtn" type="button">+ Add person</button>
+            </div>
+          </div>
+          <div class="buffer-and-summary">
+            <div class="field-group buffer-field">
+              <label for="bufferPercent">Buffer reserved for breakfast/lunch/snacks/drinks</label>
+              <input id="bufferPercent" type="range" min="0" max="70" step="5" value="55">
+              <div class="slider-row">
+                <span id="bufferPercentLabel">55%</span>
+                <span class="muted">Shown as reserved calories</span>
+              </div>
+            </div>
+            <div class="budget-summary compact-summary">
+              <div class="summary-tile">
+                <span class="label">Weekly household pool</span>
+                <strong id="weeklyPoolValue">0 kcal</strong>
+              </div>
+              <div class="summary-tile">
+                <span class="label">Reserved buffer</span>
+                <strong id="bufferValue">0 kcal</strong>
+              </div>
+              <div class="summary-tile">
+                <span class="label">Dinner plan allowance</span>
+                <strong id="dinnerAllowanceValue">0 kcal</strong>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="progress-block">
+          <div class="progress-meta">
+            <div>
+              <p class="label">Planned dinner calories</p>
+              <strong id="plannedCaloriesValue">0 / 0 kcal</strong>
+            </div>
+            <div class="progress-right">
+              <span class="pill" id="remainingPill">Remaining 0 kcal</span>
+            </div>
+          </div>
+          <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progressTrack">
+            <div class="progress-fill" id="progressFill"></div>
+          </div>
+          <p class="muted small-note" id="calorieHint">Add meals to Monday–Sunday to see your weekly plan total.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="workspace" aria-label="Planning workspace">
+      <div class="workspace-main">
+        <section class="card" id="weeklyPlanSection" aria-labelledby="plannerTitle">
+          <div class="section-head compact-head">
+            <div>
+              <p class="eyebrow">Step 2</p>
+              <h2 id="plannerTitle">Weekly plan</h2>
+            </div>
+          </div>
+          <div class="plan-grid" id="planGrid"></div>
+        </section>
+
+        <section class="card" id="mealPickerSection" aria-labelledby="mealsTitle" style="display:none;">
+          <div class="section-head meals-head compact-head">
+            <div>
+              <p class="eyebrow">Meal bank &amp; builder</p>
+              <h2 id="mealsTitle">Pick meals</h2>
+            </div>
+            <button class="btn btn-ghost btn-sm" id="closeMealPickerBtn" type="button">Close</button>
+          </div>
+          <div class="meal-tools meal-tools-row">
+            <label class="inline-field">
+              <span>Filter cuisine</span>
+              <select id="cuisineFilter"></select>
+            </label>
+            <label class="inline-field checkbox-inline">
+              <input id="budgetFilterToggle" type="checkbox">
+              <span>Only fit remaining budget</span>
+            </label>
+            <button class="btn btn-soft btn-sm" id="shuffleMealsBtn" type="button">Shuffle</button>
+          </div>
+          <div class="meal-grid" id="mealGrid"></div>
+        </section>
+      </div>
+
+      <aside class="workspace-side" aria-label="Shopping list">
+        <section class="card shopping-card" aria-labelledby="shoppingTitle">
+          <div class="section-head compact-head">
+            <div>
+              <p class="eyebrow">Step 3</p>
+              <h2 id="shoppingTitle">Shopping list</h2>
+            </div>
+          </div>
+          <div class="shopping-actions">
+            <button class="btn btn-primary" id="copyListBtn" type="button">Copy shopping list</button>
+          </div>
+          <div class="shopping-list" id="shoppingList"></div>
+        </section>
+      </aside>
+    </section>
+  </div>
+
+  <dialog id="mealDialog" class="app-dialog">
+    <form method="dialog" class="dialog-form" id="mealForm">
+      <div class="dialog-head">
+        <div>
+          <p class="eyebrow">Meal builder</p>
+          <h3 id="mealDialogTitle">Create meal</h3>
+        </div>
+        <button class="icon-btn" value="cancel" aria-label="Close dialog">×</button>
+      </div>
+
+      <div class="dialog-body">
+        <div class="field-group">
+          <label for="mealTitleInput">Meal title</label>
+          <input id="mealTitleInput" type="text" required>
+        </div>
+        <div class="form-row">
+          <div class="field-group">
+            <label for="mealCuisineInput">Cuisine/tag</label>
+            <input id="mealCuisineInput" type="text" placeholder="e.g. Mediterranean" required>
+          </div>
+          <div class="field-group">
+            <label for="mealPrepInput">Prep time</label>
+            <input id="mealPrepInput" type="text" placeholder="e.g. 25 min" required>
+          </div>
+        </div>
+
+        <div class="ingredients-editor">
+          <div class="ingredients-editor-head">
+            <h4>Ingredients</h4>
+            <button class="btn btn-soft" id="addIngredientBtn" type="button">Add ingredient</button>
+          </div>
+          <div id="ingredientRows" class="ingredient-rows"></div>
+        </div>
+      </div>
+
+      <div class="dialog-actions">
+        <button class="btn btn-ghost" value="cancel" type="submit">Cancel</button>
+        <button class="btn btn-primary" id="saveMealBtn" value="default" type="submit">Save meal</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>
