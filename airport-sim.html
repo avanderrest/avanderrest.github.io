@@ -72,11 +72,26 @@
       box-shadow: 0 2px 8px rgba(0,0,0,0.2);
     }
     .hud-card .label {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
       font-size: 10px;
       text-transform: uppercase;
       letter-spacing: 0.7px;
       color: var(--muted);
       margin-bottom: 2px;
+      white-space: nowrap;
+    }
+    .hud-card .stars {
+      color: #f6c344;
+      font-size: 12px;
+      letter-spacing: 1px;
+    }
+    .hud-card .sub {
+      font-size: 9px;
+      color: var(--muted);
+      margin-top: 1px;
       white-space: nowrap;
     }
     .hud-card .value {
@@ -172,9 +187,12 @@
       flex-wrap: wrap;
       gap: 6px 12px;
       font-size: 10px;
-      color: var(--muted);
+      color: #cfd8ea;
+      background: #1b2836;
+      border: 1px solid #344a66;
+      border-radius: 999px;
+      padding: 5px 12px;
       margin-top: 6px;
-      padding: 0 2px;
       flex: 0 0 auto;
     }
     .legend span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
@@ -341,16 +359,17 @@
 
     <div class="hud">
       <div class="hud-card">
-        <div class="label">Cash</div>
+        <div class="label"><span>Cash</span></div>
         <div class="value cash" id="hudCash">$0</div>
       </div>
       <div class="hud-card">
-        <div class="label">Reputation</div>
-        <div class="value rep" id="hudRep">100%</div>
+        <div class="label"><span>Reputation</span></div>
+        <div class="value rep"><span id="hudRep">100%</span> <span class="stars" id="hudRepStars">★★★★★</span></div>
       </div>
       <div class="hud-card">
-        <div class="label">Time</div>
+        <div class="label"><span>Time</span></div>
         <div class="value time" id="hudTime">06:00</div>
+        <div class="sub" id="hudShift">Shift: Morning Operations</div>
       </div>
       <div class="hud-card">
         <div class="label">Runway</div>
@@ -694,7 +713,9 @@
       this.ui = {
         cash: document.getElementById('hudCash'),
         rep: document.getElementById('hudRep'),
+        repStars: document.getElementById('hudRepStars'),
         time: document.getElementById('hudTime'),
+        hudShift: document.getElementById('hudShift'),
         runway: document.getElementById('hudRunway'),
         score: document.getElementById('hudScore'),
         flightList: document.getElementById('flightList'),
@@ -1025,7 +1046,10 @@
     syncUI() {
       this.ui.cash.textContent = formatMoney(this.cash);
       this.ui.rep.textContent = Math.round(this.reputation) + '%';
+      const starCount = clamp(Math.round(this.reputation / 20), 0, 5);
+      this.ui.repStars.textContent = '★★★★★'.slice(0, starCount) || '☆';
       this.ui.time.textContent = formatTime(this.gameTime);
+      this.ui.hudShift.textContent = 'Shift: ' + this.shiftName();
       this.ui.score.textContent = String(this.departedOnTimeCount);
 
       const rw = this.world.runway;
@@ -2233,102 +2257,186 @@
     }
 
     drawGround(ctx) {
-      // Grass
-      ctx.fillStyle = '#6f9f5f';
-      ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+      const W = this.canvas.width;
+      const H = this.canvas.height;
+      // Warm grass base
+      ctx.fillStyle = '#a8c884';
+      ctx.fillRect(0, 0, W, H);
+      // Mowing stripes
+      ctx.fillStyle = 'rgba(255,255,255,0.05)';
+      for (let y = 0; y < H; y += 44) ctx.fillRect(0, y, W, 22);
 
-      // Apron/asphalt area
-      ctx.fillStyle = '#6f7680';
-      roundRect(ctx, 140, 240, 860, 200, 10, true, false);
+      // Perimeter fence around the airfield
+      ctx.save();
+      ctx.strokeStyle = '#5d6570';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([10, 5]);
+      ctx.strokeRect(134, 20, W - 158, 646);
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#5d6570';
+      for (let x = 134; x <= W - 24; x += 48) {
+        ctx.fillRect(x, 18, 3, 6);
+        ctx.fillRect(x, 662, 3, 6);
+      }
+      for (let y = 20; y <= 666; y += 48) {
+        ctx.fillRect(132, y, 6, 3);
+        ctx.fillRect(W - 30, y, 6, 3);
+      }
+      ctx.restore();
 
-      // Taxi strip
-      ctx.fillStyle = '#7a828c';
-      roundRect(ctx, 740, 160, 120, 120, 6, true, false);
+      // Decorative trees (deterministic layout, kept off the pavement)
+      const trees = [
+        [30, 60], [70, 120], [28, 210], [66, 300], [24, 420], [62, 520], [30, 630],
+        [160, 60], [420, 40], [700, 45], [980, 60], [1080, 120], [1090, 320],
+        [1092, 470], [1060, 620], [950, 40], [250, 1050], [560, 1000]
+      ];
+      for (const [tx, ty] of trees) {
+        if (ty > 720) continue;
+        ctx.fillStyle = '#4f7d40';
+        ctx.beginPath(); ctx.arc(tx, ty, 13, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#639750';
+        ctx.beginPath(); ctx.arc(tx - 3, ty - 3, 8, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#79ab5e';
+        ctx.beginPath(); ctx.arc(tx - 5, ty - 5, 4, 0, Math.PI * 2); ctx.fill();
+      }
 
-      // Subtle texture lines
-      ctx.strokeStyle = 'rgba(0,0,0,0.06)';
-      ctx.lineWidth = 1;
-      for (let y = 0; y < this.canvas.height; y += 20) {
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(this.canvas.width, y);
-        ctx.stroke();
+      // Service road along the bottom with crosswalk and cars
+      ctx.fillStyle = '#8d959e';
+      ctx.fillRect(0, 690, W, 30);
+      ctx.strokeStyle = '#f5f2e8';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([16, 12]);
+      ctx.beginPath(); ctx.moveTo(0, 705); ctx.lineTo(W, 705); ctx.stroke();
+      ctx.setLineDash([]);
+      // Crosswalk in front of the terminal entrance
+      ctx.fillStyle = '#f5f2e8';
+      for (let i = 0; i < 6; i++) ctx.fillRect(528 + i * 14, 692, 8, 26);
+      // Cars
+      const cars = [[140, '#e2574c'], [640, '#4a90d9'], [900, '#f2b234']];
+      for (const [cx, color] of cars) {
+        roundRect(ctx, cx, 694, 34, 14, 5, true, false);
+        ctx.fillStyle = color; roundRect(ctx, cx, 694, 34, 14, 5, true, false);
+        ctx.fillStyle = 'rgba(255,255,255,0.75)';
+        roundRect(ctx, cx + 7, 696, 12, 9, 2, true, false);
+        ctx.fillStyle = '#3a3f45';
+        ctx.beginPath(); ctx.arc(cx + 8, 709, 3, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(cx + 26, 709, 3, 0, Math.PI * 2); ctx.fill();
       }
     }
 
     drawRunway(ctx) {
       const rw = this.world.runway;
-      // Runway base
-      ctx.fillStyle = '#3f444b';
-      roundRect(ctx, rw.x, rw.y, rw.w, rw.h, 4, true, false);
+      const cx = rw.y + rw.h / 2;
 
-      // Shoulder markings
-      ctx.strokeStyle = '#d7dde3';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(rw.x + 4, rw.y + 4, rw.w - 8, rw.h - 8);
+      // Runway slab
+      ctx.fillStyle = '#575e67';
+      roundRect(ctx, rw.x, rw.y, rw.w, rw.h, 6, true, false);
+      // Slightly darker worn centre
+      ctx.fillStyle = 'rgba(0,0,0,0.08)';
+      ctx.fillRect(rw.x + 10, rw.y + 8, rw.w - 20, rw.h - 16);
 
-      // Center dashed line
-      ctx.strokeStyle = '#f2f5f7';
+      // White edge lines
+      ctx.strokeStyle = '#f5f7f9';
       ctx.lineWidth = 3;
-      ctx.setLineDash([18, 14]);
       ctx.beginPath();
-      ctx.moveTo(rw.x + 30, rw.y + rw.h / 2);
-      ctx.lineTo(rw.x + rw.w - 30, rw.y + rw.h / 2);
+      ctx.moveTo(rw.x + 8, rw.y + 7);
+      ctx.lineTo(rw.x + rw.w - 8, rw.y + 7);
+      ctx.moveTo(rw.x + 8, rw.y + rw.h - 7);
+      ctx.lineTo(rw.x + rw.w - 8, rw.y + rw.h - 7);
       ctx.stroke();
-      ctx.setLineDash([]);
 
-      // Threshold marks
-      ctx.fillStyle = '#f2f5f7';
+      // Threshold "piano keys" at both ends
+      ctx.fillStyle = '#f5f7f9';
       for (let i = 0; i < 6; i++) {
-        ctx.fillRect(rw.x + 18, rw.y + 10 + i * 9, 22, 4);
-        ctx.fillRect(rw.x + rw.w - 40, rw.y + 10 + i * 9, 22, 4);
+        ctx.fillRect(rw.x + 16, rw.y + 12 + i * 8, 24, 5);
+        ctx.fillRect(rw.x + rw.w - 40, rw.y + 12 + i * 8, 24, 5);
       }
 
-      // Runway label
-      ctx.fillStyle = 'rgba(255,255,255,0.8)';
-      ctx.font = 'bold 16px sans-serif';
-      ctx.fillText('09', rw.x + 55, rw.y + rw.h / 2 + 5);
-      ctx.fillText('27', rw.x + rw.w - 75, rw.y + rw.h / 2 + 5);
-
-      // Occupancy highlight
-      if (rw.occupiedBy) {
-        ctx.strokeStyle = 'rgba(239,106,106,0.9)';
-        ctx.lineWidth = 3;
-        ctx.strokeRect(rw.x - 3, rw.y - 3, rw.w + 6, rw.h + 6);
-        ctx.fillStyle = 'rgba(239,106,106,0.08)';
-        ctx.fillRect(rw.x, rw.y, rw.w, rw.h);
-      } else {
-        ctx.strokeStyle = 'rgba(78,203,113,0.5)';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(rw.x - 2, rw.y - 2, rw.w + 4, rw.h + 4);
+      // Touchdown aiming bars
+      for (let i = 0; i < 2; i++) {
+        ctx.fillRect(rw.x + 70 + i * 26, rw.y + 16, 18, rw.h - 32);
+        ctx.fillRect(rw.x + rw.w - 114 + i * 26, rw.y + 16, 18, rw.h - 32);
       }
 
-      // Hold short marking
-      const hold = this.world.taxiway.holdShort;
-      ctx.strokeStyle = '#f6d37a';
-      ctx.lineWidth = 3;
+      // Centre dashed line
+      ctx.strokeStyle = '#f5f7f9';
+      ctx.lineWidth = 4;
+      ctx.setLineDash([20, 16]);
       ctx.beginPath();
-      ctx.moveTo(hold.x - 18, hold.y - 10);
-      ctx.lineTo(hold.x + 18, hold.y - 10);
-      ctx.stroke();
-      ctx.setLineDash([6, 4]);
-      ctx.beginPath();
-      ctx.moveTo(hold.x - 18, hold.y - 16);
-      ctx.lineTo(hold.x + 18, hold.y - 16);
+      ctx.moveTo(rw.x + 130, cx);
+      ctx.lineTo(rw.x + rw.w - 130, cx);
       ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillStyle = '#f6d37a';
-      ctx.font = '10px sans-serif';
-      ctx.fillText('HOLD', hold.x - 14, hold.y - 22);
+
+      // Yellow chevrons at both ends (displaced-threshold arrows)
+      ctx.strokeStyle = '#ffd44d';
+      ctx.lineWidth = 4;
+      ctx.lineJoin = 'round';
+      for (let i = 0; i < 4; i++) {
+        const bx = rw.x + 118 - i * 20;
+        ctx.beginPath();
+        ctx.moveTo(bx, rw.y + 8);
+        ctx.lineTo(bx - 14, cx);
+        ctx.lineTo(bx, rw.y + rw.h - 8);
+        ctx.stroke();
+        const bx2 = rw.x + rw.w - 118 + i * 20;
+        ctx.beginPath();
+        ctx.moveTo(bx2, rw.y + 8);
+        ctx.lineTo(bx2 + 14, cx);
+        ctx.lineTo(bx2, rw.y + rw.h - 8);
+        ctx.stroke();
+      }
+
+      // Runway designators
+      ctx.fillStyle = '#f5f7f9';
+      ctx.font = 'bold 18px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('09', rw.x + 60, cx + 6);
+      ctx.fillText('27', rw.x + rw.w - 60, cx + 6);
+      ctx.textAlign = 'start';
+
+      // Green edge lights
+      ctx.fillStyle = '#58d68d';
+      for (let x = rw.x + 20; x < rw.x + rw.w - 10; x += 56) {
+        ctx.beginPath(); ctx.arc(x, rw.y + 3, 2.4, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(x, rw.y + rw.h - 3, 2.4, 0, Math.PI * 2); ctx.fill();
+      }
+
+      // Occupancy tint (red while in use; nothing when free)
+      if (rw.occupiedBy) {
+        ctx.fillStyle = 'rgba(214,69,69,0.14)';
+        roundRect(ctx, rw.x, rw.y, rw.w, rw.h, 6, true, false);
+        ctx.strokeStyle = 'rgba(214,69,69,0.8)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([8, 6]);
+        ctx.strokeRect(rw.x - 3, rw.y - 3, rw.w + 6, rw.h + 6);
+        ctx.setLineDash([]);
+      }
+
+      // Hold short marking (double yellow lines)
+      const hold = this.world.taxiway.holdShort;
+      ctx.strokeStyle = '#ffd44d';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(hold.x - 20, hold.y - 8);
+      ctx.lineTo(hold.x + 20, hold.y - 8);
+      ctx.moveTo(hold.x - 20, hold.y - 15);
+      ctx.lineTo(hold.x + 20, hold.y - 15);
+      ctx.stroke();
+      ctx.fillStyle = '#ffd44d';
+      ctx.font = 'bold 9px sans-serif';
+      ctx.fillText('HOLD', hold.x - 14, hold.y - 21);
     }
 
     drawTaxiways(ctx) {
       const tw = this.world.taxiway;
       const rw = this.world.runway;
-      ctx.strokeStyle = '#8a929b';
-      ctx.lineWidth = 26;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
+
+      // Asphalt taxi lanes
+      ctx.strokeStyle = '#7f8792';
+      ctx.lineWidth = 30;
       ctx.beginPath();
       // Right-side exit connector
       ctx.moveTo(tw.runwayExitRight.x, tw.runwayExitRight.y);
@@ -2341,37 +2449,45 @@
       ctx.lineTo(tw.midLeft.x, tw.midLeft.y);
       ctx.stroke();
 
-      // Taxi centerline
-      ctx.strokeStyle = '#e7d36f';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([10, 8]);
-      ctx.beginPath();
-      ctx.moveTo(tw.runwayExitRight.x, tw.runwayExitRight.y);
-      ctx.lineTo(tw.midRight.x, tw.midRight.y);
-      ctx.lineTo(tw.apronLeft.x + 10, tw.apronLeft.y);
-      ctx.moveTo(tw.midRight.x, tw.midRight.y);
-      ctx.lineTo(tw.apronRight.x - 10, tw.apronRight.y);
-      ctx.moveTo(tw.runwayExitLeft.x, tw.runwayExitLeft.y);
-      ctx.lineTo(tw.midLeft.x, tw.midLeft.y);
-      ctx.lineTo(tw.midRight.x - 10, tw.midRight.y);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
       // Hold short connector (right side, used for departures)
-      ctx.strokeStyle = '#8a929b';
-      ctx.lineWidth = 18;
+      ctx.strokeStyle = '#7f8792';
+      ctx.lineWidth = 20;
       ctx.beginPath();
       ctx.moveTo(tw.holdShort.x, tw.midRight.y);
       ctx.lineTo(tw.holdShort.x, rw.y + rw.h);
       ctx.stroke();
-      ctx.strokeStyle = '#e7d36f';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([8, 6]);
+
+      // Solid yellow centreline
+      ctx.strokeStyle = '#ffd44d';
+      ctx.lineWidth = 3;
       ctx.beginPath();
+      ctx.moveTo(tw.runwayExitRight.x, tw.runwayExitRight.y);
+      ctx.lineTo(tw.midRight.x, tw.midRight.y);
+      ctx.lineTo(tw.apronLeft.x + 12, tw.apronLeft.y);
+      ctx.moveTo(tw.midRight.x, tw.midRight.y);
+      ctx.lineTo(tw.apronRight.x - 12, tw.apronRight.y);
+      ctx.moveTo(tw.runwayExitLeft.x, tw.runwayExitLeft.y);
+      ctx.lineTo(tw.midLeft.x, tw.midLeft.y);
+      ctx.lineTo(tw.midRight.x - 14, tw.midRight.y);
       ctx.moveTo(tw.holdShort.x, tw.midRight.y);
-      ctx.lineTo(tw.holdShort.x, rw.y + rw.h + 10);
+      ctx.lineTo(tw.holdShort.x, rw.y + rw.h + 8);
       ctx.stroke();
-      ctx.setLineDash([]);
+
+      // Green edge lights along the taxi lanes
+      ctx.fillStyle = '#58d68d';
+      const light = (x, y) => { ctx.beginPath(); ctx.arc(x, y, 2.2, 0, Math.PI * 2); ctx.fill(); };
+      // Cross taxiway (top & bottom edges)
+      for (let x = tw.apronLeft.x + 20; x < tw.apronRight.x - 10; x += 46) {
+        light(x, tw.midRight.y - 18);
+        light(x, tw.midRight.y + 18);
+      }
+      // Vertical connectors
+      for (let y = tw.runwayExitRight.y + 16; y < tw.midRight.y - 12; y += 40) {
+        light(tw.runwayExitRight.x - 18, y);
+        light(tw.runwayExitRight.x + 18, y);
+        light(tw.runwayExitLeft.x - 18, y);
+        light(tw.runwayExitLeft.x + 18, y);
+      }
     }
 
     drawHoldingPad(ctx) {
@@ -2406,96 +2522,144 @@
 
     drawTerminal(ctx) {
       const t = this.world.terminal;
-      // Building
-      ctx.fillStyle = '#cfd8e3';
-      roundRect(ctx, t.x, t.y, t.w, t.h, 8, true, false);
-      ctx.strokeStyle = '#8ea0b8';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(t.x, t.y, t.w, t.h);
-
-      // Roof band
-      ctx.fillStyle = '#b9c7d8';
-      ctx.fillRect(t.x, t.y, t.w, 26);
-      ctx.fillStyle = '#445a75';
+      // Building shell (cream with dark roof band)
+      ctx.fillStyle = '#f1e9d7';
+      roundRect(ctx, t.x, t.y, t.w, t.h, 10, true, false);
+      ctx.strokeStyle = '#3f4a5e';
+      ctx.lineWidth = 3;
+      roundRect(ctx, t.x, t.y, t.w, t.h, 10, false, true);
+      ctx.fillStyle = '#47536b';
+      roundRect(ctx, t.x, t.y, t.w, 30, 10, true, false);
+      ctx.fillRect(t.x, t.y + 20, t.w, 10);
+      ctx.fillStyle = '#f5f2e8';
       ctx.font = 'bold 16px sans-serif';
-      ctx.fillText('TERMINAL', t.x + 20, t.y + 18);
+      ctx.fillText('TERMINAL', t.x + 18, t.y + 21);
 
-      // Entrance
-      const e = this.world.entrance;
-      ctx.fillStyle = '#7ea6d6';
-      roundRect(ctx, e.x - 35, e.y - 10, 70, 20, 6, true, false);
-      ctx.fillStyle = '#2f4f73';
-      ctx.font = '11px sans-serif';
-      ctx.fillText('ENTRANCE', e.x - 28, e.y + 4);
+      // Glass front along the bottom of the building
+      ctx.fillStyle = '#bcd9f2';
+      for (let x = t.x + 22; x <= t.x + t.w - 46; x += 34) {
+        roundRect(ctx, x, t.y + t.h - 30, 24, 18, 3, true, false);
+        ctx.fillStyle = '#bcd9f2';
+      }
+      ctx.fillStyle = 'rgba(255,255,255,0.35)';
+      for (let x = t.x + 24; x <= t.x + t.w - 48; x += 34) {
+        ctx.fillRect(x, t.y + t.h - 28, 6, 14);
+      }
 
-      // Security zone
+      // Baggage depot room with conveyor belt (top-left corner, clear of security)
+      const bx = t.x + 24, by = t.y + 40, bw = 104, bh = 58;
+      ctx.fillStyle = '#ead9b8';
+      roundRect(ctx, bx, by, bw, bh, 6, true, false);
+      ctx.strokeStyle = '#b99a63';
+      ctx.lineWidth = 2;
+      roundRect(ctx, bx, by, bw, bh, 6, false, true);
+      ctx.fillStyle = '#7a5f36';
+      ctx.font = 'bold 10px sans-serif';
+      ctx.fillText('BAGGAGE DEPOT', bx + 8, by + 14);
+      // Conveyor belt with rollers
+      ctx.fillStyle = '#5a5f6a';
+      roundRect(ctx, bx + 10, by + 24, bw - 20, 12, 6, true, false);
+      ctx.fillStyle = '#8d959e';
+      for (let i = 0; i < 6; i++) {
+        ctx.beginPath();
+        ctx.arc(bx + 18 + i * ((bw - 36) / 5), by + 30, 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#7a5f36';
+      ctx.font = '10px sans-serif';
+      ctx.fillText(`Handlers: ${this.world.staff.baggageHandlers}`, bx + 10, by + 50);
+
+      // Security hall with checkpoint lanes
       const s = this.world.security;
-      ctx.fillStyle = '#e8edf3';
-      roundRect(ctx, s.x, s.y, s.w, s.h, 6, true, false);
-      ctx.strokeStyle = '#7f97b3';
-      ctx.strokeRect(s.x, s.y, s.w, s.h);
-      ctx.fillStyle = '#5a6f8a';
+      ctx.fillStyle = '#fdfbf5';
+      roundRect(ctx, s.x - 6, s.y - 8, s.w + 12, s.h + 16, 6, true, false);
+      ctx.strokeStyle = '#b9ab8e';
+      ctx.lineWidth = 2;
+      roundRect(ctx, s.x - 6, s.y - 8, s.w + 12, s.h + 16, 6, false, true);
+      ctx.fillStyle = '#3f4a5e';
       ctx.font = 'bold 12px sans-serif';
-      ctx.fillText('SECURITY', s.x + 35, s.y + 16);
-      // Lanes
+      ctx.fillText('SECURITY', s.x + 38, s.y + 10);
       const officers = this.world.staff.securityOfficers;
       for (let i = 0; i < Math.min(5, officers); i++) {
-        const lx = s.x + 15 + i * 24;
-        ctx.fillStyle = '#aebdce';
-        ctx.fillRect(lx, s.y + 28, 14, 34);
-        ctx.fillStyle = '#6d829a';
-        ctx.fillRect(lx + 2, s.y + 48, 10, 10);
+        const lx = s.x + 14 + i * 24;
+        // Desk
+        ctx.fillStyle = '#d7cdb8';
+        ctx.fillRect(lx, s.y + 26, 16, 30);
+        // Tray / scanner
+        ctx.fillStyle = '#8fb7d9';
+        ctx.fillRect(lx + 3, s.y + 32, 10, 8);
+        // Posts
+        ctx.fillStyle = '#5d6570';
+        ctx.fillRect(lx, s.y + 22, 16, 4);
+        ctx.fillRect(lx, s.y + 54, 16, 4);
       }
-      // Queue area
-      ctx.strokeStyle = 'rgba(90,120,160,0.5)';
-      ctx.setLineDash([4,4]);
-      ctx.strokeRect(s.x - 5, s.y + s.h + 2, 150, 30);
+      // Queue lane markers
+      ctx.strokeStyle = 'rgba(93,101,112,0.55)';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([4, 4]);
+      ctx.strokeRect(s.x - 12, s.y + s.h + 10, 160, 26);
       ctx.setLineDash([]);
-      ctx.fillStyle = '#6a7f97';
+      ctx.fillStyle = '#5d6570';
       ctx.font = '10px sans-serif';
-      ctx.fillText('Queue', s.x, s.y + s.h + 44);
+      ctx.fillText('Queue', s.x - 10, s.y + s.h + 50);
 
-      // Baggage depot
-      ctx.fillStyle = '#d8c9b4';
-      roundRect(ctx, t.x + 40, t.y + 40, 120, 55, 6, true, false);
-      ctx.strokeStyle = '#a88f72';
-      ctx.strokeRect(t.x + 40, t.y + 40, 120, 55);
-      ctx.fillStyle = '#6a5745';
-      ctx.font = 'bold 12px sans-serif';
-      ctx.fillText('BAGGAGE DEPOT', t.x + 48, t.y + 60);
-      ctx.font = '10px sans-serif';
-      ctx.fillText(`Handlers: ${this.world.staff.baggageHandlers}`, t.x + 55, t.y + 80);
+      // Entrance pill
+      const e = this.world.entrance;
+      ctx.fillStyle = '#4a90d9';
+      roundRect(ctx, e.x - 42, e.y - 13, 84, 24, 12, true, false);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.fillText('ENTRANCE', e.x - 30, e.y + 3);
     }
 
     drawShops(ctx) {
       for (const shop of this.world.shops) {
         if (!shop.unlocked) {
-          ctx.fillStyle = 'rgba(120,130,145,0.35)';
+          // Empty tenant slot with warning sign
+          ctx.fillStyle = '#e3ded2';
           roundRect(ctx, shop.x, shop.y, shop.w, shop.h, 6, true, false);
-          ctx.strokeStyle = 'rgba(120,130,145,0.7)';
-          ctx.setLineDash([5,4]);
-          ctx.strokeRect(shop.x, shop.y, shop.w, shop.h);
+          ctx.strokeStyle = '#b9ab8e';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([6, 5]);
+          roundRect(ctx, shop.x, shop.y, shop.w, shop.h, 6, false, true);
           ctx.setLineDash([]);
-          ctx.fillStyle = '#6d7f93';
-          ctx.font = '11px sans-serif';
-          ctx.fillText('Shop slot', shop.x + 22, shop.y + 42);
+          ctx.fillStyle = '#8d959e';
+          ctx.font = 'bold 12px sans-serif';
+          ctx.fillText(shop.name, shop.x + 24, shop.y + 20);
+          ctx.font = '10px sans-serif';
+          ctx.fillText('Shop slot', shop.x + 28, shop.y + 58);
+          // Warning triangle
+          ctx.fillStyle = '#ff8c42';
+          ctx.beginPath();
+          ctx.moveTo(shop.x + shop.w / 2, shop.y + 30);
+          ctx.lineTo(shop.x + shop.w / 2 + 11, shop.y + 48);
+          ctx.lineTo(shop.x + shop.w / 2 - 11, shop.y + 48);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = '#ffffff';
+          ctx.font = 'bold 10px sans-serif';
+          ctx.fillText('!', shop.x + shop.w / 2 - 2, shop.y + 45);
           continue;
         }
-        ctx.fillStyle = '#f3e6b3';
+        // Open shop: warm wood interior with a service counter
+        ctx.fillStyle = '#e8b877';
         roundRect(ctx, shop.x, shop.y, shop.w, shop.h, 6, true, false);
-        ctx.strokeStyle = '#c7aa5a';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(shop.x, shop.y, shop.w, shop.h);
-        ctx.fillStyle = '#7a5a18';
-        ctx.font = 'bold 12px sans-serif';
-        ctx.fillText(shop.name, shop.x + 20, shop.y + 20);
-        ctx.font = '10px sans-serif';
-        ctx.fillText('Bonus $', shop.x + 28, shop.y + 45);
-        // Awning stripes
-        ctx.fillStyle = 'rgba(220,120,80,0.35)';
+        ctx.strokeStyle = '#a9743c';
+        ctx.lineWidth = 2.5;
+        roundRect(ctx, shop.x, shop.y, shop.w, shop.h, 6, false, true);
+        // Counter
+        ctx.fillStyle = '#a9743c';
+        roundRect(ctx, shop.x + 16, shop.y + 30, shop.w - 32, 16, 3, true, false);
+        ctx.fillStyle = '#f7e7c9';
+        roundRect(ctx, shop.x + 20, shop.y + 32, shop.w - 40, 12, 2, true, false);
+        // Awning stripes across the top
         for (let i = 0; i < 5; i++) {
-          ctx.fillRect(shop.x + 6 + i * 18, shop.y + 6, 8, 8);
+          ctx.fillStyle = i % 2 === 0 ? '#e2574c' : '#f5f2e8';
+          ctx.fillRect(shop.x + 8 + i * ((shop.w - 16) / 5), shop.y + 6, (shop.w - 16) / 5, 8);
         }
+        ctx.fillStyle = '#5d3f1e';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.fillText(shop.name, shop.x + 22, shop.y + 24);
       }
     }
 
@@ -2503,89 +2667,167 @@
       for (const gate of this.world.gates) {
         const gc = this.gateCenter(gate);
         if (!gate.unlocked) {
-          ctx.fillStyle = 'rgba(100,110,125,0.25)';
+          // Locked stand: pale concrete + construction cones + small excavator
+          ctx.fillStyle = '#cfd4da';
           roundRect(ctx, gate.x, gate.y, gate.w, gate.h, 8, true, false);
-          ctx.strokeStyle = 'rgba(130,145,165,0.7)';
-          ctx.setLineDash([5,4]);
-          ctx.strokeRect(gate.x, gate.y, gate.w, gate.h);
+          ctx.strokeStyle = '#9aa3ae';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([6, 5]);
+          roundRect(ctx, gate.x, gate.y, gate.w, gate.h, 8, false, true);
           ctx.setLineDash([]);
-          ctx.fillStyle = '#7a8a9d';
-          ctx.font = 'bold 12px sans-serif';
-          ctx.fillText(gate.name, gate.x + 30, gate.y + 28);
+          ctx.fillStyle = '#3f4a5e';
+          ctx.font = 'bold 13px sans-serif';
+          ctx.fillText(gate.name, gate.x + 32, gate.y + 22);
+          ctx.fillStyle = '#8a93a0';
           ctx.font = '10px sans-serif';
-          ctx.fillText('(locked)', gate.x + 34, gate.y + 46);
+          ctx.fillText('Locked', gate.x + 36, gate.y + 36);
+          // Cones
+          const cone = (cx2, cy2) => {
+            ctx.fillStyle = '#ff8c42';
+            ctx.beginPath();
+            ctx.moveTo(cx2, cy2 - 8);
+            ctx.lineTo(cx2 + 5, cy2 + 4);
+            ctx.lineTo(cx2 - 5, cy2 + 4);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = '#f5f2e8';
+            ctx.fillRect(cx2 - 3, cy2 - 3, 6, 2);
+          };
+          cone(gate.x + 12, gate.y + gate.h - 12);
+          cone(gate.x + gate.w - 12, gate.y + gate.h - 12);
+          cone(gate.x + 12, gate.y + 40);
+          cone(gate.x + gate.w - 12, gate.y + 40);
+          // Little yellow excavator
+          const ex = gc.x - 12, ey = gc.y + 14;
+          ctx.fillStyle = '#f2b234';
+          roundRect(ctx, ex, ey, 26, 14, 3, true, false);
+          ctx.fillStyle = '#5d6570';
+          ctx.beginPath(); ctx.arc(ex + 7, ey + 16, 3.4, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.arc(ex + 19, ey + 16, 3.4, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = '#f2b234';
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.moveTo(ex + 24, ey + 6);
+          ctx.lineTo(ex + 36, ey - 8);
+          ctx.lineTo(ex + 42, ey + 2);
+          ctx.stroke();
           continue;
         }
 
         const occupied = !!gate.flightId;
-        ctx.fillStyle = occupied ? '#f6e2a8' : '#dce8d8';
+        // Stand apron
+        ctx.fillStyle = occupied ? '#d9d2b8' : '#d4d9e0';
         roundRect(ctx, gate.x, gate.y, gate.w, gate.h, 8, true, false);
-        ctx.strokeStyle = occupied ? '#d2a84a' : '#8fb08a';
+        ctx.strokeStyle = occupied ? '#b3a678' : '#9aa3ae';
         ctx.lineWidth = 2;
-        ctx.strokeRect(gate.x, gate.y, gate.w, gate.h);
+        roundRect(ctx, gate.x, gate.y, gate.w, gate.h, 8, false, true);
 
-        // Gate label
-        ctx.fillStyle = '#425a45';
-        ctx.font = 'bold 13px sans-serif';
-        ctx.fillText(gate.name, gate.x + 30, gate.y + 24);
-
-        // Jet bridge / parking mark
-        ctx.strokeStyle = '#8aa0b8';
+        // Lead-in line from taxiway into the stand
+        ctx.strokeStyle = '#ffd44d';
         ctx.lineWidth = 2;
+        ctx.setLineDash([6, 5]);
         ctx.beginPath();
-        ctx.moveTo(gc.x, gate.y - 25);
-        ctx.lineTo(gc.x, gate.y);
+        ctx.moveTo(gc.x, gate.y - 22);
+        ctx.lineTo(gc.x, gate.y + 6);
         ctx.stroke();
-        ctx.fillStyle = '#aab8c8';
-        ctx.fillRect(gc.x - 10, gate.y - 30, 20, 8);
+        ctx.setLineDash([]);
 
-        // Status
+        // Labels
+        ctx.fillStyle = '#3f4a5e';
+        ctx.font = 'bold 13px sans-serif';
+        ctx.fillText(gate.name, gate.x + 26, gate.y + 22);
         ctx.fillStyle = occupied ? '#8a6518' : '#4f7a52';
         ctx.font = '10px sans-serif';
-        ctx.fillText(occupied ? 'Occupied' : 'Available', gate.x + 30, gate.y + 42);
+        ctx.fillText(occupied ? 'Occupied' : 'Available', gate.x + 28, gate.y + 36);
 
-        // Stand number marker
-        ctx.fillStyle = 'rgba(255,255,255,0.6)';
+        if (occupied) this.drawGateServiceVehicles(ctx, gate);
+      }
+    }
+
+    drawGateServiceVehicles(ctx, gate) {
+      // Ground kit around a parked aircraft: fuel bowser, baggage carts, stairs.
+      const flight = this.flights.find(f => f.id === gate.flightId);
+      if (!flight || flight.state !== FlightState.AT_GATE) return;
+
+      // Fuel bowser (left of the stand)
+      const fx = gate.x - 44, fy = gate.y + 6;
+      ctx.fillStyle = '#c9ced6';
+      roundRect(ctx, fx, fy, 26, 12, 3, true, false);
+      ctx.fillStyle = '#f2b234';
+      roundRect(ctx, fx + 20, fy - 2, 12, 12, 2, true, false);
+      ctx.fillStyle = '#3a3f45';
+      ctx.beginPath(); ctx.arc(fx + 6, fy + 13, 3, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(fx + 20, fy + 13, 3, 0, Math.PI * 2); ctx.fill();
+      // Hose to the aircraft
+      ctx.strokeStyle = '#3a3f45';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(fx + 30, fy + 4);
+      ctx.quadraticCurveTo(fx + 40, fy - 6, gate.x + 14, gate.y + 4);
+      ctx.stroke();
+
+      // Baggage carts (right of the stand)
+      const cx2 = gate.x + gate.w + 8, cy2 = gate.y + 8;
+      ctx.fillStyle = '#6c8db8';
+      roundRect(ctx, cx2, cy2, 20, 13, 2, true, false);
+      ctx.fillStyle = '#f5f2e8';
+      ctx.fillRect(cx2 + 3, cy2 - 4, 14, 5);
+      ctx.fillStyle = '#3a3f45';
+      ctx.beginPath(); ctx.arc(cx2 + 5, cy2 + 14, 2.6, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(cx2 + 15, cy2 + 14, 2.6, 0, Math.PI * 2); ctx.fill();
+
+      // Passenger stairs tucked behind the wing root
+      const sx = gate.x + gate.w / 2 + 18, sy = gate.y - 20;
+      ctx.fillStyle = '#c9a227';
+      roundRect(ctx, sx, sy, 8, 16, 2, true, false);
+      ctx.strokeStyle = '#8a6f1a';
+      ctx.lineWidth = 1.5;
+      for (let i = 0; i < 4; i++) {
         ctx.beginPath();
-        ctx.arc(gc.x, gate.y + 58, 8, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#9aa8b8';
+        ctx.moveTo(sx + 8, sy + 3 + i * 4);
+        ctx.lineTo(sx + 16, sy + 3 + i * 4);
         ctx.stroke();
       }
     }
 
     drawFireStation(ctx) {
       const fs = this.world.fireStation;
-      ctx.fillStyle = fs.hasTruck ? '#f2d7d7' : '#d6dbe2';
+      // Red fire hall with dark roof band and sign
+      ctx.fillStyle = '#d9534f';
       roundRect(ctx, fs.x, fs.y, fs.w, fs.h, 8, true, false);
-      ctx.strokeStyle = fs.hasTruck ? '#d06a6a' : '#9aa8b8';
+      ctx.fillStyle = '#7a2e2b';
+      roundRect(ctx, fs.x, fs.y, fs.w, 22, 8, true, false);
+      ctx.fillRect(fs.x, fs.y + 14, fs.w, 8);
+      ctx.fillStyle = '#f5f2e8';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.fillText('FIRE / RESCUE', fs.x + 10, fs.y + 15);
+
+      // Garage bay
+      ctx.fillStyle = fs.hasTruck ? '#4a4f57' : '#4a4f57';
+      roundRect(ctx, fs.x + 14, fs.y + 34, fs.w - 28, 42, 4, true, false);
+      ctx.strokeStyle = '#f5f2e8';
       ctx.lineWidth = 2;
-      ctx.strokeRect(fs.x, fs.y, fs.w, fs.h);
-
-      ctx.fillStyle = '#6a3a3a';
-      ctx.font = 'bold 12px sans-serif';
-      ctx.fillText('FIRE / RESCUE', fs.x + 8, fs.y + 20);
-
-      // Garage door
-      ctx.fillStyle = fs.hasTruck ? '#c96b6b' : '#aeb8c5';
-      roundRect(ctx, fs.x + 15, fs.y + 35, 70, 40, 4, true, false);
+      roundRect(ctx, fs.x + 14, fs.y + 34, fs.w - 28, 42, 4, false, true);
 
       if (fs.hasTruck) {
-        // Truck
+        // Red pumper truck parked in the bay
+        const tx = fs.x + 22, ty = fs.y + 44;
         ctx.fillStyle = '#e04b4b';
-        roundRect(ctx, fs.x + 25, fs.y + 45, 50, 22, 3, true, false);
-        ctx.fillStyle = '#f5f5f5';
-        ctx.fillRect(fs.x + 55, fs.y + 48, 14, 10);
-        ctx.fillStyle = '#2d2d2d';
-        ctx.beginPath(); ctx.arc(fs.x + 35, fs.y + 69, 4, 0, Math.PI * 2); ctx.fill();
-        ctx.beginPath(); ctx.arc(fs.x + 65, fs.y + 69, 4, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#4f7a52';
+        roundRect(ctx, tx, ty, 56, 20, 3, true, false);
+        ctx.fillStyle = '#f5f2e8';
+        ctx.fillRect(tx + 34, ty + 3, 16, 8);
+        ctx.fillStyle = '#f2b234';
+        ctx.fillRect(tx + 4, ty + 4, 22, 3);
+        ctx.fillStyle = '#3a3f45';
+        ctx.beginPath(); ctx.arc(tx + 10, ty + 21, 3.6, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(tx + 44, ty + 21, 3.6, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#f5f2e8';
         ctx.font = '10px sans-serif';
-        ctx.fillText('Truck ready', fs.x + 22, fs.y + 86);
+        ctx.fillText('Truck ready', fs.x + 20, fs.y + 88);
       } else {
-        ctx.fillStyle = '#6d7a89';
+        ctx.fillStyle = '#f5f2e8';
         ctx.font = '10px sans-serif';
-        ctx.fillText('No truck', fs.x + 28, fs.y + 60);
+        ctx.fillText('No truck yet', fs.x + 26, fs.y + 60);
       }
     }
 
@@ -2603,13 +2845,17 @@
 
     drawCarts(ctx) {
       for (const c of this.carts) {
-        // cart body
-        ctx.fillStyle = '#8b5a3c';
+        // trailer body
+        ctx.fillStyle = '#6c8db8';
         roundRect(ctx, c.pos.x - 8, c.pos.y - 6, 16, 12, 2, true, false);
-        ctx.fillStyle = '#caa07a';
+        // canvas top with loaded bags
+        ctx.fillStyle = '#f5f2e8';
         ctx.fillRect(c.pos.x - 6, c.pos.y - 10, 12, 5);
+        ctx.fillStyle = '#f2b234';
+        ctx.fillRect(c.pos.x - 4, c.pos.y - 9, 3, 3);
+        ctx.fillRect(c.pos.x + 1, c.pos.y - 9, 3, 3);
         // wheels
-        ctx.fillStyle = '#2f2f2f';
+        ctx.fillStyle = '#3a3f45';
         ctx.beginPath(); ctx.arc(c.pos.x - 5, c.pos.y + 7, 2, 0, Math.PI * 2); ctx.fill();
         ctx.beginPath(); ctx.arc(c.pos.x + 5, c.pos.y + 7, 2, 0, Math.PI * 2); ctx.fill();
       }
@@ -2722,93 +2968,122 @@
       ctx.save();
       ctx.translate(ox, oy);
       if (shadow) {
-        ctx.fillStyle = 'rgba(0,0,0,0.18)';
-      } else {
-        ctx.fillStyle = color;
+        ctx.fillStyle = 'rgba(0,0,0,0.16)';
+        // Fuselage
+        roundRect(ctx, -18, -6, 36, 12, 6, true, false);
+        // Wings
+        ctx.beginPath();
+        ctx.moveTo(-2, 0); ctx.lineTo(-11, -17); ctx.lineTo(-4, -17); ctx.lineTo(9, 0);
+        ctx.closePath(); ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(-2, 0); ctx.lineTo(-11, 17); ctx.lineTo(-4, 17); ctx.lineTo(9, 0);
+        ctx.closePath(); ctx.fill();
+        ctx.restore();
+        return;
       }
-      // Fuselage
-      roundRect(ctx, -18, -5, 36, 10, 5, true, false);
-      // Nose
-      ctx.beginPath();
-      ctx.moveTo(18, -5);
-      ctx.lineTo(26, 0);
-      ctx.lineTo(18, 5);
-      ctx.closePath();
-      ctx.fill();
-      // Wings
-      ctx.beginPath();
-      ctx.moveTo(-2, 0);
-      ctx.lineTo(-10, -16);
-      ctx.lineTo(-4, -16);
-      ctx.lineTo(8, 0);
-      ctx.closePath();
-      ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(-2, 0);
-      ctx.lineTo(-10, 16);
-      ctx.lineTo(-4, 16);
-      ctx.lineTo(8, 0);
-      ctx.closePath();
-      ctx.fill();
-      // Tail
-      ctx.beginPath();
-      ctx.moveTo(-14, 0);
-      ctx.lineTo(-20, -9);
-      ctx.lineTo(-16, -9);
-      ctx.lineTo(-10, 0);
-      ctx.closePath();
-      ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(-14, 0);
-      ctx.lineTo(-20, 9);
-      ctx.lineTo(-16, 9);
-      ctx.lineTo(-10, 0);
-      ctx.closePath();
-      ctx.fill();
-      // Tail fin
-      ctx.fillRect(-18, -3, 4, 6);
 
-      if (!shadow) {
-        // Windows
-        ctx.fillStyle = 'rgba(255,255,255,0.75)';
-        for (let i = -8; i <= 10; i += 5) {
-          ctx.fillRect(i, -2, 2.5, 4);
-        }
+      const livery = color;
+      // Wings (under fuselage)
+      ctx.fillStyle = '#d9dee5';
+      ctx.beginPath();
+      ctx.moveTo(-2, 0); ctx.lineTo(-11, -17); ctx.lineTo(-4, -17); ctx.lineTo(9, 0);
+      ctx.closePath(); ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(-2, 0); ctx.lineTo(-11, 17); ctx.lineTo(-4, 17); ctx.lineTo(9, 0);
+      ctx.closePath(); ctx.fill();
+      // Winglets
+      ctx.fillStyle = livery;
+      ctx.fillRect(-8, -19, 4, 3);
+      ctx.fillRect(-8, 16, 4, 3);
+
+      // Fuselage (white body, colored belly stripe)
+      ctx.fillStyle = '#fbfcfd';
+      roundRect(ctx, -18, -6, 36, 12, 6, true, false);
+      ctx.fillStyle = livery;
+      ctx.fillRect(-16, 2, 32, 4);
+      // Nose cone
+      ctx.beginPath();
+      ctx.moveTo(16, -6);
+      ctx.quadraticCurveTo(27, 0, 16, 6);
+      ctx.closePath();
+      ctx.fill();
+      // Cockpit windshield
+      ctx.fillStyle = '#2e3a4a';
+      ctx.beginPath();
+      ctx.ellipse(19, 0, 3.2, 3.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Cabin windows
+      ctx.fillStyle = '#9db8d4';
+      for (let i = -12; i <= 8; i += 4.5) {
+        ctx.beginPath();
+        ctx.arc(i, -2.2, 1.3, 0, Math.PI * 2);
+        ctx.fill();
       }
+
+      // Tail planes
+      ctx.fillStyle = '#d9dee5';
+      ctx.beginPath();
+      ctx.moveTo(-13, 0); ctx.lineTo(-20, -9); ctx.lineTo(-16, -9); ctx.lineTo(-10, 0);
+      ctx.closePath(); ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(-13, 0); ctx.lineTo(-20, 9); ctx.lineTo(-16, 9); ctx.lineTo(-10, 0);
+      ctx.closePath(); ctx.fill();
+      // Tail fin (livery)
+      ctx.fillStyle = livery;
+      ctx.beginPath();
+      ctx.moveTo(-14, -2); ctx.lineTo(-20, -12); ctx.lineTo(-14, -12); ctx.lineTo(-10, -2);
+      ctx.closePath(); ctx.fill();
+
+      // Engines under wings
+      ctx.fillStyle = '#aeb6bf';
+      roundRect(ctx, 0, -13, 7, 5, 2.5, true, false);
+      roundRect(ctx, 0, 8, 7, 5, 2.5, true, false);
+      ctx.fillStyle = '#3a3f45';
+      ctx.beginPath(); ctx.arc(6.6, -10.5, 1.8, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(6.6, 10.5, 1.8, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
     }
 
     drawOverlays(ctx) {
-      // Day/time label on map
-      ctx.fillStyle = 'rgba(20,30,45,0.45)';
-      roundRect(ctx, 16, 16, 170, 52, 8, true, false);
-      ctx.fillStyle = '#eef5ff';
-      ctx.font = 'bold 13px sans-serif';
-      ctx.fillText('Local Time: ' + formatTime(this.gameTime), 26, 36);
-      ctx.fillStyle = '#c9d8ea';
+      // Local time card (top-left)
+      ctx.fillStyle = 'rgba(30,40,55,0.78)';
+      roundRect(ctx, 16, 16, 186, 54, 10, true, false);
+      ctx.fillStyle = '#f5f2e8';
+      ctx.font = 'bold 14px sans-serif';
+      ctx.fillText('Local Time: ' + formatTime(this.gameTime), 28, 38);
+      ctx.fillStyle = '#cfd8ea';
       ctx.font = '11px sans-serif';
-      ctx.fillText('Shift: Morning Operations', 26, 54);
+      ctx.fillText('Shift: ' + this.shiftName(), 28, 58);
 
       // Paused overlay
       if (this.paused) {
         ctx.fillStyle = 'rgba(10,15,22,0.35)';
         ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-        ctx.fillStyle = 'rgba(20,30,45,0.85)';
-        roundRect(ctx, this.canvas.width / 2 - 100, 20, 200, 40, 8, true, false);
-        ctx.fillStyle = '#f6d37a';
+        ctx.fillStyle = 'rgba(30,40,55,0.9)';
+        roundRect(ctx, this.canvas.width / 2 - 100, 20, 200, 40, 10, true, false);
+        ctx.fillStyle = '#ffd44d';
         ctx.font = 'bold 20px sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText('PAUSED', this.canvas.width / 2, 47);
         ctx.textAlign = 'start';
       }
 
-      // Small instruction on map
-      ctx.fillStyle = 'rgba(20,30,45,0.45)';
-      roundRect(ctx, 16, 660, 420, 44, 8, true, false);
+      // Control tips (bottom-left)
+      ctx.fillStyle = 'rgba(30,40,55,0.72)';
+      roundRect(ctx, 16, 646, 430, 36, 8, true, false);
       ctx.fillStyle = '#dce8f5';
       ctx.font = '11px sans-serif';
-      ctx.fillText('Control tip: accept offers in the right panel, then use Land/Takeoff buttons.', 28, 679);
-      ctx.fillText('Runway rule: only one aircraft may use the runway at a time.', 28, 695);
+      ctx.fillText('Control tip: accept offers in the right panel; drag planes to gates/runway.', 28, 662);
+      ctx.fillText('Runway rule: only one aircraft may use the runway at a time.', 28, 677);
+    }
+
+    shiftName() {
+      const totalMinutes = Math.floor(this.gameTime / 60);
+      const hour = Math.floor((360 + totalMinutes) / 60) % 24;
+      if (hour >= 5 && hour < 12) return 'Morning Operations';
+      if (hour >= 12 && hour < 17) return 'Afternoon Operations';
+      if (hour >= 17 && hour < 22) return 'Evening Operations';
+      return 'Night Operations';
     }
   }
 
