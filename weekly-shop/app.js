@@ -488,17 +488,26 @@
     if (!wrap) return;
     const people = Array.isArray(state.settings.people) ? state.settings.people : [];
     wrap.innerHTML = people.map((p, idx) => `
-      <div class="person-row" data-person-id="${escapeHtml(p.id)}">
-        <div class="field-group">
-          <label for="personName-${escapeHtml(p.id)}">Name (optional)</label>
-          <input id="personName-${escapeHtml(p.id)}" type="text" data-person-field="name" data-person-id="${escapeHtml(p.id)}" value="${escapeHtml(p.name || "")}" placeholder="e.g. Alex">
+      <div class="person-card" data-person-id="${escapeHtml(p.id)}">
+        <div class="person-head">
+          <span class="avatar" aria-hidden="true">👤</span>
+          <strong>${escapeHtml(p.name || `Person ${idx + 1}`)}</strong>
+          <button class="icon-trash" type="button" data-remove-person="${escapeHtml(p.id)}" aria-label="Remove ${escapeHtml(p.name || `Person ${idx + 1}`)}" ${people.length <= 1 ? 'disabled title="Keep at least one person"' : ""}>
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4.2h11M6.3 4.2V3.1a1 1 0 0 1 1-1h1.4a1 1 0 0 1 1 1v1.1M4.2 4.2l.55 8.3a1.5 1.5 0 0 0 1.5 1.4h3.5a1.5 1.5 0 0 0 1.5-1.4l.55-8.3M6.7 7v4.2M9.3 7v4.2"/></svg>
+          </button>
         </div>
-        <div class="field-group">
-          <label for="personDaily-${escapeHtml(p.id)}">Daily calories</label>
-          <input id="personDaily-${escapeHtml(p.id)}" type="number" min="800" max="4000" step="10" data-person-field="daily" data-person-id="${escapeHtml(p.id)}" value="${Number(p.daily) || 0}">
-        </div>
-        <div class="person-row-actions">
-          <button class="btn btn-ghost" type="button" data-remove-person="${escapeHtml(p.id)}" ${people.length <= 1 ? "disabled title=\"Keep at least one person\"" : ""}>Remove</button>
+        <div class="person-fields">
+          <div class="field-group">
+            <label for="personName-${escapeHtml(p.id)}">Name (optional)</label>
+            <input id="personName-${escapeHtml(p.id)}" type="text" data-person-field="name" data-person-id="${escapeHtml(p.id)}" value="${escapeHtml(p.name || "")}" placeholder="e.g. Alex">
+          </div>
+          <div class="field-group">
+            <label for="personDaily-${escapeHtml(p.id)}">Daily Calories</label>
+            <div class="input-suffix">
+              <input id="personDaily-${escapeHtml(p.id)}" type="number" min="800" max="4000" step="10" data-person-field="daily" data-person-id="${escapeHtml(p.id)}" value="${Number(p.daily) || 0}">
+              <span class="suffix">kcal</span>
+            </div>
+          </div>
         </div>
       </div>
     `).join("");
@@ -519,41 +528,53 @@
     const wp = document.getElementById("weeklyPoolValue");
     const bv = document.getElementById("bufferValue");
     const da = document.getElementById("dinnerAllowanceValue");
-    const pc = document.getElementById("plannedCaloriesValue");
     if (wp) wp.textContent = formatKcal(nums.pool);
     if (bv) bv.textContent = formatKcal(nums.buffer);
     if (da) da.textContent = formatKcal(nums.dinnerAllowance);
-    if (pc) pc.textContent = `${formatKcal(planned)} / ${formatKcal(nums.dinnerAllowance)}`;
+
+    const ring = document.getElementById("bufferRing");
+    if (ring) {
+      const bufPct = Math.min(100, Math.max(0, Number(state.settings.bufferPercent) || 0));
+      ring.style.background = `conic-gradient(var(--green-2) 0 ${bufPct}%, #e7e3d8 ${bufPct}% 100%)`;
+    }
+    const bpInline = document.getElementById("bufferPctInline");
+    if (bpInline) bpInline.textContent = `${state.settings.bufferPercent}%`;
+
+    const detail = document.getElementById("allowanceDetail");
+    if (detail) {
+      detail.textContent = remaining >= 0
+        ? `${formatKcal(planned)} / ${formatKcal(nums.dinnerAllowance)} planned (${formatKcal(remaining)} remaining)`
+        : `${formatKcal(planned)} / ${formatKcal(nums.dinnerAllowance)} planned (${formatKcal(Math.abs(remaining))} over)`;
+    }
 
     const pf = document.getElementById("progressFill");
     if (pf) pf.style.width = `${pct}%`;
 
     const track = document.getElementById("progressTrack");
-    const pill = document.getElementById("remainingPill");
     if (track) track.setAttribute("aria-valuenow", String(Math.round(pct)));
 
-    if (remaining >= 0) {
-      if (pill) { pill.className = "pill"; pill.textContent = `Remaining ${formatKcal(remaining)}`; }
-      const ch = document.getElementById("calorieHint");
-      if (ch) ch.textContent = "You still have room in your dinner plan allowance.";
-    } else {
-      if (pill) { pill.className = "pill danger"; pill.textContent = `Over by ${formatKcal(Math.abs(remaining))}`; }
-      const ch = document.getElementById("calorieHint");
-      if (ch) ch.textContent = "You are over the dinner plan allowance. Swap in lighter meals or reduce portions.";
+    const ch = document.getElementById("calorieHint");
+    if (ch) {
+      ch.classList.toggle("warn", remaining < 0);
+      ch.textContent = remaining >= 0
+        ? "You still have room in your dinner plan allowance."
+        : "You are over the dinner plan allowance. Swap in lighter meals or reduce portions.";
     }
 
     const sp = document.getElementById("stickyPlanned");
     const sr = document.getElementById("stickyRemaining");
-    if (sp) sp.textContent = `Planned ${formatKcal(planned)} / ${formatKcal(nums.dinnerAllowance)}`;
+    if (sp) sp.textContent = `Planned: ${formatKcal(planned)} / ${formatKcal(nums.dinnerAllowance)}`;
     if (sr) {
       sr.className = remaining >= 0 ? "pill" : "pill danger";
-      sr.textContent = remaining >= 0 ? `Remaining ${formatKcal(remaining)}` : `Over by ${formatKcal(Math.abs(remaining))}`;
+      sr.innerHTML = `<span class="ring-dot" aria-hidden="true"></span>` + (remaining >= 0
+        ? `Remaining: ${formatKcal(remaining)}`
+        : `Over by ${formatKcal(Math.abs(remaining))}`);
     }
 
     const bis = document.getElementById("budgetInlineSummary");
     if (bis) {
       const peopleCount = (state.settings.people || []).length;
-      bis.textContent = `${peopleCount} person${peopleCount === 1 ? "" : "s"} · Pool ${formatKcal(nums.pool)} · Buffer ${state.settings.bufferPercent}% (${formatKcal(nums.buffer)}) · Allowance ${formatKcal(nums.dinnerAllowance)}`;
+      bis.textContent = `${peopleCount} person${peopleCount === 1 ? "" : "s"} · Pool: ${formatKcal(nums.pool)} · Buffer: ${state.settings.bufferPercent}% (${formatKcal(nums.buffer)}) · Dinner Allowance: ${formatKcal(nums.dinnerAllowance)}`;
     }
   }
 
@@ -575,37 +596,37 @@
       const mealBlock = meal
         ? `
           <div class="day-meal">
-            <h4>${escapeHtml(meal.title)}</h4>
-            <p class="day-meal-meta"><strong>${escapeHtml(meal.cuisine)}</strong> · ${escapeHtml(meal.prepTime)}</p>
-            <p class="day-meal-kcal">${formatKcal(mealCalories(meal).total)} per cook${slot.leftovers ? " · leftovers (×2)" : ""}</p>
+            <div class="day-meal-info">
+              <h4>${escapeHtml(meal.title)}</h4>
+              <div class="tag-row">
+                <span class="tag">${escapeHtml(meal.cuisine)}</span>
+                <span class="tag">${escapeHtml(meal.prepTime)}</span>
+                <span class="tag">${formatKcal(mealCalories(meal).total)}</span>
+              </div>
+              <label class="leftovers">
+                <input type="checkbox" data-leftovers="${day}" ${slot && slot.leftovers ? "checked" : ""}>
+                <span>Leftovers (×2)</span>
+              </label>
+            </div>
           </div>
         `
         : `
-          <div class="day-meal day-meal-empty">
-            <p class="muted">No meal planned</p>
+          <div class="day-empty-box">
+            <span class="plus">+ Plan a meal</span>
+            <span class="hint">Click to pick a meal</span>
           </div>
+          <p class="day-none">No meal planned</p>
         `;
 
       card.innerHTML = `
         <header class="day-card-head">
-          <div>
-            <p class="eyebrow">${day}</p>
-            <h3 class="day-title">${meal ? "Planned" : "Empty"}</h3>
-          </div>
-          <div class="day-kcal">${meal ? formatKcal(mealCalories(meal).total * (slot.leftovers ? 2 : 1)) : "—"}</div>
+          <p class="day-name">${day}</p>
+          <span class="day-kcal">${meal ? formatKcal(mealCalories(meal).total * (slot.leftovers ? 2 : 1)) : "—"}</span>
         </header>
         ${mealBlock}
-        <div class="day-actions" data-day-actions="${day}">
-          ${meal ? `
-            <label class="checkbox-inline day-leftovers">
-              <input type="checkbox" data-leftovers="${day}" ${slot && slot.leftovers ? "checked" : ""}>
-              <span>Leftovers (×2)</span>
-            </label>
-            <button class="btn btn-soft btn-sm" type="button" data-clear-day="${day}">Remove</button>
-          ` : `
-            <span class="muted small-note">${isSelected ? "Picking…" : "Click to pick a meal"}</span>
-          `}
-        </div>
+        ${meal ? `<button class="day-remove" type="button" data-clear-day="${day}">
+          <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4.2h11M6.3 4.2V3.1a1 1 0 0 1 1-1h1.4a1 1 0 0 1 1 1v1.1M4.2 4.2l.55 8.3a1.5 1.5 0 0 0 1.5 1.4h3.5a1.5 1.5 0 0 0 1.5-1.4l.55-8.3M6.7 7v4.2M9.3 7v4.2"/></svg>
+          Remove</button>` : ""}
       `;
       wrap.appendChild(card);
     }
@@ -691,6 +712,22 @@
     }).join("");
   }
 
+  function shopItemRow(item, checkKey, checked) {
+    const searchUrl = `https://www.sainsburys.co.uk/gol-ui/SearchResults/${encodeURIComponent(item.name)}`;
+    return `
+      <li>
+        <div class="shop-item">
+          <input type="checkbox" data-shop-check="${escapeHtml(checkKey)}" ${checked ? "checked" : ""} aria-label="${escapeHtml(item.name)}">
+          <label class="shop-info">
+            <strong>${escapeHtml(item.name)}</strong>
+            <span class="shop-meta">${escapeHtml(item.quantity)} · ${formatKcal(item.calories)} (Used in ${escapeHtml(item.meals.join(", "))})</span>
+          </label>
+          <a class="shop-link" href="${searchUrl}" target="_blank" rel="noopener noreferrer"><span class="s-logo" aria-hidden="true">S</span>Search Sainsbury’s</a>
+        </div>
+      </li>
+    `;
+  }
+
   function renderShoppingList() {
     const wrap = document.getElementById("shoppingList");
     const groups = buildShoppingList();
@@ -703,34 +740,9 @@
 
       html += `
         <div class="shopping-group">
-          <div class="shopping-group-head">
-            <div>
-              <p class="eyebrow">${escapeHtml(aisle)}</p>
-              <h3>${escapeHtml(aisle)}</h3>
-            </div>
-          </div>
+          <p class="eyebrow">${escapeHtml(aisle)}</p>
           <ul>
-            ${items.map((item) => {
-              const searchUrl = `https://www.sainsburys.co.uk/gol-ui/SearchResults/${encodeURIComponent(item.name)}`;
-              const checkKey = `${aisle}::${item.name}`.toLowerCase();
-              const checked = !!state.shoppingChecks[checkKey];
-              return `
-                <li>
-                  <div class="shopping-row-top">
-                    <div class="shopping-item-main">
-                      <label>
-                        <input type="checkbox" data-shop-check="${escapeHtml(checkKey)}" ${checked ? "checked" : ""}>
-                        ${escapeHtml(item.name)}
-                      </label>
-                      <div class="muted">${escapeHtml(item.quantity)} · ${formatKcal(item.calories)} · used in ${escapeHtml(item.meals.join(", "))}</div>
-                    </div>
-                    <div class="shopping-links">
-                      <a href="${searchUrl}" target="_blank" rel="noopener noreferrer">Search Sainsbury’s</a>
-                    </div>
-                  </div>
-                </li>
-              `;
-            }).join("")}
+            ${items.map((item) => shopItemRow(item, `${aisle}::${item.name}`.toLowerCase(), !!state.shoppingChecks[`${aisle}::${item.name}`.toLowerCase()])).join("")}
           </ul>
         </div>
       `;
@@ -739,42 +751,17 @@
     if (staples.length) {
       html += `
         <div class="shopping-group shopping-group-staples">
-          <div class="shopping-group-head">
-            <div>
-              <p class="eyebrow">Already in cupboard</p>
-              <h3>Staples</h3>
-            </div>
-          </div>
+          <p class="eyebrow">Staples (already in cupboard)</p>
           <ul>
-            ${staples.map((item) => {
-              const searchUrl = `https://www.sainsburys.co.uk/gol-ui/SearchResults/${encodeURIComponent(item.name)}`;
-              const buyKey = `staple::${item.name}`.toLowerCase();
-              const buyChecked = !!state.shoppingChecks[buyKey];
-              return `
-                <li>
-                  <div class="shopping-row-top">
-                    <div class="shopping-item-main">
-                      <label>
-                        <input type="checkbox" data-shop-check="${escapeHtml(buyKey)}" ${buyChecked ? "checked" : ""}>
-                        ${escapeHtml(item.name)}
-                      </label>
-                      <div class="muted">${escapeHtml(item.quantity)} · ${formatKcal(item.calories)} · used in ${escapeHtml(item.meals.join(", "))}</div>
-                    </div>
-                    <div class="shopping-links">
-                      <a href="${searchUrl}" target="_blank" rel="noopener noreferrer">Search Sainsbury’s</a>
-                    </div>
-                  </div>
-                </li>
-              `;
-            }).join("")}
+            ${staples.map((item) => shopItemRow(item, `staple::${item.name}`.toLowerCase(), !!state.shoppingChecks[`staple::${item.name}`.toLowerCase()])).join("")}
           </ul>
-          <p class="muted small-note">These count in calories but stay off the shop list — tick any you actually need to buy.</p>
+          <p class="staples-note">💡 These count towards calories but stay off the shop list — tick any you actually need to buy.</p>
         </div>
       `;
     }
 
     if (!html) {
-      html = `<div class="shopping-group"><p class="muted">No shopping items yet. Add meals to your weekly plan to generate a list.</p></div>`;
+      html = `<div class="shopping-group"><p class="shopping-empty">No shopping items yet. Add meals to your weekly plan to generate a list.</p></div>`;
     }
 
     wrap.innerHTML = html;
@@ -936,6 +923,15 @@
     saveState();
     renderMeals();
   });
+
+  document.getElementById("newMealBtn").addEventListener("click", () => {
+    openMealDialog(null);
+  });
+
+  const mealDialogEl = document.getElementById("mealDialog");
+  for (const cancelBtn of mealDialogEl.querySelectorAll('button[type="button"][value="cancel"]')) {
+    cancelBtn.addEventListener("click", () => mealDialogEl.close());
+  }
 
   document.getElementById("copyListBtn").addEventListener("click", async () => {
     const groups = buildShoppingList();
@@ -1124,20 +1120,7 @@
       if (personField === "name") person.name = target.value;
       if (personField === "daily") person.daily = Number(target.value) || 0;
       saveState();
-      // update numbers live
-      const nums = weekNumbers();
-      const planned = plannedCaloriesTotal();
-      const remaining = nums.dinnerAllowance - planned;
-      document.getElementById("weeklyPoolValue").textContent = formatKcal(nums.pool);
-      document.getElementById("bufferValue").textContent = formatKcal(nums.buffer);
-      document.getElementById("dinnerAllowanceValue").textContent = formatKcal(nums.dinnerAllowance);
-      document.getElementById("plannedCaloriesValue").textContent = `${formatKcal(planned)} / ${formatKcal(nums.dinnerAllowance)}`;
-      const pct = nums.dinnerAllowance > 0 ? Math.min(100, Math.max(0, (planned / nums.dinnerAllowance) * 100)) : 0;
-      document.getElementById("progressFill").style.width = `${pct}%`;
-      const pill = document.getElementById("remainingPill");
-      pill.className = remaining >= 0 ? "pill" : "pill danger";
-      pill.textContent = remaining >= 0 ? `Remaining ${formatKcal(remaining)}` : `Over by ${formatKcal(Math.abs(remaining))}`;
-      document.getElementById("progressTrack").setAttribute("aria-valuenow", String(Math.round(pct)));
+      renderBudget();
       return;
     }
   });
