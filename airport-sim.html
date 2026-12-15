@@ -1,0 +1,2844 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mini Airport Manager - Prototype</title>
+  <style>
+    :root {
+      --bg: #1a2332;
+      --panel: #243247;
+      --panel-2: #2d3f5a;
+      --line: #3f5678;
+      --text: #e8eef6;
+      --muted: #a9b9cc;
+      --green: #4ecb71;
+      --amber: #f2b24a;
+      --red: #ef6a6a;
+      --blue: #5aa9e6;
+      --cyan: #67d5d2;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+      background: linear-gradient(180deg, #162131 0%, #0f1824 100%);
+      color: var(--text);
+      overflow: hidden; /* fit to one screen */
+    }
+    .app {
+      max-width: 1700px;
+      margin: 0 auto;
+      padding: 10px 12px;
+      height: 100vh;
+      display: grid;
+      grid-template-rows: auto auto minmax(0, 1fr);
+      gap: 8px;
+    }
+    .header-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      min-width: 0;
+    }
+    h1 {
+      margin: 0;
+      font-size: 22px;
+      letter-spacing: 0.4px;
+      white-space: nowrap;
+    }
+    .subtitle {
+      margin: 0;
+      color: var(--muted);
+      font-size: 12px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .hud {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(110px, 1fr)) auto;
+      gap: 8px;
+      align-items: stretch;
+    }
+    .hud-card {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 6px 10px;
+      min-width: 0;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+    }
+    .hud-card .label {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.7px;
+      color: var(--muted);
+      margin-bottom: 2px;
+      white-space: nowrap;
+    }
+    .hud-card .value {
+      font-size: 20px;
+      font-weight: 700;
+      line-height: 1.1;
+    }
+    .hud-card .value.cash { color: #8be28f; }
+    .hud-card .value.rep { color: #7fd3ff; }
+    .hud-card .value.time { color: #f6d37a; }
+    .speed-controls {
+      display: flex;
+      gap: 6px;
+      align-items: flex-end;
+      justify-self: end;
+    }
+    .zoom-controls {
+      display: flex;
+      gap: 3px;
+      margin-right: 6px;
+      padding: 2px;
+      background: #1c2a3d;
+      border: 1px solid #344a66;
+      border-radius: 8px;
+    }
+    button {
+      background: #3a5275;
+      color: var(--text);
+      border: 1px solid #5a78a3;
+      border-radius: 7px;
+      padding: 7px 10px;
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 600;
+      transition: all 0.12s ease;
+      touch-action: manipulation;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    button:hover { filter: brightness(1.12); }
+    button:active { transform: translateY(1px); }
+    button.active {
+      background: #4f7fbe;
+      border-color: #8eb5ea;
+      box-shadow: inset 0 0 0 1px rgba(255,255,255,0.15);
+    }
+    button.good { background: #2f7a4a; border-color: #5dc27f; }
+    button.warn { background: #8a5a1f; border-color: #e0a34a; }
+    button.bad { background: #8a3333; border-color: #e07a7a; }
+    button.small { padding: 6px 10px; font-size: 11px; min-height: 28px; }
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+      filter: grayscale(0.4);
+    }
+    .main {
+      display: grid;
+      grid-template-columns: minmax(0, 1.8fr) minmax(320px, 0.9fr);
+      gap: 10px;
+      min-height: 0; /* allow children to shrink to viewport */
+    }
+    .canvas-wrap {
+      background: #111a27;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 8px;
+      box-shadow: 0 4px 18px rgba(0,0,0,0.25);
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .canvas-area {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      border-radius: 6px;
+      background: #7da86a;
+    }
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 12px;
+      font-size: 10px;
+      color: var(--muted);
+      margin-top: 6px;
+      padding: 0 2px;
+      flex: 0 0 auto;
+    }
+    .legend span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+    .swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+    .side {
+      display: grid;
+      grid-template-rows: auto minmax(0, 1.2fr) minmax(0, 0.9fr) minmax(0, 0.8fr);
+      gap: 8px;
+      min-height: 0;
+    }
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 8px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .panel h2 {
+      margin: 0 0 6px 0;
+      font-size: 13px;
+      color: #dce9f8;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex: 0 0 auto;
+    }
+    .panel h2 .badge {
+      font-size: 10px;
+      color: var(--muted);
+      font-weight: 500;
+    }
+    .runway-status {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 8px;
+      border-radius: 8px;
+      background: #1c2a3d;
+      border: 1px solid #344a66;
+      margin-bottom: 6px;
+      flex: 0 0 auto;
+    }
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 8px rgba(78,203,113,0.7);
+      flex-shrink: 0;
+    }
+    .dot.busy { background: var(--red); box-shadow: 0 0 8px rgba(239,106,106,0.7); }
+    .dot.warn { background: var(--amber); box-shadow: 0 0 8px rgba(242,178,74,0.7); }
+    .runway-status .status-text { font-size: 11px; line-height: 1.25; min-width: 0; }
+    .runway-status .status-text strong { display: block; margin-bottom: 1px; font-size: 12px; }
+    .runway-tip { font-size: 10px; line-height: 1.3; color: var(--muted); }
+    .flight-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      overflow-y: auto;
+      padding-right: 4px;
+      min-height: 0;
+      flex: 1 1 auto;
+    }
+    .flight-card {
+      background: #1d2b3f;
+      border: 1px solid #3a4f6b;
+      border-radius: 7px;
+      padding: 6px;
+      font-size: 11px;
+    }
+    .flight-card .row {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 3px;
+    }
+    .flight-card .row:last-child { margin-bottom: 0; }
+    .flight-id { font-weight: 700; color: #f3f7fb; font-size: 12px; }
+    .pill {
+      display: inline-block;
+      padding: 2px 6px;
+      border-radius: 999px;
+      font-size: 9px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      background: #3a4f6b;
+      color: #d7e4f5;
+      white-space: nowrap;
+    }
+    .pill.green { background: #245f3a; color: #b9f0c8; }
+    .pill.amber { background: #6a4a1a; color: #ffe0a6; }
+    .pill.red { background: #6a2a2a; color: #ffc1c1; }
+    .pill.blue { background: #234d74; color: #c7e4ff; }
+    .muted { color: var(--muted); }
+    .actions { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 5px; }
+    .build-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 6px;
+      overflow-y: auto;
+      min-height: 0;
+      padding-right: 4px;
+      flex: 1 1 auto;
+    }
+    .build-item {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      align-items: center;
+      padding: 6px;
+      background: #1d2b3f;
+      border: 1px solid #3a4f6b;
+      border-radius: 7px;
+      font-size: 11px;
+    }
+    .build-item .name { font-weight: 700; margin-bottom: 1px; font-size: 11px; }
+    .build-item .desc { color: var(--muted); font-size: 10px; line-height: 1.25; }
+    .log {
+      overflow-y: auto;
+      font-size: 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding-right: 4px;
+      min-height: 0;
+      flex: 1 1 auto;
+    }
+    .log-entry {
+      padding: 5px 6px;
+      border-radius: 5px;
+      background: #1a2738;
+      border-left: 3px solid #5a78a3;
+      line-height: 1.25;
+      color: #d7e3f1;
+    }
+    .log-entry.good { border-left-color: var(--green); }
+    .log-entry.warn { border-left-color: var(--amber); }
+    .log-entry.bad { border-left-color: var(--red); }
+    .footer-note { display: none; } /* hidden to keep one-screen layout; key help is in header/tip */
+    @media (max-width: 1100px) {
+      body { overflow: auto; }
+      .app { height: auto; min-height: 100vh; display: block; }
+      .main { grid-template-columns: 1fr; }
+      .side { grid-template-rows: none; }
+      .flight-list, .build-grid, .log { max-height: 180px; }
+      .canvas-area { min-height: 45vh; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="header-row">
+      <h1>Mini Airport Manager</h1>
+      <p class="subtitle">Accept offers, clear runway land/takeoff, turn planes around on time. No runway conflicts.</p>
+    </div>
+
+    <div class="hud">
+      <div class="hud-card">
+        <div class="label">Cash</div>
+        <div class="value cash" id="hudCash">$0</div>
+      </div>
+      <div class="hud-card">
+        <div class="label">Reputation</div>
+        <div class="value rep" id="hudRep">100%</div>
+      </div>
+      <div class="hud-card">
+        <div class="label">Time</div>
+        <div class="value time" id="hudTime">06:00</div>
+      </div>
+      <div class="hud-card">
+        <div class="label">Runway</div>
+        <div class="value" id="hudRunway" style="font-size:18px; color:#9be3a2;">FREE</div>
+      </div>
+      <div class="hud-card">
+        <div class="label">Departed On Time</div>
+        <div class="value" id="hudScore" style="color:#f6d37a;">0</div>
+      </div>
+      <div class="speed-controls">
+        <div class="zoom-controls">
+          <button id="btnZoomOut" class="small" title="Zoom out (or mouse wheel)">−</button>
+          <button id="btnZoomFit" class="small active" title="Fit to screen">Fit</button>
+          <button id="btnZoomIn" class="small" title="Zoom in (or mouse wheel)">+</button>
+        </div>
+        <button id="btnPause" class="small">Pause</button>
+        <button id="btn1x" class="small active">1x</button>
+        <button id="btn2x" class="small">2x</button>
+      </div>
+    </div>
+
+    <div class="main">
+      <div class="canvas-wrap">
+        <div class="canvas-area">
+          <canvas id="game" width="1120" height="720"></canvas>
+        </div>
+        <div class="legend">
+          <span><span class="swatch" style="background:#5aa9e6;"></span>Incoming/airborne</span>
+          <span><span class="swatch" style="background:#f2b24a;"></span>Servicing at gate</span>
+          <span><span class="swatch" style="background:#4ecb71;"></span>Ready to depart</span>
+          <span><span class="swatch" style="background:#ef6a6a;"></span>Delayed/conflict</span>
+          <span><span class="swatch" style="background:#c9d6e5;"></span>Passenger</span>
+          <span><span class="swatch" style="background:#8b6a4a;"></span>Baggage cart</span>
+        </div>
+      </div>
+
+      <div class="side">
+        <div class="panel" style="flex:0 0 auto;">
+          <h2>Runway Control <span class="badge">manual clearance</span></h2>
+          <div class="runway-status">
+            <div class="dot" id="runwayDot"></div>
+            <div class="status-text">
+              <strong id="runwayTitle">Runway 09/27 is free</strong>
+              <span id="runwayDetail" class="muted">One aircraft on the runway at a time.</span>
+            </div>
+          </div>
+          <div class="runway-tip">Planes land automatically when clear. Drag a plane onto a gate (or the runway for takeoff) to route it; buttons also work.</div>
+        </div>
+
+        <div class="panel">
+          <h2>Schedule / Air Traffic <span class="badge" id="flightCountBadge">0 flights</span></h2>
+          <div class="flight-list" id="flightList"></div>
+        </div>
+
+        <div class="panel">
+          <h2>Build / Hire</h2>
+          <div class="build-grid" id="buildGrid"></div>
+        </div>
+
+        <div class="panel">
+          <h2>Ops Log</h2>
+          <div class="log" id="log"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="footer-note">
+      <strong>How to play:</strong> Accept incoming offers, then press <em>Land</em> when the runway is free. Planes taxi to an open gate automatically. 
+      Passengers walk through security (and may buy from shops for bonus cash) while baggage is loaded. When all turnaround bars reach 100%, press <em>Takeoff</em>. 
+      Late departures and runway conflicts hurt reputation and cash.
+      <br><strong>Expand next:</strong> add a second runway with independent occupancy, weather delays, multi-terminal pathfinding, fuel/crew constraints, and persistent save/load.
+    </div>
+  </div>
+
+<script>
+/**
+ * Mini Airport Manager - single-file prototype
+ * Architecture:
+ * - CONFIG/UTILS: constants and helpers
+ * - World state: airport layout, gates, runway, shops, staff
+ * - Entities: Flight, Passenger, BaggageCart
+ * - Game: simulation, scheduling, rules, UI wiring
+ * - Renderer: canvas drawing
+ *
+ * The simulation uses a simple state machine per flight and waypoint movement.
+ * Runway occupancy is a single source of truth to enforce the conflict rule.
+ */
+(() => {
+  'use strict';
+
+  // ------------------------------------------------------------
+  // CONFIG & UTILITIES
+  // ------------------------------------------------------------
+  const CONFIG = {
+    startCash: 1800,
+    startRep: 100,
+    offerIntervalMin: 15,
+    offerIntervalMax: 20,
+    approachLeadTime: 18, // seconds after accept before plane appears in approach if arrival is near
+    landingTime: 5.5,
+    rolloutTime: 2.5,
+    taxiSpeed: 55,
+    takeoffTime: 5.0,
+    goAroundTime: 8.0,
+    autoLandDelay: 2.5,
+    deboardRefuelTime: 18,
+    baseLuggageTime: 20,
+    baseSecurityRate: 1 / 3.2, // passengers per second per officer
+    passengerWalkSpeed: 28,
+    cartSpeed: 70,
+    shopSpendChance: 0.35,
+    shopSpendMin: 8,
+    shopSpendMax: 22,
+    shopSkipWaitThreshold: 18, // seconds in security queue/process before passengers skip shop
+    conflictRepPenalty: 8,
+    conflictCashPenalty: 250,
+    lateRepPenalty: 6,
+    lateCashPenalty: 120,
+    missedOfferRepPenalty: 2,
+    departBonusRep: 2,
+    emergencyChancePerMinute: 0.08, // evaluated on takeoff/landing events
+    emergencyClearTime: 10,
+    emergencyClearTimeWithTruck: 4,
+    gateServiceRadius: 26
+  };
+
+  const FlightState = Object.freeze({
+    OFFER: 'OFFER',
+    APPROACHING: 'APPROACHING',
+    GO_AROUND: 'GO_AROUND',
+    LANDING: 'LANDING',
+    ROLLOUT: 'ROLLOUT',
+    WAITING_GATE: 'WAITING_GATE',
+    TAXI_TO_GATE: 'TAXI_TO_GATE',
+    AT_GATE: 'AT_GATE',
+    TAXI_TO_RUNWAY: 'TAXI_TO_RUNWAY',
+    TAKEOFF: 'TAKEOFF',
+    DEPARTED: 'DEPARTED',
+    EXPIRED: 'EXPIRED'
+  });
+
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  function rand(min, max) { return Math.random() * (max - min) + min; }
+  function randInt(min, max) { return Math.floor(rand(min, max + 1)); }
+  function choice(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+  function uid() { return Math.random().toString(36).slice(2, 10); }
+
+  function formatMoney(n) { return '$' + Math.round(n).toLocaleString(); }
+  function formatTime(seconds) {
+    // Game time starts at 06:00
+    const totalMinutes = Math.floor(seconds / 60);
+    const h = Math.floor((360 + totalMinutes) / 60) % 24;
+    const m = (360 + totalMinutes) % 60;
+    return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
+  }
+  function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function moveToward(pos, target, speed, dt, headingObj = null) {
+    const dx = target.x - pos.x;
+    const dy = target.y - pos.y;
+    const d = Math.hypot(dx, dy);
+    if (d < 0.0001) return true;
+    const step = speed * dt;
+    if (headingObj && d > 0.001) headingObj.heading = Math.atan2(dy, dx);
+    if (step >= d) {
+      pos.x = target.x;
+      pos.y = target.y;
+      return true;
+    }
+    pos.x += (dx / d) * step;
+    pos.y += (dy / d) * step;
+    return false;
+  }
+
+  // ------------------------------------------------------------
+  // WORLD LAYOUT
+  // ------------------------------------------------------------
+  function createInitialWorld() {
+    return {
+      runway: {
+        id: 'R1',
+        name: 'Runway 09/27',
+        x: 180, y: 90, w: 760, h: 70,
+        occupiedBy: null,
+        occupiedMode: null, // 'landing' | 'takeoff' | 'emergency'
+        emergency: null, // { flightId, timer, total }
+      },
+      taxiway: {
+        // Taxiway connectors at both runway ends + apron route
+        runwayExitRight: { x: 820, y: 160 },
+        runwayExitLeft: { x: 260, y: 160 },
+        midRight: { x: 820, y: 300 },
+        midLeft: { x: 260, y: 300 },
+        mid: { x: 820, y: 300 }, // legacy alias used by some paths
+        apronLeft: { x: 260, y: 300 },
+        apronRight: { x: 860, y: 300 },
+        holdShort: { x: 760, y: 170 }, // near runway threshold side for lineup
+        // Off-taxiway holding pad where planes park when no gate is assigned yet.
+        holdingPad: { x: 330, y: 342, spacing: 72, max: 6 }
+      },
+      gates: [
+        { id: 'G1', name: 'Gate 1', x: 300, y: 360, w: 110, h: 70, unlocked: true, flightId: null },
+        { id: 'G2', name: 'Gate 2', x: 500, y: 360, w: 110, h: 70, unlocked: true, flightId: null },
+        { id: 'G3', name: 'Gate 3', x: 700, y: 360, w: 110, h: 70, unlocked: false, flightId: null, buildCost: 900 }
+      ],
+      terminal: { x: 180, y: 470, w: 760, h: 190 },
+      entrance: { x: 560, y: 640 },
+      security: { x: 320, y: 525, w: 140, h: 75, queueSpots: 8 },
+      shops: [
+        { id: 'S1', name: 'Shop 1', x: 560, y: 525, w: 100, h: 75, unlocked: true },
+        { id: 'S2', name: 'Shop 2', x: 700, y: 525, w: 100, h: 75, unlocked: false, buildCost: 700 }
+      ],
+      fireStation: { x: 980, y: 500, w: 100, h: 90, hasTruck: false, buildCost: 600 },
+      staff: {
+        securityOfficers: 1,
+        baggageHandlers: 1
+      }
+    };
+  }
+
+  // ------------------------------------------------------------
+  // ENTITIES
+  // ------------------------------------------------------------
+  class Flight {
+    constructor(def) {
+      this.id = uid();
+      this.flightNo = def.flightNo;
+      this.passengerCount = def.passengerCount;
+      this.payout = def.payout;
+      this.arrivalTime = def.arrivalTime; // game seconds
+      this.departureDue = def.departureDue; // game seconds
+      this.state = FlightState.OFFER;
+      this.stateTime = 0;
+      this.progress = 0; // generic progress 0..1 for landing/takeoff/go-around
+      this.gateId = null;
+      this.pos = { x: 1040, y: 60 }; // off-map start
+      this.target = null;
+      this.path = [];
+      this.color = '#5aa9e6';
+      this.visible = false;
+      this.late = false;
+      this.departedOnTime = false;
+      this.turnaround = {
+        deboardRefuel: 0,
+        luggage: 0,
+        boarding: 0,
+        boardedCount: 0,
+        spawnedPassengers: 0,
+        luggageTripsDone: 0,
+        luggageTripsNeeded: 0
+      };
+      this.emergencySmoke = false;
+      this.alertFlash = 0;
+      this.heading = 0;
+    }
+
+    get turnaroundDone() {
+      const t = this.turnaround;
+      return t.deboardRefuel >= 100 && t.luggage >= 100 && t.boarding >= 100;
+    }
+
+    get statusLabel() {
+      switch (this.state) {
+        case FlightState.OFFER: return 'Offer';
+        case FlightState.APPROACHING: return 'Approaching';
+        case FlightState.GO_AROUND: return 'Go-around';
+        case FlightState.LANDING: return 'Landing';
+        case FlightState.ROLLOUT: return 'Rollout';
+        case FlightState.WAITING_GATE: return 'Awaiting gate';
+        case FlightState.TAXI_TO_GATE: return 'Taxi to gate';
+        case FlightState.AT_GATE: return this.turnaroundDone ? 'Ready' : 'Servicing';
+        case FlightState.TAXI_TO_RUNWAY: return 'Taxi to runway';
+        case FlightState.TAKEOFF: return 'Taking off';
+        case FlightState.DEPARTED: return 'Departed';
+        case FlightState.EXPIRED: return 'Expired';
+        default: return this.state;
+      }
+    }
+  }
+
+  class Passenger {
+    constructor(flight, world) {
+      this.id = uid();
+      this.flightId = flight.id;
+      this.gateId = flight.gateId;
+      this.state = 'toSecurity'; // toSecurity, queueSecurity, screening, toShop, shopping, toGate, boarded
+      this.pos = { x: world.entrance.x + rand(-30, 30), y: world.entrance.y + rand(-10, 10) };
+      this.target = null;
+      this.speed = CONFIG.passengerWalkSpeed * rand(0.85, 1.15);
+      this.wantsShop = Math.random() < CONFIG.shopSpendChance;
+      this.shopDone = false;
+      this.queueIndex = 0;
+      this.screeningTimer = 0;
+      this.shoppingTimer = 0;
+      this.radius = 3;
+      this.color = '#d7e3ef';
+    }
+  }
+
+  class BaggageCart {
+    constructor(flight, world, gate) {
+      this.id = uid();
+      this.flightId = flight.id;
+      this.gateId = gate.id;
+      this.pos = { x: world.terminal.x + 120, y: world.terminal.y + 40 }; // baggage depot
+      this.state = 'toPlane'; // toPlane, loading, toDepot, done
+      this.speed = CONFIG.cartSpeed;
+      this.loadTimer = 0;
+      this.capacity = 18; // passengers worth of bags per trip
+      this.remaining = flight.passengerCount;
+    }
+  }
+
+  // ------------------------------------------------------------
+  // GAME
+  // ------------------------------------------------------------
+  class Game {
+    constructor() {
+      this.canvas = document.getElementById('game');
+      this.ctx = this.canvas.getContext('2d');
+      this.world = createInitialWorld();
+      this.cash = CONFIG.startCash;
+      this.reputation = CONFIG.startRep;
+      this.gameTime = 0; // seconds
+      this.speed = 1;
+      this.paused = false;
+      this.lastTs = 0;
+      this.accumulator = 0;
+      this.flights = [];
+      this.passengers = [];
+      this.carts = [];
+      this.logEntries = [];
+      this.nextOfferIn = 4;
+      this.flightCounter = 100;
+      this.departedOnTimeCount = 0;
+      this.totalDeparted = 0;
+      this.lastMinuteMarker = 0;
+      this.camera = { x: 0, y: 0, zoom: 1 };
+      this.dragLink = null; // active drag-guidance: { flightId, x, y, target }
+
+      this.ui = {
+        cash: document.getElementById('hudCash'),
+        rep: document.getElementById('hudRep'),
+        time: document.getElementById('hudTime'),
+        runway: document.getElementById('hudRunway'),
+        score: document.getElementById('hudScore'),
+        flightList: document.getElementById('flightList'),
+        flightCountBadge: document.getElementById('flightCountBadge'),
+        log: document.getElementById('log'),
+        buildGrid: document.getElementById('buildGrid'),
+        runwayDot: document.getElementById('runwayDot'),
+        runwayTitle: document.getElementById('runwayTitle'),
+        runwayDetail: document.getElementById('runwayDetail'),
+      };
+
+      this.bindControls();
+      this.buildMenu();
+      this.addLog('Welcome to Mini Airport Manager. Accept flight offers and keep the runway conflict-free.', 'good');
+      this.addLog('Tip: Hire a baggage handler early to speed up turnarounds.', 'warn');
+      requestAnimationFrame((ts) => this.loop(ts));
+      this.render();
+      this.syncUI();
+    }
+
+    bindControls() {
+      const setSpeed = (s, btnId) => {
+        this.speed = s;
+        this.paused = (s === 0);
+        for (const id of ['btnPause', 'btn1x', 'btn2x']) {
+          document.getElementById(id).classList.toggle('active', id === btnId);
+        }
+      };
+      document.getElementById('btnPause').addEventListener('click', () => setSpeed(0, 'btnPause'));
+      document.getElementById('btn1x').addEventListener('click', () => setSpeed(1, 'btn1x'));
+      document.getElementById('btn2x').addEventListener('click', () => setSpeed(2, 'btn2x'));
+
+      // Zoom controls: buttons + mouse wheel on the canvas.
+      document.getElementById('btnZoomIn').addEventListener('click', () => {
+        this.setZoom(this.camera.zoom * 1.5);
+      });
+      document.getElementById('btnZoomOut').addEventListener('click', () => {
+        this.setZoom(this.camera.zoom / 1.5);
+      });
+      document.getElementById('btnZoomFit').addEventListener('click', () => {
+        this.setZoom(1);
+      });
+
+      const canvas = this.canvas;
+      canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const rect = canvas.getBoundingClientRect();
+        const scaleX = canvas.width / rect.width;
+        const scaleY = canvas.height / rect.height;
+        const sx = (e.clientX - rect.left) * scaleX;
+        const sy = (e.clientY - rect.top) * scaleY;
+        const factor = e.deltaY < 0 ? 1.25 : 1 / 1.25;
+        this.setZoom(this.camera.zoom * factor, sx, sy);
+      }, { passive: false });
+
+      // Drag interactions: grab a plane to drag a guidance link onto a gate or the
+      // runway; otherwise drag pans the map when zoomed in.
+      let panDragging = false;
+      let lastX = 0, lastY = 0;
+
+      const worldFromEvent = (e) => {
+        const rect = canvas.getBoundingClientRect();
+        const scaleX = canvas.width / rect.width;
+        const scaleY = canvas.height / rect.height;
+        const sx = (e.clientX - rect.left) * scaleX;
+        const sy = (e.clientY - rect.top) * scaleY;
+        return this.screenToWorld(sx, sy);
+      };
+
+      canvas.addEventListener('pointerdown', (e) => {
+        const wpt = worldFromEvent(e);
+        const plane = this.hitPlaneAt(wpt.x, wpt.y);
+        if (plane && this.isDraggablePlane(plane)) {
+          this.dragLink = {
+            flightId: plane.id,
+            x: wpt.x, y: wpt.y,
+            start: { x: plane.pos.x, y: plane.pos.y },
+            points: [{ x: plane.pos.x, y: plane.pos.y }],
+            target: null
+          };
+          plane._dragging = true;
+          e.preventDefault();
+          return;
+        }
+        if (this.camera.zoom > 1) {
+          panDragging = true;
+          lastX = e.clientX;
+          lastY = e.clientY;
+          canvas.style.cursor = 'grabbing';
+        }
+      });
+
+      window.addEventListener('pointermove', (e) => {
+        if (this.dragLink) {
+          const wpt = worldFromEvent(e);
+          // The plane follows the cursor 1:1, i.e. it moves at the speed of the mouse.
+          const plane = this.flights.find(x => x.id === this.dragLink.flightId);
+          if (plane) { plane.pos.x = wpt.x; plane.pos.y = wpt.y; }
+          // Record the route the cursor traced (downsampled into a clean taxi path).
+          const pts = this.dragLink.points;
+          const last = pts[pts.length - 1];
+          if (Math.hypot(wpt.x - last.x, wpt.y - last.y) >= 12 && pts.length < 160) {
+            pts.push({ x: wpt.x, y: wpt.y });
+          }
+          this.dragLink.x = wpt.x;
+          this.dragLink.y = wpt.y;
+          this.dragLink.target = this.resolveDropTarget(this.dragLink.flightId, wpt.x, wpt.y);
+          return;
+        }
+        if (!panDragging) {
+          // Hover feedback: grab cursor over planes you can drag.
+          if (e.target === canvas) {
+            const wpt = worldFromEvent(e);
+            const plane = this.hitPlaneAt(wpt.x, wpt.y);
+            canvas.style.cursor = (plane && this.isDraggablePlane(plane)) ? 'grab' : '';
+          }
+          return;
+        }
+        const rect = canvas.getBoundingClientRect();
+        const scaleX = canvas.width / rect.width;
+        const scaleY = canvas.height / rect.height;
+        this.camera.x += (e.clientX - lastX) * scaleX;
+        this.camera.y += (e.clientY - lastY) * scaleY;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        this.clampCamera();
+      });
+
+      window.addEventListener('pointerup', (e) => {
+        if (this.dragLink) {
+          const wpt = worldFromEvent(e);
+          const drag = this.dragLink;
+          this.commitDragDrop(drag, wpt.x, wpt.y);
+          const plane = this.flights.find(x => x.id === drag.flightId);
+          if (plane) plane._dragging = false;
+          this.dragLink = null;
+          canvas.style.cursor = '';
+          return;
+        }
+        panDragging = false;
+        canvas.style.cursor = '';
+      });
+
+      // Delegate flight actions. Use pointerdown so presses register even if the list
+      // re-renders on the next simulation tick (click can be lost when DOM nodes swap).
+      const handleFlightAction = (e) => {
+        const target = e.target instanceof Element ? e.target : e.target.parentElement;
+        const btn = target ? target.closest('button[data-action]') : null;
+        if (!btn || btn.disabled) return;
+        const id = btn.getAttribute('data-id');
+        const action = btn.getAttribute('data-action');
+        const gateId = btn.getAttribute('data-gate');
+        const key = `${action}:${id}:${gateId || ''}`;
+        const now = performance.now();
+        if (this._lastActionKey === key && now - this._lastActionAt < 400) return; // dedupe pointerdown+click
+        this._lastActionKey = key;
+        this._lastActionAt = now;
+        e.preventDefault();
+        e.stopPropagation();
+        const flight = this.flights.find(x => x.id === id);
+        if (!flight) return;
+        if (action === 'accept') this.acceptOffer(flight);
+        else if (action === 'decline') this.declineOffer(flight);
+        else if (action === 'assign-gate') this.assignGate(flight, gateId);
+        else if (action === 'takeoff') this.requestTakeoff(flight);
+        else if (action === 'clear-emergency') this.clearEmergency(flight);
+      };
+      this.ui.flightList.addEventListener('pointerdown', handleFlightAction);
+      this.ui.flightList.addEventListener('mousedown', handleFlightAction);
+      this.ui.flightList.addEventListener('click', handleFlightAction);
+    }
+
+    // ---------------------- Drag guidance (plane follows the mouse) ----------------------
+    hitPlaneAt(wx, wy) {
+      let best = null;
+      let bestD = Infinity;
+      for (const f of this.flights) {
+        if (!f.visible || f.state === FlightState.DEPARTED || f.state === FlightState.EXPIRED || f.state === FlightState.OFFER) continue;
+        const d = Math.hypot(f.pos.x - wx, f.pos.y - wy);
+        if (d < 30 && d < bestD) { best = f; bestD = d; }
+      }
+      return best;
+    }
+
+    isDraggablePlane(f) {
+      if (f.state === FlightState.WAITING_GATE) return true; // drag to a gate
+      if (f.state === FlightState.AT_GATE && f.turnaroundDone) return true; // drag to runway for takeoff
+      if (f.state === FlightState.TAXI_TO_RUNWAY) return true; // drag onto runway to line up
+      return false;
+    }
+
+    hitGateAt(wx, wy) {
+      return this.world.gates.find(g =>
+        g.unlocked && wx >= g.x - 8 && wx <= g.x + g.w + 8 && wy >= g.y - 26 && wy <= g.y + g.h
+      ) || null;
+    }
+
+    hitRunwayAt(wx, wy) {
+      const rw = this.world.runway;
+      return wx >= rw.x - 10 && wx <= rw.x + rw.w + 10 && wy >= rw.y - 12 && wy <= rw.y + rw.h + 12;
+    }
+
+    resolveDropTarget(flightId, wx, wy) {
+      const gate = this.hitGateAt(wx, wy);
+      if (gate) return { type: 'gate', gate };
+      if (this.hitRunwayAt(wx, wy)) return { type: 'runway' };
+      return null;
+    }
+
+    dropTargetAllowed(f, t) {
+      if (!t) return false;
+      if (t.type === 'gate') {
+        return f.state === FlightState.WAITING_GATE && t.gate.unlocked && (!t.gate.flightId || t.gate.flightId === f.id);
+      }
+      if (t.type === 'runway') {
+        return (f.state === FlightState.AT_GATE && f.turnaroundDone) || f.state === FlightState.TAXI_TO_RUNWAY;
+      }
+      return false;
+    }
+
+    simplifyDragPath(points) {
+      const out = [];
+      for (const p of points) {
+        const last = out[out.length - 1];
+        if (!last || Math.hypot(p.x - last.x, p.y - last.y) >= 24) out.push({ x: p.x, y: p.y });
+      }
+      return out;
+    }
+
+    commitDragDrop(drag, wx, wy) {
+      const f = this.flights.find(x => x.id === drag.flightId);
+      if (!f) return;
+      const target = this.resolveDropTarget(drag.flightId, wx, wy);
+      if (!target || !this.dropTargetAllowed(f, target)) {
+        // Invalid drop: the plane returns to where it belongs.
+        if (f.state === FlightState.WAITING_GATE) {
+          f.path = []; // auto-taxi back to its holding-pad slot
+          this.addLog(`${f.flightNo} returning to the holding pad (invalid drop target).`, 'warn');
+        } else if (f.state === FlightState.AT_GATE && f.gateId) {
+          const gate = this.world.gates.find(g => g.id === f.gateId);
+          if (gate) {
+            const gc = this.gateCenter(gate);
+            f.pos = { x: gc.x, y: gc.y - 10 };
+          }
+        } else if (f.state === FlightState.TAXI_TO_RUNWAY) {
+          const hold = this.world.taxiway.holdShort;
+          f.pos = { x: hold.x, y: hold.y };
+        }
+        this.addLog('Drop ignored: drag a plane onto a free gate or the runway.', '');
+        this.syncUI();
+        return;
+      }
+
+      if (target.type === 'gate') {
+        // Commit the traced route: pad -> ... -> gate stand.
+        const route = this.simplifyDragPath(drag.points);
+        const gc = this.gateCenter(target.gate);
+        route.push({ x: gc.x, y: gc.y - 10 });
+        this.assignGate(f, target.gate.id, route);
+        return;
+      }
+
+      // Runway drop.
+      const rw = this.world.runway;
+      if (f.state === FlightState.AT_GATE) {
+        if (rw.occupiedBy) {
+          // Assigning takeoff while occupied = incursion (same rule as the button).
+          this.triggerConflict(f, 'takeoff');
+          this.syncUI();
+          return;
+        }
+        const route = this.simplifyDragPath(drag.points);
+        this.requestTakeoff(f, route);
+        return;
+      }
+      // Holding short: dropping on the runway clears it (or incursion if occupied).
+      this.requestTakeoff(f);
+    }
+
+    drawDragTrail(ctx) {
+      const f = this.flights.find(x => x.id === this.dragLink.flightId);
+      if (!f) return;
+      const allowed = this.dropTargetAllowed(f, this.dragLink.target);
+      const color = allowed ? '#4ecb71' : (this.dragLink.target ? '#ef6a6a' : '#e7d36f');
+      ctx.save();
+      // Highlight a valid drop target.
+      const t = this.dragLink.target;
+      if (t && allowed) {
+        ctx.strokeStyle = 'rgba(78,203,113,0.9)';
+        ctx.lineWidth = 3;
+        if (t.type === 'gate') {
+          ctx.strokeRect(t.gate.x - 4, t.gate.y - 4, t.gate.w + 8, t.gate.h + 8);
+        } else {
+          const rw = this.world.runway;
+          ctx.strokeRect(rw.x - 4, rw.y - 4, rw.w + 8, rw.h + 8);
+        }
+      }
+      // Traced route.
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 3;
+      ctx.setLineDash([10, 8]);
+      ctx.beginPath();
+      ctx.moveTo(f.pos.x, f.pos.y);
+      for (const p of this.dragLink.points) ctx.lineTo(p.x, p.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      // Cursor anchor ring.
+      ctx.beginPath();
+      ctx.arc(this.dragLink.x, this.dragLink.y, 9, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // ---------------------- Logging & UI ----------------------
+    addLog(message, tone = '') {
+      const entry = { id: uid(), message, tone, time: formatTime(this.gameTime) };
+      this.logEntries.unshift(entry);
+      if (this.logEntries.length > 40) this.logEntries.pop();
+      this.renderLog();
+    }
+
+    renderLog() {
+      this.ui.log.innerHTML = this.logEntries.map(e =>
+        `<div class="log-entry ${e.tone}"><span class="muted">[${e.time}]</span> ${e.message}</div>`
+      ).join('');
+    }
+
+    syncUI() {
+      this.ui.cash.textContent = formatMoney(this.cash);
+      this.ui.rep.textContent = Math.round(this.reputation) + '%';
+      this.ui.time.textContent = formatTime(this.gameTime);
+      this.ui.score.textContent = String(this.departedOnTimeCount);
+
+      const rw = this.world.runway;
+      const occupied = !!rw.occupiedBy;
+      this.ui.runway.textContent = occupied ? 'OCCUPIED' : 'FREE';
+      this.ui.runway.style.color = occupied ? '#f39a9a' : '#9be3a2';
+      this.ui.runwayDot.className = 'dot ' + (occupied ? 'busy' : '');
+      if (!occupied) {
+        this.ui.runwayTitle.textContent = 'Runway 09/27 is free';
+        this.ui.runwayDetail.textContent = 'Assign landings and takeoffs carefully. Only one aircraft may use the runway at a time.';
+      } else {
+        const f = this.flights.find(fl => fl.id === rw.occupiedBy);
+        const label = f ? f.flightNo : 'Aircraft';
+        const mode = rw.occupiedMode === 'landing' ? 'landing/rollout' :
+                     rw.occupiedMode === 'takeoff' ? 'takeoff roll' :
+                     rw.occupiedMode === 'emergency' ? 'emergency hold' : 'in use';
+        this.ui.runwayTitle.textContent = `Runway occupied by ${label}`;
+        this.ui.runwayDetail.textContent = `Current operation: ${mode}. Do not clear another aircraft.`;
+      }
+
+      this.renderFlightList();
+      this.renderBuildMenu();
+    }
+
+    renderFlightList() {
+      const active = this.flights
+        .filter(f => f.state !== FlightState.DEPARTED && f.state !== FlightState.EXPIRED)
+        .sort((a, b) => {
+          // Planes currently at the airport (on ground / using runway) float to top.
+          const score = (f) => {
+            if (f.state === FlightState.AT_GATE) return f.turnaroundDone ? 0 : 1; // ready first, then servicing
+            if (f.state === FlightState.TAXI_TO_RUNWAY) return 2;
+            if (f.state === FlightState.TAKEOFF) return 3;
+            if (f.state === FlightState.LANDING || f.state === FlightState.ROLLOUT) return 4;
+            if (f.state === FlightState.WAITING_GATE) return 5;
+            if (f.state === FlightState.TAXI_TO_GATE) return 6;
+            if (f.state === FlightState.APPROACHING || f.state === FlightState.GO_AROUND) return 7;
+            if (f.state === FlightState.OFFER) return 8;
+            return 9;
+          };
+          const d = score(a) - score(b);
+          if (d !== 0) return d;
+          // Secondary: earlier departure due first
+          return (a.departureDue || 0) - (b.departureDue || 0);
+        });
+
+      this.ui.flightCountBadge.textContent = `${active.length} active`;
+      if (active.length === 0) {
+        const emptySig = 'empty';
+        if (this._lastFlightListSig !== emptySig) {
+          this.ui.flightList.innerHTML = '<div class="muted" style="font-size:12px; padding:8px;">No active flights. New offers will appear soon.</div>';
+          this._lastFlightListSig = emptySig;
+        }
+        return;
+      }
+
+      // Structural signature excludes fast-changing progress numbers so we don't rebuild
+      // the list during turnaround (which can swallow pointer/click events).
+      const freeGateSig = this.world.gates.filter(g => g.unlocked && !g.flightId).map(g => g.id).join(',');
+      const structureSig = active.map(f => {
+        const rw = this.world.runway;
+        const gate = this.world.gates.find(g => g.id === f.gateId);
+        return [
+          f.id, f.state, f.gateId || '', f.turnaroundDone ? 'R' : 'N',
+          f.late ? 'L' : 'T', f._readyAnnounced ? 'A' : 'NA',
+          (f.state === FlightState.APPROACHING || f.state === FlightState.GO_AROUND) ? (rw.occupiedBy ? 'RW1' : 'RW0') : '',
+          (f.state === FlightState.TAXI_TO_RUNWAY) ? (rw.occupiedBy ? 'RW1' : 'RW0') : '',
+          (f.state === FlightState.WAITING_GATE) ? `FG:${freeGateSig}` : '',
+          gate ? gate.name : ''
+        ].join('|');
+      }).join('::');
+
+      if (this._lastFlightListSig !== structureSig) {
+        const scrollTop = this.ui.flightList.scrollTop;
+        this.ui.flightList.innerHTML = active.map(f => this.flightCardHTML(f)).join('');
+        this.ui.flightList.scrollTop = scrollTop;
+        this._lastFlightListSig = structureSig;
+      }
+
+      // Update live progress in place for planes at gate.
+      for (const f of active) {
+        if (f.state !== FlightState.AT_GATE) continue;
+        this.updateProgressDOM(`deboard-${f.id}`, f.turnaround.deboardRefuel, '');
+        this.updateProgressDOM(`luggage-${f.id}`, f.turnaround.luggage, '');
+        this.updateProgressDOM(`boarding-${f.id}`, f.turnaround.boarding, `${f.turnaround.boardedCount}/${f.passengerCount}`);
+      }
+    }
+
+    updateProgressDOM(key, value, extra) {
+      const bar = this.ui.flightList.querySelector(`[data-progress-bar="${key}"]`);
+      const label = this.ui.flightList.querySelector(`[data-progress-label="${key}"]`);
+      if (!bar || !label) return;
+      const pct = clamp(Math.round(value), 0, 100);
+      bar.style.width = pct + '%';
+      bar.style.background = pct >= 100 ? '#4ecb71' : (pct > 0 ? '#f2b24a' : '#6a7f99');
+      label.textContent = `${extra ? extra + ' · ' : ''}${pct}%`;
+    }
+
+    flightCardHTML(f) {
+      const t = f.turnaround;
+      const dueIn = Math.round(f.departureDue - this.gameTime);
+      const dueText = dueIn >= 0 ? `in ${Math.ceil(dueIn / 60)}m` : `${Math.ceil(Math.abs(dueIn) / 60)}m late`;
+      const dueClass = dueIn < 0 ? 'red' : (dueIn < 120 ? 'amber' : 'green');
+      let pillClass = 'blue';
+      if (f.state === FlightState.AT_GATE && f.turnaroundDone) pillClass = 'green';
+      else if (f.state === FlightState.AT_GATE) pillClass = 'amber';
+      else if (f.state === FlightState.GO_AROUND || f.late) pillClass = 'red';
+      else if (f.state === FlightState.OFFER) pillClass = 'blue';
+
+      let details = '';
+      let actions = '';
+
+      if (f.state === FlightState.OFFER) {
+        details = `<div class="muted">Arrives ${formatTime(f.arrivalTime)} · Dep due ${formatTime(f.departureDue)} · ${f.passengerCount} pax · ${formatMoney(f.payout)}</div>`;
+        actions = `<div class="actions">
+          <button class="small good" data-action="accept" data-id="${f.id}">Accept</button>
+          <button class="small" data-action="decline" data-id="${f.id}">Decline</button>
+        </div>`;
+      } else if (f.state === FlightState.APPROACHING || f.state === FlightState.GO_AROUND) {
+        const runwayFree = !this.world.runway.occupiedBy;
+        details = `<div class="muted">${f.passengerCount} pax · Dep due ${formatTime(f.departureDue)} · ${formatMoney(f.payout)}</div>
+                   <div class="muted">${f.state === FlightState.GO_AROUND ? 'Circling after conflict/go-around. Will land automatically when runway is clear.' : (runwayFree ? 'On final approach. Landing automatically...' : 'Holding pattern. Will land automatically when runway is clear.')}</div>`;
+      } else if (f.state === FlightState.WAITING_GATE) {
+        details = `<div class="muted">Clear of runway, parked on the holding pad (off the taxiway). ${f.passengerCount} pax · Dep due ${formatTime(f.departureDue)}</div>`;
+        const freeGates = this.world.gates.filter(g => g.unlocked && !g.flightId);
+        if (freeGates.length === 0) {
+          actions = `<div class="muted" style="margin-top:6px;">No free gate. Unlock/build a gate or wait for one to open.</div>`;
+        } else {
+          actions = `<div class="actions">${freeGates.map(g => `<button class="small good" data-action="assign-gate" data-id="${f.id}" data-gate="${g.id}">Assign ${g.name}</button>`).join('')}</div>`;
+        }
+      } else if (f.state === FlightState.AT_GATE) {
+        const gate = this.world.gates.find(g => g.id === f.gateId);
+        details = `
+          <div class="muted">${gate ? gate.name : 'Gate'} · ${f.passengerCount} pax · Due <span class="pill ${dueClass}" style="margin-left:4px;">${dueText}</span></div>
+          <div style="margin-top:6px; display:grid; gap:4px;">
+            ${this.progressRow('Deboard/Refuel', t.deboardRefuel, '', `deboard-${f.id}`)}
+            ${this.progressRow('Luggage', t.luggage, '', `luggage-${f.id}`)}
+            ${this.progressRow('Boarding', t.boarding, `${t.boardedCount}/${f.passengerCount}`, `boarding-${f.id}`)}
+          </div>`;
+        if (f.turnaroundDone) {
+          actions = `<div class="actions">
+            <button class="small good" data-action="takeoff" data-id="${f.id}">Takeoff</button>
+          </div>`;
+        } else {
+          actions = `<div class="muted" style="margin-top:6px;">Turnaround in progress...</div>`;
+        }
+      } else if (f.state === FlightState.TAXI_TO_RUNWAY) {
+        const runwayFree = !this.world.runway.occupiedBy;
+        details = `<div class="muted">Taxiing/holding short of runway. Due ${formatTime(f.departureDue)}.</div>`;
+        actions = runwayFree
+          ? `<div class="actions"><button class="small warn" data-action="takeoff" data-id="${f.id}">Clear Takeoff</button></div>`
+          : `<div class="muted" style="margin-top:6px;">Runway occupied — takeoff clearance unavailable.</div>`;
+      } else if (f.state === FlightState.LANDING || f.state === FlightState.ROLLOUT || f.state === FlightState.TAKEOFF) {
+        details = `<div class="muted">Runway operation in progress (${Math.round(f.progress * 100)}%).</div>`;
+        if (f.emergencySmoke && this.world.runway.emergency && this.world.runway.emergency.flightId === f.id) {
+          const em = this.world.runway.emergency;
+          const pct = Math.round((1 - em.timer / em.total) * 100);
+          details += `<div style="margin-top:6px; color:#ffcc8a;">Engine smoke! Emergency response ${pct}%</div>`;
+          if (this.world.fireStation.hasTruck) {
+            details += `<div class="muted">Fire truck is responding.</div>`;
+          } else {
+            details += `<div class="muted">No fire truck! Clearance is slow. Buy one in Build/Hire.</div>`;
+          }
+        }
+      } else if (f.state === FlightState.TAXI_TO_GATE) {
+        details = `<div class="muted">Taxiing to ${f.gateId || 'gate'}.</div>`;
+      }
+
+      return `
+        <div class="flight-card">
+          <div class="row">
+            <div class="flight-id">${f.flightNo}</div>
+            <span class="pill ${pillClass}">${f.statusLabel}</span>
+          </div>
+          ${details}
+          ${actions}
+        </div>`;
+    }
+
+    progressRow(label, value, extra = '', key = '') {
+      const pct = clamp(Math.round(value), 0, 100);
+      const color = pct >= 100 ? '#4ecb71' : (pct > 0 ? '#f2b24a' : '#6a7f99');
+      const keyAttr = key ? ` data-progress-key="${key}"` : '';
+      const labelAttr = key ? ` data-progress-label="${key}"` : '';
+      return `
+        <div${keyAttr}>
+          <div style="display:flex; justify-content:space-between; font-size:11px; color:#c9d6e5; margin-bottom:2px;">
+            <span>${label}</span><span${labelAttr}>${extra ? extra + ' · ' : ''}${pct}%</span>
+          </div>
+          <div style="height:7px; background:#0f1824; border-radius:999px; overflow:hidden; border:1px solid #344a66;">
+            <div data-progress-bar="${key}" style="height:100%; width:${pct}%; background:${color}; transition:width 0.15s linear;"></div>
+          </div>
+        </div>`;
+    }
+
+    // ---------------------- Build menu ----------------------
+    buildMenu() {
+      this.buildItems = [
+        {
+          id: 'security',
+          name: 'Hire Security Officer',
+          desc: 'Speeds up the security queue so passengers reach gates faster.',
+          cost: () => 350 + (this.world.staff.securityOfficers - 1) * 150,
+          canBuy: () => this.world.staff.securityOfficers < 5,
+          ownedLabel: () => `Owned: ${this.world.staff.securityOfficers}`,
+          buy: () => { this.world.staff.securityOfficers++; this.addLog(`Hired a security officer. Total: ${this.world.staff.securityOfficers}.`, 'good'); }
+        },
+        {
+          id: 'baggage',
+          name: 'Hire Baggage Handler',
+          desc: 'Speeds up luggage loading for all gates.',
+          cost: () => 300 + (this.world.staff.baggageHandlers - 1) * 150,
+          canBuy: () => this.world.staff.baggageHandlers < 5,
+          ownedLabel: () => `Owned: ${this.world.staff.baggageHandlers}`,
+          buy: () => { this.world.staff.baggageHandlers++; this.addLog(`Hired a baggage handler. Total: ${this.world.staff.baggageHandlers}.`, 'good'); }
+        },
+        {
+          id: 'shop2',
+          name: 'Build Shop 2',
+          desc: 'Extra shop gives passengers more chances to spend for bonus cash.',
+          cost: () => this.world.shops[1].buildCost,
+          canBuy: () => !this.world.shops[1].unlocked,
+          ownedLabel: () => this.world.shops[1].unlocked ? 'Built' : 'Not built',
+          buy: () => { this.world.shops[1].unlocked = true; this.addLog('Shop 2 opened in the terminal. More passenger spending!', 'good'); }
+        },
+        {
+          id: 'gate3',
+          name: 'Unlock Gate 3',
+          desc: 'Adds a third gate so you can handle more flights at once.',
+          cost: () => this.world.gates[2].buildCost,
+          canBuy: () => !this.world.gates[2].unlocked,
+          ownedLabel: () => this.world.gates[2].unlocked ? 'Unlocked' : 'Locked',
+          buy: () => { this.world.gates[2].unlocked = true; this.addLog('Gate 3 unlocked. You can now service an extra aircraft.', 'good'); }
+        },
+        {
+          id: 'firetruck',
+          name: 'Buy Fire Truck',
+          desc: 'Required to clear random engine smoke emergencies quickly.',
+          cost: () => this.world.fireStation.buildCost,
+          canBuy: () => !this.world.fireStation.hasTruck,
+          ownedLabel: () => this.world.fireStation.hasTruck ? 'Ready' : 'None',
+          buy: () => { this.world.fireStation.hasTruck = true; this.addLog('Fire truck purchased. Runway emergencies will be cleared faster.', 'good'); }
+        }
+      ];
+      this.renderBuildMenu();
+      this.ui.buildGrid.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-build]');
+        if (!btn) return;
+        const item = this.buildItems.find(i => i.id === btn.getAttribute('data-build'));
+        if (item) this.buyUpgrade(item);
+      });
+    }
+
+    renderBuildMenu() {
+      if (!this.buildItems) return;
+      this.ui.buildGrid.innerHTML = this.buildItems.map(item => {
+        const cost = item.cost();
+        const canBuy = item.canBuy();
+        const affordable = this.cash >= cost;
+        const label = !canBuy ? 'Owned' : `Buy ${formatMoney(cost)}`;
+        return `
+          <div class="build-item">
+            <div>
+              <div class="name">${item.name}</div>
+              <div class="desc">${item.desc}</div>
+              <div class="muted" style="margin-top:4px;">${item.ownedLabel()}</div>
+            </div>
+            <button class="small ${canBuy && affordable ? 'good' : ''}" data-build="${item.id}" ${(!canBuy || !affordable) ? 'disabled' : ''}>${label}</button>
+          </div>`;
+      }).join('');
+    }
+
+    buyUpgrade(item) {
+      if (!item.canBuy()) return;
+      const cost = item.cost();
+      if (this.cash < cost) {
+        this.addLog(`Not enough cash for ${item.name}.`, 'warn');
+        return;
+      }
+      this.cash -= cost;
+      item.buy();
+      this.syncUI();
+    }
+
+    // ---------------------- Flight scheduling ----------------------
+    spawnOffer() {
+      this.flightCounter++;
+      const airline = choice(['SKY', 'JET', 'AIR', 'FLY', 'WNG', 'ORB']);
+      const flightNo = airline + String(this.flightCounter);
+      const pax = randInt(18, 60);
+      const arrival = this.gameTime + randInt(20, 45);
+      const turnaroundBuffer = randInt(90, 140);
+      const payout = 250 + pax * 8 + randInt(0, 120);
+      const flight = new Flight({
+        flightNo,
+        passengerCount: pax,
+        payout,
+        arrivalTime: arrival,
+        departureDue: arrival + turnaroundBuffer
+      });
+      this.flights.push(flight);
+      this.addLog(`New offer ${flightNo}: ${pax} pax, payout ${formatMoney(payout)}, arrives ${formatTime(arrival)}.`, 'warn');
+      this.syncUI();
+    }
+
+    acceptOffer(flight) {
+      if (flight.state !== FlightState.OFFER) return;
+      flight.state = FlightState.APPROACHING;
+      flight.stateTime = 0;
+      flight.visible = true;
+      // Place in holding pattern
+      const slot = this.flights.filter(f => f.state === FlightState.APPROACHING || f.state === FlightState.GO_AROUND).length;
+      flight.pos = { x: 980 + (slot % 3) * 30, y: 40 + (slot % 4) * 28 };
+      flight.target = null;
+      this.addLog(`${flight.flightNo} accepted. Aircraft is approaching and holding for landing clearance.`, 'good');
+      this.syncUI();
+    }
+
+    declineOffer(flight) {
+      if (flight.state !== FlightState.OFFER) return;
+      flight.state = FlightState.EXPIRED;
+      this.reputation = clamp(this.reputation - CONFIG.missedOfferRepPenalty, 0, 100);
+      this.addLog(`${flight.flightNo} offer declined. Reputation -${CONFIG.missedOfferRepPenalty}%.`, 'warn');
+      this.syncUI();
+    }
+
+    // ---------------------- Runway control ----------------------
+    beginLanding(flight, automatic = false) {
+      if (flight.state !== FlightState.APPROACHING && flight.state !== FlightState.GO_AROUND) return false;
+      const rw = this.world.runway;
+      if (rw.occupiedBy || rw.emergency) return false;
+      rw.occupiedBy = flight.id;
+      rw.occupiedMode = 'landing';
+      flight.state = FlightState.LANDING;
+      flight.stateTime = 0;
+      flight.progress = 0;
+      flight.visible = true;
+      flight.pos = { x: rw.x + rw.w - 40, y: rw.y + rw.h / 2 };
+      this.addLog(`${flight.flightNo} ${automatic ? 'landing automatically' : 'cleared to land'} on ${rw.name}.`, 'good');
+      this.syncUI();
+      this.render();
+      return true;
+    }
+
+    requestTakeoff(flight, customPath = null) {
+      if (!(flight.state === FlightState.AT_GATE && flight.turnaroundDone) && flight.state !== FlightState.TAXI_TO_RUNWAY) return;
+      const rw = this.world.runway;
+
+      // If not yet at runway hold, start taxi to runway first.
+      if (flight.state === FlightState.AT_GATE) {
+        // Release gate immediately when leaving gate area
+        this.releaseGate(flight);
+        flight.state = FlightState.TAXI_TO_RUNWAY;
+        flight.stateTime = 0;
+        flight._takeoffRequested = true;
+        flight._dragDroppedOnRunway = !!customPath;
+        flight.path = customPath || this.buildPathToRunwayHold(flight);
+        flight.visible = true;
+        this.addLog(`${flight.flightNo} pushing back${customPath ? ' along the guided route' : ' and taxiing to runway hold'}.`, '');
+        // The player already expressed intent (button or runway drop); we check
+        // the conflict at the actual lineup moment.
+        this.syncUI();
+        return;
+      }
+
+      // At hold / taxiing to runway: attempt lineup
+      if (rw.occupiedBy && rw.occupiedBy !== flight.id) {
+        this.triggerConflict(flight, 'takeoff');
+        // Keep it at hold
+        flight.state = FlightState.TAXI_TO_RUNWAY;
+        flight._takeoffRequested = false;
+        flight.path = []; // hold position
+        const hold = this.world.taxiway.holdShort;
+        flight.pos = { x: hold.x, y: hold.y };
+        return;
+      }
+
+      // Clear for takeoff
+      rw.occupiedBy = flight.id;
+      rw.occupiedMode = 'takeoff';
+      flight.state = FlightState.TAKEOFF;
+      flight.stateTime = 0;
+      flight.progress = 0;
+      flight.pos = { x: rw.x + 120, y: rw.y + rw.h / 2 }; // lineup position
+      flight.path = [];
+      this.addLog(`${flight.flightNo} cleared for takeoff on ${rw.name}.`, 'good');
+      this.syncUI();
+    }
+
+    triggerConflict(flight, mode) {
+      this.cash = Math.max(0, this.cash - CONFIG.conflictCashPenalty);
+      this.reputation = clamp(this.reputation - CONFIG.conflictRepPenalty, 0, 100);
+      this.addLog(`RUNWAY INCURSION / GO-AROUND ALERT: ${flight.flightNo} was assigned to ${mode} while runway occupied! -${formatMoney(CONFIG.conflictCashPenalty)}, -${CONFIG.conflictRepPenalty}% rep.`, 'bad');
+      flight.alertFlash = 2.5;
+
+      if (mode === 'landing') {
+        // Force go-around
+        flight.state = FlightState.GO_AROUND;
+        flight.stateTime = 0;
+        flight.progress = 0;
+        flight.visible = true;
+        // move to circling area
+        flight.pos = { x: 980 + rand(-20, 40), y: 50 + rand(-10, 60) };
+      } else {
+        // Takeoff conflict: hold at taxiway, minor delay
+        flight._takeoffRequested = false;
+        // If it was at gate and somehow called, keep it ready; if taxiing, hold.
+        if (flight.state === FlightState.TAXI_TO_RUNWAY) {
+          flight.path = [];
+          const hold = this.world.taxiway.holdShort;
+          flight.pos = { x: hold.x, y: hold.y };
+        }
+      }
+      this.syncUI();
+    }
+
+    clearEmergency(flight) {
+      // Manual clear is not needed; emergency auto-clears. But we can allow speeding up if truck exists.
+      // Keep button as info/no-op for now.
+      if (this.world.runway.emergency && this.world.runway.emergency.flightId === flight.id) {
+        this.addLog(`Emergency response already in progress for ${flight.flightNo}.`, 'warn');
+      }
+    }
+
+    releaseGate(flight) {
+      if (!flight.gateId) return;
+      const gate = this.world.gates.find(g => g.id === flight.gateId);
+      if (gate && gate.flightId === flight.id) gate.flightId = null;
+      // Remove passengers/carts for this flight that are no longer needed at the gate.
+      this.passengers = this.passengers.filter(p => p.flightId !== flight.id);
+      this.carts = this.carts.filter(c => c.flightId !== flight.id);
+    }
+
+    // ---------------------- Path helpers ----------------------
+    gateCenter(gate) {
+      return { x: gate.x + gate.w / 2, y: gate.y + gate.h / 2 };
+    }
+
+    buildPathToGate(flight, gate) {
+      const tw = this.world.taxiway;
+      const gc = this.gateCenter(gate);
+      // Leave the holding pad back to the cross taxiway, along it, then to the stand.
+      return [
+        { x: flight.pos.x, y: tw.midRight.y },
+        { x: gc.x, y: tw.midRight.y },
+        { x: gc.x, y: gc.y - 10 }
+      ];
+    }
+
+    assignGate(flight, gateId, customPath = null) {
+      if (flight.state !== FlightState.WAITING_GATE) return;
+      const gate = this.world.gates.find(g => g.id === gateId && g.unlocked);
+      if (!gate) {
+        this.addLog(`Cannot assign ${gateId}: gate not available.`, 'warn');
+        this.syncUI();
+        return;
+      }
+      if (gate.flightId && gate.flightId !== flight.id) {
+        this.addLog(`${gate.name} is already occupied.`, 'warn');
+        this.syncUI();
+        return;
+      }
+      gate.flightId = flight.id;
+      flight.gateId = gate.id;
+      flight.state = FlightState.TAXI_TO_GATE;
+      flight.stateTime = 0;
+      flight.path = customPath || this.buildPathToGate(flight, gate);
+      flight._awaitingGateAssignment = false;
+      this.addLog(`${flight.flightNo} assigned to ${gate.name} and taxiing along the guided route.`, 'good');
+      this.syncUI();
+      this.render();
+    }
+
+    buildPathToRunwayHold(flight) {
+      const tw = this.world.taxiway;
+      const gate = this.world.gates.find(g => g.id === flight.gateId);
+      const start = gate ? this.gateCenter(gate) : { x: tw.mid.x, y: tw.mid.y };
+      return [
+        { x: start.x, y: tw.mid.y },
+        { x: tw.holdShort.x, y: tw.mid.y },
+        { x: tw.holdShort.x, y: tw.holdShort.y }
+      ];
+    }
+
+    // ---------------------- Turnaround ----------------------
+    startTurnaround(flight) {
+      flight.state = FlightState.AT_GATE;
+      flight.stateTime = 0;
+      flight.turnaround.deboardRefuel = 0;
+      flight.turnaround.luggage = 0;
+      // Keep boarding/spawn progress if passengers already checked in after landing.
+      flight.turnaround.boarding = flight.turnaround.boarding || 0;
+      flight.turnaround.boardedCount = flight.turnaround.boardedCount || 0;
+      flight.turnaround.spawnedPassengers = flight.turnaround.spawnedPassengers || 0;
+      flight.turnaround.luggageTripsDone = 0;
+      flight.turnaround.luggageTripsNeeded = Math.ceil(flight.passengerCount / 18);
+
+      // Ensure any pre-spawned passengers know the assigned gate.
+      for (const p of this.passengers) {
+        if (p.flightId === flight.id) p.gateId = flight.gateId;
+      }
+
+      // Spawn baggage cart
+      const gate = this.world.gates.find(g => g.id === flight.gateId);
+      if (gate) {
+        const cart = new BaggageCart(flight, this.world, gate);
+        cart.capacity = 18;
+        this.carts.push(cart);
+      }
+
+      this.addLog(`${flight.flightNo} arrived at ${flight.gateId}. Turnaround started.`, '');
+    }
+
+    spawnDepartingPassengers(flight, dt, rate = 2.5) {
+      const t = flight.turnaround;
+      if (t.spawnedPassengers >= flight.passengerCount) return;
+      flight._spawnAcc = (flight._spawnAcc || 0) + dt * rate;
+      while (flight._spawnAcc >= 1 && t.spawnedPassengers < flight.passengerCount) {
+        flight._spawnAcc -= 1;
+        const p = new Passenger(flight, this.world);
+        p.pos.x = this.world.entrance.x + rand(-40, 40);
+        p.pos.y = this.world.entrance.y + rand(-8, 18);
+        this.passengers.push(p);
+        t.spawnedPassengers++;
+      }
+    }
+
+    updateTurnaround(flight, dt) {
+      const t = flight.turnaround;
+      // Deboard/refuel: automatic
+      if (t.deboardRefuel < 100) {
+        t.deboardRefuel = clamp(t.deboardRefuel + (dt * 100) / CONFIG.deboardRefuelTime, 0, 100);
+      }
+
+      // Continue spawning any remaining departing passengers (most should already be
+      // in terminal after landing, since spawning starts once the plane touches down).
+      this.spawnDepartingPassengers(flight, dt, 2.5);
+
+      // Boarding progress derived from boarded passengers
+      t.boarding = clamp((t.boardedCount / flight.passengerCount) * 100, 0, 100);
+
+      // Luggage progress is updated by cart logic
+      // Mark ready
+      if (flight.turnaroundDone && !flight._readyAnnounced) {
+        flight._readyAnnounced = true;
+        this.addLog(`${flight.flightNo} is ready for takeoff at ${flight.gateId}.`, 'good');
+      }
+
+      // Late check
+      if (!flight._lateAnnounced && this.gameTime > flight.departureDue && !flight.turnaroundDone) {
+        flight._lateAnnounced = true;
+        flight.late = true;
+        this.addLog(`${flight.flightNo} is running late (departure due ${formatTime(flight.departureDue)}).`, 'bad');
+      }
+    }
+
+    // ---------------------- Passenger & cart simulation ----------------------
+    updatePassengers(dt) {
+      const sec = this.world.security;
+      const secQueueX = sec.x + 10;
+      const secQueueY = sec.y + sec.h + 10;
+      const secScreenX = sec.x + sec.w / 2;
+      const secScreenY = sec.y + sec.h / 2;
+
+      // Build queue for security
+      const queue = this.passengers.filter(p => p.state === 'queueSecurity' || p.state === 'toSecurity');
+      // Assign queue positions
+      const queueMembers = this.passengers.filter(p => p.state === 'queueSecurity');
+      queueMembers.forEach((p, i) => { p.queueIndex = i; });
+
+      // Process screening slots
+      const screening = this.passengers.filter(p => p.state === 'screening');
+      const availableSlots = Math.max(0, this.world.staff.securityOfficers - screening.length);
+
+      for (const p of this.passengers) {
+        if (p.state === 'boarded') continue;
+        const flight = this.flights.find(f => f.id === p.flightId);
+        if (!flight || flight.state === FlightState.DEPARTED || flight.state === FlightState.EXPIRED) {
+          continue;
+        }
+        // Passengers can check in and clear security as soon as their plane has landed (even before gate assignment).
+        // They only board once the flight is at an assigned gate.
+        const gate = this.world.gates.find(g => g.id === (flight.gateId || p.gateId));
+        const gateTarget = gate ? { x: gate.x + gate.w / 2 + rand(-10, 10), y: gate.y + gate.h - 5 } : null;
+
+        switch (p.state) {
+          case 'toSecurity': {
+            const target = { x: secQueueX + (queueMembers.indexOf(p) % 6) * 10, y: secQueueY };
+            if (moveToward(p.pos, target, p.speed, dt, p)) {
+              p.state = 'queueSecurity';
+              p.waitedSecurity = 0;
+            }
+            break;
+          }
+          case 'queueSecurity': {
+            p.waitedSecurity = (p.waitedSecurity || 0) + dt;
+            // Move to queue spot
+            const idx = queueMembers.indexOf(p);
+            const spot = { x: secQueueX + (idx % 8) * 12, y: secQueueY + Math.floor(idx / 8) * 10 };
+            moveToward(p.pos, spot, p.speed, dt, p);
+            // Front of queue can enter screening
+            if (idx !== -1 && idx < availableSlots + screening.length) {
+              // determine if this passenger is among the front N not yet screening
+              const front = queueMembers.slice(0, this.world.staff.securityOfficers);
+              if (front.includes(p) && screening.length < this.world.staff.securityOfficers) {
+                p.state = 'screening';
+                p.screeningTimer = 1 / (CONFIG.baseSecurityRate); // seconds per passenger per officer
+              }
+            }
+            break;
+          }
+          case 'screening': {
+            p.waitedSecurity = (p.waitedSecurity || 0) + dt;
+            moveToward(p.pos, { x: secScreenX + rand(-2,2), y: secScreenY }, p.speed, dt, p);
+            p.screeningTimer -= dt;
+            if (p.screeningTimer <= 0) {
+              // If security took too long, passenger skips shop (lost retail revenue).
+              const canShop = p.wantsShop && !p.shopDone && (p.waitedSecurity || 0) <= CONFIG.shopSkipWaitThreshold;
+              if (canShop) {
+                const openShop = this.pickOpenShop();
+                if (openShop) {
+                  p.state = 'toShop';
+                  p.targetShopId = openShop.id;
+                  p.shoppingTimer = rand(1.5, 3.5);
+                } else {
+                  p.state = 'toGate';
+                }
+              } else {
+                if (p.wantsShop && !p.shopDone && (p.waitedSecurity || 0) > CONFIG.shopSkipWaitThreshold) {
+                  p.skippedShop = true;
+                }
+                p.state = 'toGate';
+              }
+            }
+            break;
+          }
+          case 'toShop': {
+            const shop = this.world.shops.find(s => s.id === p.targetShopId && s.unlocked);
+            if (!shop) { p.state = 'toGate'; break; }
+            const target = { x: shop.x + shop.w / 2, y: shop.y + shop.h / 2 };
+            if (moveToward(p.pos, target, p.speed, dt, p)) {
+              p.state = 'shopping';
+            }
+            break;
+          }
+          case 'shopping': {
+            p.shoppingTimer -= dt;
+            if (p.shoppingTimer <= 0) {
+              // Spend money
+              const amount = randInt(CONFIG.shopSpendMin, CONFIG.shopSpendMax);
+              this.cash += amount;
+              p.shopDone = true;
+              p.state = 'toGate';
+              // small visual feedback via log occasionally
+              if (Math.random() < 0.08) {
+                this.addLog(`Passenger spent ${formatMoney(amount)} at a shop.`, 'good');
+              }
+            }
+            break;
+          }
+          case 'toGate': {
+            // Wait in a post-security lounge area until a gate is assigned.
+            if (!gateTarget) {
+              const lounge = { x: this.world.terminal.x + 520 + ((parseInt(p.id, 36) % 12) * 8), y: this.world.terminal.y + 130 + ((parseInt(p.id, 36) % 5) * 6) };
+              moveToward(p.pos, lounge, p.speed, dt, p);
+              break;
+            }
+            if (moveToward(p.pos, gateTarget, p.speed, dt, p)) {
+              p.state = 'boarded';
+              if (flight && flight.state === FlightState.AT_GATE) {
+                flight.turnaround.boardedCount = Math.min(flight.passengerCount, flight.turnaround.boardedCount + 1);
+              }
+            }
+            break;
+          }
+        }
+      }
+
+      // Clean up boarded passengers (keep count via flight.turnaround.boardedCount)
+      this.passengers = this.passengers.filter(p => p.state !== 'boarded');
+    }
+
+    pickOpenShop() {
+      const open = this.world.shops.filter(s => s.unlocked);
+      if (open.length === 0) return null;
+      // Pick the less crowded shop
+      let best = open[0];
+      let bestCount = Infinity;
+      for (const s of open) {
+        const count = this.passengers.filter(p => (p.state === 'toShop' || p.state === 'shopping') && p.targetShopId === s.id).length;
+        if (count < bestCount) { bestCount = count; best = s; }
+      }
+      return best;
+    }
+
+    updateCarts(dt) {
+      const depot = { x: this.world.terminal.x + 120, y: this.world.terminal.y + 35 };
+      for (const cart of this.carts) {
+        const flight = this.flights.find(f => f.id === cart.flightId);
+        if (!flight || flight.state === FlightState.DEPARTED || flight.state === FlightState.EXPIRED) {
+          cart.state = 'done';
+          continue;
+        }
+        const gate = this.world.gates.find(g => g.id === cart.gateId);
+        if (!gate) { cart.state = 'done'; continue; }
+        const planeSide = { x: gate.x + gate.w / 2 + 28, y: gate.y + 20 };
+
+        const speed = cart.speed * (1 + (this.world.staff.baggageHandlers - 1) * 0.35);
+
+        if (cart.state === 'toPlane') {
+          if (moveToward(cart.pos, planeSide, speed, dt, cart)) {
+            cart.state = 'loading';
+            cart.loadTimer = 1.2; // time to load bags at plane
+          }
+        } else if (cart.state === 'loading') {
+          cart.loadTimer -= dt;
+          if (cart.loadTimer <= 0) {
+            // Deliver a chunk
+            const chunk = Math.min(cart.capacity, cart.remaining);
+            cart.remaining -= chunk;
+            flight.turnaround.luggageTripsDone += 1;
+            const totalTrips = Math.max(1, Math.ceil(flight.passengerCount / cart.capacity));
+            // Progress based on passengers served
+            const delivered = flight.passengerCount - cart.remaining;
+            flight.turnaround.luggage = clamp((delivered / flight.passengerCount) * 100, 0, 100);
+            if (cart.remaining <= 0) {
+              flight.turnaround.luggage = 100;
+              cart.state = 'toDepot';
+            } else {
+              cart.state = 'toDepot';
+            }
+          }
+        } else if (cart.state === 'toDepot') {
+          if (moveToward(cart.pos, depot, speed, dt, cart)) {
+            if (cart.remaining <= 0) {
+              cart.state = 'done';
+            } else {
+              cart.state = 'toPlane';
+            }
+          }
+        }
+      }
+      this.carts = this.carts.filter(c => c.state !== 'done');
+    }
+
+    // ---------------------- Flight state machine ----------------------
+    updateFlights(dt) {
+      const rw = this.world.runway;
+
+      for (const f of this.flights) {
+        const prevX = f.pos.x;
+        const prevY = f.pos.y;
+        // Freeze the plane's roll clock while it is held on the runway by an
+        // active emergency, so it resumes exactly where it stopped (and does
+        // not keep rolling or teleport ahead after the fire clears).
+        const emergencyHold = rw.emergency && rw.emergency.flightId === f.id;
+        if (!emergencyHold) f.stateTime += dt;
+        if (f.alertFlash > 0) f.alertFlash -= dt;
+
+        switch (f.state) {
+          case FlightState.OFFER: {
+            // Expire offers that are too old or past arrival window
+            if (this.gameTime > f.arrivalTime + 40) {
+              f.state = FlightState.EXPIRED;
+              this.reputation = clamp(this.reputation - CONFIG.missedOfferRepPenalty, 0, 100);
+              this.addLog(`${f.flightNo} offer expired (not accepted). -${CONFIG.missedOfferRepPenalty}% rep.`, 'warn');
+            }
+            break;
+          }
+
+          case FlightState.APPROACHING: {
+            // Circle in holding pattern
+            const t = this.gameTime * 0.6 + (parseInt(f.id, 36) % 10);
+            f.pos.x = 980 + Math.cos(t) * 45;
+            f.pos.y = 70 + Math.sin(t * 1.3) * 28;
+            // Auto-land after a short approach delay when runway is free (an active
+            // emergency also closes the runway to new arrivals).
+            if (!f._approachReadyAt) f._approachReadyAt = this.gameTime + CONFIG.autoLandDelay;
+            if (this.gameTime >= f._approachReadyAt && !rw.occupiedBy && !rw.emergency) {
+              this.beginLanding(f, true);
+            }
+            // Auto-warning if waiting too long
+            if (!f._waitWarned && this.gameTime > f.arrivalTime + 60) {
+              f._waitWarned = true;
+              f.late = true;
+              this.addLog(`${f.flightNo} is burning fuel while waiting for landing clearance.`, 'warn');
+            }
+            break;
+          }
+
+          case FlightState.GO_AROUND: {
+            // Circle then return to approaching
+            const t = this.gameTime * 0.9;
+            f.pos.x = 980 + Math.cos(t) * 55;
+            f.pos.y = 80 + Math.sin(t * 1.2) * 35;
+            f.progress = clamp(f.stateTime / CONFIG.goAroundTime, 0, 1);
+            if (f.stateTime >= CONFIG.goAroundTime) {
+              f.state = FlightState.APPROACHING;
+              f.stateTime = 0;
+              f.progress = 0;
+              this.addLog(`${f.flightNo} has stabilized and is ready for another landing attempt.`, 'warn');
+            }
+            break;
+          }
+
+          case FlightState.LANDING: {
+            // Emergency handling: engine smoke freezes the landing roll until cleared.
+            if (this.handleRunwayEmergencyTick(f, dt)) break;
+            // Move along runway from right to left
+            f.progress = clamp(f.stateTime / CONFIG.landingTime, 0, 1);
+            f.pos.x = lerp(rw.x + rw.w - 40, rw.x + 180, f.progress);
+            f.pos.y = rw.y + rw.h / 2;
+            // Random smoke emergency chance on landing (once)
+            if (!f._smokeChecked && f.progress > 0.6) {
+              f._smokeChecked = true;
+              if (Math.random() < CONFIG.emergencyChancePerMinute * 0.8) {
+                this.triggerEmergency(f);
+              }
+            }
+            if (f.progress >= 1 && !rw.emergency) {
+              f.state = FlightState.ROLLOUT;
+              f.stateTime = 0;
+              f.progress = 0;
+            }
+            break;
+          }
+
+          case FlightState.ROLLOUT: {
+            // Emergency handling: smoke can also strike during the rollout.
+            if (this.handleRunwayEmergencyTick(f, dt)) break;
+            f.progress = clamp(f.stateTime / CONFIG.rolloutTime, 0, 1);
+            // Roll out and exit toward the left end of the runway, then to apron.
+            const exitX = this.world.taxiway.runwayExitLeft.x;
+            f.pos.x = lerp(rw.x + 180, exitX, f.progress);
+            f.pos.y = rw.y + rw.h / 2;
+            if (f.progress >= 1) {
+              // Runway freed after rollout/exit.
+              if (rw.occupiedBy === f.id) {
+                rw.occupiedBy = null;
+                rw.occupiedMode = null;
+              }
+              // Taxi clear of runway to apron via left-end off-road, then wait for manual gate assignment.
+              f.state = FlightState.WAITING_GATE;
+              f.stateTime = 0;
+              f.progress = 0;
+              f.gateId = null;
+              f.path = [
+                { x: this.world.taxiway.runwayExitLeft.x, y: this.world.taxiway.runwayExitLeft.y },
+                { x: this.world.taxiway.midLeft.x, y: this.world.taxiway.midLeft.y },
+                { x: this.world.taxiway.midLeft.x + 120, y: this.world.taxiway.midLeft.y }
+              ];
+              f._awaitingGateAssignment = true;
+              f._gateWaitAnnounced = false;
+              this.addLog(`${f.flightNo} exited the runway and is waiting for gate assignment.`, 'warn');
+            }
+            break;
+          }
+
+          case FlightState.WAITING_GATE: {
+            // Taxi clear of the runway, then park on the off-taxiway holding pad
+            // until the player assigns a gate (so the taxi line stays clear).
+            if (f._dragging) break; // player is dragging the plane
+            if (f.path.length > 0) {
+              const next = f.path[0];
+              if (moveToward(f.pos, next, CONFIG.taxiSpeed, dt, f)) f.path.shift();
+            } else {
+              // Park on a dedicated slot on the holding pad (off the taxiway).
+              const pad = this.world.taxiway.holdingPad;
+              const holdIndex = this.flights.filter(x => x.state === FlightState.WAITING_GATE).indexOf(f);
+              const slot = Math.min(holdIndex, pad.max - 1);
+              const target = { x: pad.x + slot * pad.spacing, y: pad.y };
+              if (moveToward(f.pos, target, CONFIG.taxiSpeed * 0.5, dt, f)) {
+                if (!f._gateWaitAnnounced) {
+                  f._gateWaitAnnounced = true;
+                  this.addLog(`${f.flightNo} parked on the holding pad (clear of the taxiway). Assign a gate from the panel.`, 'warn');
+                }
+              }
+            }
+            break;
+          }
+
+          case FlightState.TAXI_TO_GATE: {
+            if (f.path.length > 0) {
+              const next = f.path[0];
+              if (moveToward(f.pos, next, CONFIG.taxiSpeed, dt, f)) {
+                f.path.shift();
+              }
+            } else {
+              // Arrived at gate
+              const gate = this.world.gates.find(g => g.id === f.gateId);
+              if (gate) {
+                const gc = this.gateCenter(gate);
+                f.pos = { x: gc.x, y: gc.y - 10 };
+              }
+              this.startTurnaround(f);
+            }
+            break;
+          }
+
+          case FlightState.AT_GATE: {
+            this.updateTurnaround(f, dt);
+            break;
+          }
+
+          case FlightState.TAXI_TO_RUNWAY: {
+            if (f.path.length > 0) {
+              const next = f.path[0];
+              if (moveToward(f.pos, next, CONFIG.taxiSpeed, dt, f)) {
+                f.path.shift();
+              }
+            } else if (f._dragging) {
+              // Being dragged by the player; hold position until drop.
+              break;
+            } else if (f._dragDroppedOnRunway) {
+              // Route was drawn straight onto the runway: line up where the drop landed.
+              if (!rw.occupiedBy) {
+                rw.occupiedBy = f.id;
+                rw.occupiedMode = 'takeoff';
+                f.state = FlightState.TAKEOFF;
+                f.stateTime = 0;
+                f.progress = 0;
+                f.pos.x = clamp(f.pos.x, rw.x + 140, rw.x + rw.w - 80);
+                f.pos.y = rw.y + rw.h / 2;
+                this.addLog(`${f.flightNo} lined up where guided and was cleared for takeoff.`, 'good');
+              } else {
+                // Retreat to hold short and wait.
+                f._dragDroppedOnRunway = false;
+                const hold = this.world.taxiway.holdShort;
+                f.pos = { x: hold.x, y: hold.y };
+                this.addLog(`${f.flightNo} retreating to hold short (runway occupied).`, 'warn');
+              }
+            } else {
+              // At hold short
+              const hold = this.world.taxiway.holdShort;
+              f.pos = { x: hold.x, y: hold.y };
+              // If takeoff was requested, attempt clearance automatically when reaching hold
+              if (f._takeoffRequested) {
+                // Attempt to line up
+                if (!rw.occupiedBy) {
+                  rw.occupiedBy = f.id;
+                  rw.occupiedMode = 'takeoff';
+                  f.state = FlightState.TAKEOFF;
+                  f.stateTime = 0;
+                  f.progress = 0;
+                  f.pos = { x: rw.x + 120, y: rw.y + rw.h / 2 };
+                  this.addLog(`${f.flightNo} reached hold and was cleared for takeoff.`, 'good');
+                } else {
+                  // Wait at hold; player can press takeoff again later
+                  if (!f._holdAnnounced) {
+                    f._holdAnnounced = true;
+                    this.addLog(`${f.flightNo} holding short of runway (runway occupied).`, 'warn');
+                  }
+                }
+              }
+            }
+            break;
+          }
+
+          case FlightState.TAKEOFF: {
+            // Emergency handling (engine smoke holds the plane on the runway)
+            if (this.handleRunwayEmergencyTick(f, dt)) break;
+
+            f.progress = clamp(f.stateTime / CONFIG.takeoffTime, 0, 1);
+            f.pos.x = lerp(rw.x + 140, rw.x + rw.w + 60, f.progress);
+            f.pos.y = rw.y + rw.h / 2;
+
+            // Random smoke emergency chance during takeoff (once)
+            if (!f._smokeCheckedTakeoff && f.progress > 0.25 && f.progress < 0.5) {
+              f._smokeCheckedTakeoff = true;
+              if (Math.random() < CONFIG.emergencyChancePerMinute) {
+                this.triggerEmergency(f);
+                break;
+              }
+            }
+
+            if (f.progress >= 1) {
+              // Departed
+              if (rw.occupiedBy === f.id) {
+                rw.occupiedBy = null;
+                rw.occupiedMode = null;
+                rw.emergency = null;
+              }
+              f.state = FlightState.DEPARTED;
+              f.visible = false;
+              this.totalDeparted++;
+              const onTime = this.gameTime <= f.departureDue + 15; // small grace
+              if (onTime) {
+                f.departedOnTime = true;
+                this.departedOnTimeCount++;
+                this.cash += f.payout;
+                this.reputation = clamp(this.reputation + CONFIG.departBonusRep, 0, 100);
+                this.addLog(`${f.flightNo} departed on time. +${formatMoney(f.payout)}, +${CONFIG.departBonusRep}% rep.`, 'good');
+              } else {
+                const penalty = CONFIG.lateCashPenalty;
+                const payout = Math.max(50, f.payout - penalty);
+                this.cash += payout;
+                this.reputation = clamp(this.reputation - CONFIG.lateRepPenalty, 0, 100);
+                this.addLog(`${f.flightNo} departed late. +${formatMoney(payout)} (late penalty), -${CONFIG.lateRepPenalty}% rep.`, 'bad');
+              }
+              // Cleanup
+              this.passengers = this.passengers.filter(p => p.flightId !== f.id);
+              this.carts = this.carts.filter(c => c.flightId !== f.id);
+            }
+            break;
+          }
+        }
+
+        // Passengers can check in as soon as their plane has landed: start the
+        // check-in/security flow during rollout, apron hold, and taxi to gate.
+        if (f.state === FlightState.ROLLOUT || f.state === FlightState.WAITING_GATE || f.state === FlightState.TAXI_TO_GATE) {
+          this.spawnDepartingPassengers(f, dt, 3.0);
+        }
+
+        // Keep the plane pointing in its direction of travel (movement-based heading).
+        const moved = Math.hypot(f.pos.x - prevX, f.pos.y - prevY);
+        if (moved > 0.02) {
+          f.heading = Math.atan2(f.pos.y - prevY, f.pos.x - prevX);
+        }
+      }
+
+      // Remove old departed/expired flights after a while to keep list clean
+      const cutoff = this.gameTime - 30;
+      this.flights = this.flights.filter(f => {
+        if (f.state === FlightState.DEPARTED) return false; // remove from active list/UI
+        if (f.state === FlightState.EXPIRED && f._expiredAt && f._expiredAt < cutoff) return false;
+        if (f.state === FlightState.EXPIRED && !f._expiredAt) f._expiredAt = this.gameTime;
+        return true;
+      });
+    }
+
+    triggerEmergency(flight) {
+      const rw = this.world.runway;
+      if (rw.emergency) return;
+      flight.emergencySmoke = true;
+      const hasTruck = this.world.fireStation.hasTruck;
+      const total = hasTruck ? CONFIG.emergencyClearTimeWithTruck : CONFIG.emergencyClearTime;
+      rw.emergency = { flightId: flight.id, timer: total, total };
+      rw.occupiedMode = 'emergency';
+      this.addLog(
+        `Engine smoke reported for ${flight.flightNo} on the runway! ${hasTruck ? 'Fire truck responding.' : 'No fire truck available — clearing will take longer.'}`,
+        'bad'
+      );
+    }
+
+    // Ticks the emergency clock for a plane held on the runway by engine smoke.
+    // Returns true when the plane's current state must pause (movement frozen).
+    handleRunwayEmergencyTick(f, dt) {
+      const rw = this.world.runway;
+      if (!rw.emergency || rw.emergency.flightId !== f.id) return false;
+      rw.emergency.timer -= dt;
+      // Plane holds its position on the runway while crews respond.
+      if (rw.emergency.timer <= 0) {
+        this.addLog(`Emergency cleared for ${f.flightNo}. Resuming operations.`, 'good');
+        rw.emergency = null;
+        rw.occupiedMode = (f.state === FlightState.LANDING || f.state === FlightState.ROLLOUT) ? 'landing' : 'takeoff';
+        f.emergencySmoke = false;
+        // Keep stateTime/progress so the plane resumes exactly where it stopped.
+      }
+      return true;
+    }
+
+    findFreeGate() {
+      return this.world.gates.find(g => g.unlocked && !g.flightId);
+    }
+
+    // ---------------------- Main loop ----------------------
+    update(dt) {
+      this.gameTime += dt;
+
+      // Spawn offers
+      this.nextOfferIn -= dt;
+      if (this.nextOfferIn <= 0) {
+        this.spawnOffer();
+        this.nextOfferIn = rand(CONFIG.offerIntervalMin, CONFIG.offerIntervalMax);
+      }
+
+      // Auto-move accepted flights to approaching when arrival time reached
+      for (const f of this.flights) {
+        if (f.state === FlightState.OFFER) {
+          // Offers just sit until accepted/expired
+        }
+      }
+
+      this.updateFlights(dt);
+      this.updatePassengers(dt);
+      this.updateCarts(dt);
+
+      // Keep reputation/cash sane
+      this.reputation = clamp(this.reputation, 0, 100);
+      if (this.cash < 0) this.cash = 0;
+
+      // Periodic UI sync
+      this._uiAcc = (this._uiAcc || 0) + dt;
+      if (this._uiAcc >= 0.25) {
+        this._uiAcc = 0;
+        this.syncUI();
+      }
+    }
+
+    loop(ts) {
+      requestAnimationFrame((t) => this.loop(t));
+      if (!this.lastTs) { this.lastTs = ts; return; }
+      const delta = Math.min(0.05, (ts - this.lastTs) / 1000); // cap to avoid huge jumps
+      this.lastTs = ts;
+
+      if (!this.paused && this.speed > 0) {
+        // Run simulation in fixed-feeling steps for stability
+        this.accumulator += delta * this.speed;
+        const step = 1 / 60;
+        let steps = 0;
+        while (this.accumulator >= step && steps < 10) {
+          this.update(step);
+          this.accumulator -= step;
+          steps++;
+        }
+        // If still too much accumulated (tab lag), drain it
+        if (steps === 10) this.accumulator = 0;
+      }
+
+      this.render();
+    }
+
+    // ------------------------------------------------------------
+    // RENDERING
+    // ------------------------------------------------------------
+    render() {
+      const ctx = this.ctx;
+      const w = this.canvas.width;
+      const h = this.canvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      // Zoom/pan: translate world coordinates by camera transform.
+      ctx.save();
+      ctx.translate(this.camera.x, this.camera.y);
+      ctx.scale(this.camera.zoom, this.camera.zoom);
+
+      this.drawGround(ctx);
+      this.drawRunway(ctx);
+      this.drawTaxiways(ctx);
+      this.drawHoldingPad(ctx);
+      this.drawTerminal(ctx);
+      this.drawShops(ctx);
+      this.drawGates(ctx);
+      this.drawFireStation(ctx);
+      this.drawPassengers(ctx);
+      this.drawCarts(ctx);
+      this.drawFlights(ctx);
+      if (this.dragLink) this.drawDragTrail(ctx);
+
+      ctx.restore();
+
+      // Screen-space overlays (unaffected by zoom).
+      this.drawOverlays(ctx);
+    }
+
+    // Convert a screen/canvas position to world coordinates (for zoom/pan controls).
+    screenToWorld(sx, sy) {
+      return {
+        x: (sx - this.camera.x) / this.camera.zoom,
+        y: (sy - this.camera.y) / this.camera.zoom
+      };
+    }
+
+    clampCamera() {
+      const z = this.camera.zoom;
+      const w = this.canvas.width;
+      const h = this.canvas.height;
+      // Keep the world covering the canvas when zoomed in; center when zoomed out.
+      const maxX = 0;
+      const maxY = 0;
+      const minX = Math.min(0, w - w * z);
+      const minY = Math.min(0, h - h * z);
+      this.camera.x = clamp(this.camera.x, minX, maxX);
+      this.camera.y = clamp(this.camera.y, minY, maxY);
+    }
+
+    setZoom(zoom, anchorX = null, anchorY = null) {
+      const w = this.canvas.width;
+      const h = this.canvas.height;
+      const newZoom = clamp(zoom, 1, 4);
+      // Anchor: world point under cursor stays under cursor after zoom.
+      if (anchorX !== null && anchorY !== null) {
+        const world = this.screenToWorld(anchorX, anchorY);
+        this.camera.zoom = newZoom;
+        this.camera.x = anchorX - world.x * newZoom;
+        this.camera.y = anchorY - world.y * newZoom;
+      } else {
+        // Zoom to center
+        const world = this.screenToWorld(w / 2, h / 2);
+        this.camera.zoom = newZoom;
+        this.camera.x = w / 2 - world.x * newZoom;
+        this.camera.y = h / 2 - world.y * newZoom;
+      }
+      this.clampCamera();
+      this.syncZoomUI();
+    }
+
+    syncZoomUI() {
+      const btnIn = document.getElementById('btnZoomIn');
+      const btnOut = document.getElementById('btnZoomOut');
+      const btnFit = document.getElementById('btnZoomFit');
+      if (btnIn) btnIn.disabled = this.camera.zoom >= 4;
+      if (btnOut) btnOut.disabled = this.camera.zoom <= 1;
+      if (btnFit) btnFit.classList.toggle('active', this.camera.zoom === 1);
+    }
+
+    drawGround(ctx) {
+      // Grass
+      ctx.fillStyle = '#6f9f5f';
+      ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+
+      // Apron/asphalt area
+      ctx.fillStyle = '#6f7680';
+      roundRect(ctx, 140, 240, 860, 200, 10, true, false);
+
+      // Taxi strip
+      ctx.fillStyle = '#7a828c';
+      roundRect(ctx, 740, 160, 120, 120, 6, true, false);
+
+      // Subtle texture lines
+      ctx.strokeStyle = 'rgba(0,0,0,0.06)';
+      ctx.lineWidth = 1;
+      for (let y = 0; y < this.canvas.height; y += 20) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(this.canvas.width, y);
+        ctx.stroke();
+      }
+    }
+
+    drawRunway(ctx) {
+      const rw = this.world.runway;
+      // Runway base
+      ctx.fillStyle = '#3f444b';
+      roundRect(ctx, rw.x, rw.y, rw.w, rw.h, 4, true, false);
+
+      // Shoulder markings
+      ctx.strokeStyle = '#d7dde3';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(rw.x + 4, rw.y + 4, rw.w - 8, rw.h - 8);
+
+      // Center dashed line
+      ctx.strokeStyle = '#f2f5f7';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([18, 14]);
+      ctx.beginPath();
+      ctx.moveTo(rw.x + 30, rw.y + rw.h / 2);
+      ctx.lineTo(rw.x + rw.w - 30, rw.y + rw.h / 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Threshold marks
+      ctx.fillStyle = '#f2f5f7';
+      for (let i = 0; i < 6; i++) {
+        ctx.fillRect(rw.x + 18, rw.y + 10 + i * 9, 22, 4);
+        ctx.fillRect(rw.x + rw.w - 40, rw.y + 10 + i * 9, 22, 4);
+      }
+
+      // Runway label
+      ctx.fillStyle = 'rgba(255,255,255,0.8)';
+      ctx.font = 'bold 16px sans-serif';
+      ctx.fillText('09', rw.x + 55, rw.y + rw.h / 2 + 5);
+      ctx.fillText('27', rw.x + rw.w - 75, rw.y + rw.h / 2 + 5);
+
+      // Occupancy highlight
+      if (rw.occupiedBy) {
+        ctx.strokeStyle = 'rgba(239,106,106,0.9)';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(rw.x - 3, rw.y - 3, rw.w + 6, rw.h + 6);
+        ctx.fillStyle = 'rgba(239,106,106,0.08)';
+        ctx.fillRect(rw.x, rw.y, rw.w, rw.h);
+      } else {
+        ctx.strokeStyle = 'rgba(78,203,113,0.5)';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(rw.x - 2, rw.y - 2, rw.w + 4, rw.h + 4);
+      }
+
+      // Hold short marking
+      const hold = this.world.taxiway.holdShort;
+      ctx.strokeStyle = '#f6d37a';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(hold.x - 18, hold.y - 10);
+      ctx.lineTo(hold.x + 18, hold.y - 10);
+      ctx.stroke();
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.moveTo(hold.x - 18, hold.y - 16);
+      ctx.lineTo(hold.x + 18, hold.y - 16);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#f6d37a';
+      ctx.font = '10px sans-serif';
+      ctx.fillText('HOLD', hold.x - 14, hold.y - 22);
+    }
+
+    drawTaxiways(ctx) {
+      const tw = this.world.taxiway;
+      const rw = this.world.runway;
+      ctx.strokeStyle = '#8a929b';
+      ctx.lineWidth = 26;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      // Right-side exit connector
+      ctx.moveTo(tw.runwayExitRight.x, tw.runwayExitRight.y);
+      ctx.lineTo(tw.midRight.x, tw.midRight.y);
+      // Apron cross taxiway
+      ctx.lineTo(tw.apronLeft.x, tw.apronLeft.y);
+      ctx.lineTo(tw.apronRight.x, tw.apronRight.y);
+      // Left-side exit connector (off-road at other runway end)
+      ctx.moveTo(tw.runwayExitLeft.x, tw.runwayExitLeft.y);
+      ctx.lineTo(tw.midLeft.x, tw.midLeft.y);
+      ctx.stroke();
+
+      // Taxi centerline
+      ctx.strokeStyle = '#e7d36f';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([10, 8]);
+      ctx.beginPath();
+      ctx.moveTo(tw.runwayExitRight.x, tw.runwayExitRight.y);
+      ctx.lineTo(tw.midRight.x, tw.midRight.y);
+      ctx.lineTo(tw.apronLeft.x + 10, tw.apronLeft.y);
+      ctx.moveTo(tw.midRight.x, tw.midRight.y);
+      ctx.lineTo(tw.apronRight.x - 10, tw.apronRight.y);
+      ctx.moveTo(tw.runwayExitLeft.x, tw.runwayExitLeft.y);
+      ctx.lineTo(tw.midLeft.x, tw.midLeft.y);
+      ctx.lineTo(tw.midRight.x - 10, tw.midRight.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Hold short connector (right side, used for departures)
+      ctx.strokeStyle = '#8a929b';
+      ctx.lineWidth = 18;
+      ctx.beginPath();
+      ctx.moveTo(tw.holdShort.x, tw.midRight.y);
+      ctx.lineTo(tw.holdShort.x, rw.y + rw.h);
+      ctx.stroke();
+      ctx.strokeStyle = '#e7d36f';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.moveTo(tw.holdShort.x, tw.midRight.y);
+      ctx.lineTo(tw.holdShort.x, rw.y + rw.h + 10);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    drawHoldingPad(ctx) {
+      const pad = this.world.taxiway.holdingPad;
+      const w = pad.max * pad.spacing;
+      // Dashed outline marking the off-taxiway holding pad.
+      ctx.save();
+      ctx.strokeStyle = 'rgba(246,211,122,0.85)';
+      ctx.fillStyle = 'rgba(111,159,95,0.15)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.rect(pad.x - 34, pad.y - 26, w + 8, 52);
+      ctx.fill();
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#f6d37a';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.fillText('HOLDING PAD (off taxiway)', pad.x - 30, pad.y - 32);
+      // Slot marks
+      ctx.strokeStyle = 'rgba(246,211,122,0.4)';
+      ctx.lineWidth = 1.5;
+      for (let i = 0; i < pad.max; i++) {
+        const sx = pad.x + i * pad.spacing;
+        ctx.beginPath();
+        ctx.moveTo(sx - 24, pad.y - 18);
+        ctx.lineTo(sx - 24, pad.y + 18);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    drawTerminal(ctx) {
+      const t = this.world.terminal;
+      // Building
+      ctx.fillStyle = '#cfd8e3';
+      roundRect(ctx, t.x, t.y, t.w, t.h, 8, true, false);
+      ctx.strokeStyle = '#8ea0b8';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(t.x, t.y, t.w, t.h);
+
+      // Roof band
+      ctx.fillStyle = '#b9c7d8';
+      ctx.fillRect(t.x, t.y, t.w, 26);
+      ctx.fillStyle = '#445a75';
+      ctx.font = 'bold 16px sans-serif';
+      ctx.fillText('TERMINAL', t.x + 20, t.y + 18);
+
+      // Entrance
+      const e = this.world.entrance;
+      ctx.fillStyle = '#7ea6d6';
+      roundRect(ctx, e.x - 35, e.y - 10, 70, 20, 6, true, false);
+      ctx.fillStyle = '#2f4f73';
+      ctx.font = '11px sans-serif';
+      ctx.fillText('ENTRANCE', e.x - 28, e.y + 4);
+
+      // Security zone
+      const s = this.world.security;
+      ctx.fillStyle = '#e8edf3';
+      roundRect(ctx, s.x, s.y, s.w, s.h, 6, true, false);
+      ctx.strokeStyle = '#7f97b3';
+      ctx.strokeRect(s.x, s.y, s.w, s.h);
+      ctx.fillStyle = '#5a6f8a';
+      ctx.font = 'bold 12px sans-serif';
+      ctx.fillText('SECURITY', s.x + 35, s.y + 16);
+      // Lanes
+      const officers = this.world.staff.securityOfficers;
+      for (let i = 0; i < Math.min(5, officers); i++) {
+        const lx = s.x + 15 + i * 24;
+        ctx.fillStyle = '#aebdce';
+        ctx.fillRect(lx, s.y + 28, 14, 34);
+        ctx.fillStyle = '#6d829a';
+        ctx.fillRect(lx + 2, s.y + 48, 10, 10);
+      }
+      // Queue area
+      ctx.strokeStyle = 'rgba(90,120,160,0.5)';
+      ctx.setLineDash([4,4]);
+      ctx.strokeRect(s.x - 5, s.y + s.h + 2, 150, 30);
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#6a7f97';
+      ctx.font = '10px sans-serif';
+      ctx.fillText('Queue', s.x, s.y + s.h + 44);
+
+      // Baggage depot
+      ctx.fillStyle = '#d8c9b4';
+      roundRect(ctx, t.x + 40, t.y + 40, 120, 55, 6, true, false);
+      ctx.strokeStyle = '#a88f72';
+      ctx.strokeRect(t.x + 40, t.y + 40, 120, 55);
+      ctx.fillStyle = '#6a5745';
+      ctx.font = 'bold 12px sans-serif';
+      ctx.fillText('BAGGAGE DEPOT', t.x + 48, t.y + 60);
+      ctx.font = '10px sans-serif';
+      ctx.fillText(`Handlers: ${this.world.staff.baggageHandlers}`, t.x + 55, t.y + 80);
+    }
+
+    drawShops(ctx) {
+      for (const shop of this.world.shops) {
+        if (!shop.unlocked) {
+          ctx.fillStyle = 'rgba(120,130,145,0.35)';
+          roundRect(ctx, shop.x, shop.y, shop.w, shop.h, 6, true, false);
+          ctx.strokeStyle = 'rgba(120,130,145,0.7)';
+          ctx.setLineDash([5,4]);
+          ctx.strokeRect(shop.x, shop.y, shop.w, shop.h);
+          ctx.setLineDash([]);
+          ctx.fillStyle = '#6d7f93';
+          ctx.font = '11px sans-serif';
+          ctx.fillText('Shop slot', shop.x + 22, shop.y + 42);
+          continue;
+        }
+        ctx.fillStyle = '#f3e6b3';
+        roundRect(ctx, shop.x, shop.y, shop.w, shop.h, 6, true, false);
+        ctx.strokeStyle = '#c7aa5a';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(shop.x, shop.y, shop.w, shop.h);
+        ctx.fillStyle = '#7a5a18';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.fillText(shop.name, shop.x + 20, shop.y + 20);
+        ctx.font = '10px sans-serif';
+        ctx.fillText('Bonus $', shop.x + 28, shop.y + 45);
+        // Awning stripes
+        ctx.fillStyle = 'rgba(220,120,80,0.35)';
+        for (let i = 0; i < 5; i++) {
+          ctx.fillRect(shop.x + 6 + i * 18, shop.y + 6, 8, 8);
+        }
+      }
+    }
+
+    drawGates(ctx) {
+      for (const gate of this.world.gates) {
+        const gc = this.gateCenter(gate);
+        if (!gate.unlocked) {
+          ctx.fillStyle = 'rgba(100,110,125,0.25)';
+          roundRect(ctx, gate.x, gate.y, gate.w, gate.h, 8, true, false);
+          ctx.strokeStyle = 'rgba(130,145,165,0.7)';
+          ctx.setLineDash([5,4]);
+          ctx.strokeRect(gate.x, gate.y, gate.w, gate.h);
+          ctx.setLineDash([]);
+          ctx.fillStyle = '#7a8a9d';
+          ctx.font = 'bold 12px sans-serif';
+          ctx.fillText(gate.name, gate.x + 30, gate.y + 28);
+          ctx.font = '10px sans-serif';
+          ctx.fillText('(locked)', gate.x + 34, gate.y + 46);
+          continue;
+        }
+
+        const occupied = !!gate.flightId;
+        ctx.fillStyle = occupied ? '#f6e2a8' : '#dce8d8';
+        roundRect(ctx, gate.x, gate.y, gate.w, gate.h, 8, true, false);
+        ctx.strokeStyle = occupied ? '#d2a84a' : '#8fb08a';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(gate.x, gate.y, gate.w, gate.h);
+
+        // Gate label
+        ctx.fillStyle = '#425a45';
+        ctx.font = 'bold 13px sans-serif';
+        ctx.fillText(gate.name, gate.x + 30, gate.y + 24);
+
+        // Jet bridge / parking mark
+        ctx.strokeStyle = '#8aa0b8';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(gc.x, gate.y - 25);
+        ctx.lineTo(gc.x, gate.y);
+        ctx.stroke();
+        ctx.fillStyle = '#aab8c8';
+        ctx.fillRect(gc.x - 10, gate.y - 30, 20, 8);
+
+        // Status
+        ctx.fillStyle = occupied ? '#8a6518' : '#4f7a52';
+        ctx.font = '10px sans-serif';
+        ctx.fillText(occupied ? 'Occupied' : 'Available', gate.x + 30, gate.y + 42);
+
+        // Stand number marker
+        ctx.fillStyle = 'rgba(255,255,255,0.6)';
+        ctx.beginPath();
+        ctx.arc(gc.x, gate.y + 58, 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#9aa8b8';
+        ctx.stroke();
+      }
+    }
+
+    drawFireStation(ctx) {
+      const fs = this.world.fireStation;
+      ctx.fillStyle = fs.hasTruck ? '#f2d7d7' : '#d6dbe2';
+      roundRect(ctx, fs.x, fs.y, fs.w, fs.h, 8, true, false);
+      ctx.strokeStyle = fs.hasTruck ? '#d06a6a' : '#9aa8b8';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(fs.x, fs.y, fs.w, fs.h);
+
+      ctx.fillStyle = '#6a3a3a';
+      ctx.font = 'bold 12px sans-serif';
+      ctx.fillText('FIRE / RESCUE', fs.x + 8, fs.y + 20);
+
+      // Garage door
+      ctx.fillStyle = fs.hasTruck ? '#c96b6b' : '#aeb8c5';
+      roundRect(ctx, fs.x + 15, fs.y + 35, 70, 40, 4, true, false);
+
+      if (fs.hasTruck) {
+        // Truck
+        ctx.fillStyle = '#e04b4b';
+        roundRect(ctx, fs.x + 25, fs.y + 45, 50, 22, 3, true, false);
+        ctx.fillStyle = '#f5f5f5';
+        ctx.fillRect(fs.x + 55, fs.y + 48, 14, 10);
+        ctx.fillStyle = '#2d2d2d';
+        ctx.beginPath(); ctx.arc(fs.x + 35, fs.y + 69, 4, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(fs.x + 65, fs.y + 69, 4, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#4f7a52';
+        ctx.font = '10px sans-serif';
+        ctx.fillText('Truck ready', fs.x + 22, fs.y + 86);
+      } else {
+        ctx.fillStyle = '#6d7a89';
+        ctx.font = '10px sans-serif';
+        ctx.fillText('No truck', fs.x + 28, fs.y + 60);
+      }
+    }
+
+    drawPassengers(ctx) {
+      for (const p of this.passengers) {
+        ctx.fillStyle = p.state === 'shopping' ? '#f2c96a' : (p.state === 'screening' ? '#a9d4ff' : '#e7edf3');
+        ctx.beginPath();
+        ctx.arc(p.pos.x, p.pos.y, p.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(40,50,60,0.35)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+    }
+
+    drawCarts(ctx) {
+      for (const c of this.carts) {
+        // cart body
+        ctx.fillStyle = '#8b5a3c';
+        roundRect(ctx, c.pos.x - 8, c.pos.y - 6, 16, 12, 2, true, false);
+        ctx.fillStyle = '#caa07a';
+        ctx.fillRect(c.pos.x - 6, c.pos.y - 10, 12, 5);
+        // wheels
+        ctx.fillStyle = '#2f2f2f';
+        ctx.beginPath(); ctx.arc(c.pos.x - 5, c.pos.y + 7, 2, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(c.pos.x + 5, c.pos.y + 7, 2, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+
+    drawFlights(ctx) {
+      for (const f of this.flights) {
+        if (!f.visible) continue;
+        if (f.state === FlightState.DEPARTED || f.state === FlightState.EXPIRED || f.state === FlightState.OFFER) continue;
+
+        const color = this.flightColor(f);
+        const x = f.pos.x;
+        const y = f.pos.y;
+        const angle = this.flightAngle(f);
+
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(angle);
+
+        // Shadow
+        ctx.fillStyle = 'rgba(0,0,0,0.18)';
+        this.drawPlaneShape(ctx, 2, 3, color, true);
+
+        // Plane
+        this.drawPlaneShape(ctx, 0, 0, color, false);
+
+        ctx.restore();
+
+        // Label
+        ctx.fillStyle = 'rgba(15,24,36,0.75)';
+        const label = f.flightNo;
+        ctx.font = 'bold 11px sans-serif';
+        const tw = ctx.measureText(label).width;
+        roundRect(ctx, x - tw / 2 - 5, y - 24, tw + 10, 16, 4, true, false);
+        ctx.fillStyle = '#f2f7fb';
+        ctx.fillText(label, x - tw / 2, y - 12);
+
+        // State tag
+        ctx.fillStyle = color;
+        ctx.font = '9px sans-serif';
+        const st = f.statusLabel;
+        ctx.fillText(st, x - ctx.measureText(st).width / 2, y + 24);
+
+        // Alert flash for conflict
+        if (f.alertFlash > 0) {
+          ctx.strokeStyle = 'rgba(239,106,106,0.9)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(x, y, 22 + (Math.sin(this.gameTime * 10) * 2), 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        // Emergency smoke
+        if (f.emergencySmoke && this.world.runway.emergency && this.world.runway.emergency.flightId === f.id) {
+          for (let i = 0; i < 3; i++) {
+            const ox = -20 - i * 10 + Math.sin(this.gameTime * 3 + i) * 3;
+            const oy = -10 - i * 8;
+            ctx.fillStyle = `rgba(90,90,90,${0.25 - i * 0.05})`;
+            ctx.beginPath();
+            ctx.arc(x + ox, y + oy, 8 + i * 3, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+
+      // Draw holding pattern label
+      const holding = this.flights.filter(f => f.state === FlightState.APPROACHING || f.state === FlightState.GO_AROUND);
+      if (holding.length > 0) {
+        ctx.fillStyle = 'rgba(20,35,55,0.55)';
+        roundRect(ctx, 940, 18, 150, 92, 8, true, false);
+        ctx.strokeStyle = 'rgba(140,180,230,0.5)';
+        ctx.strokeRect(940, 18, 150, 92);
+        ctx.fillStyle = '#cfe6ff';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.fillText('HOLDING PATTERN', 955, 36);
+        ctx.font = '10px sans-serif';
+        ctx.fillStyle = '#b8d5ef';
+        ctx.fillText(`${holding.length} aircraft circling`, 960, 52);
+      }
+    }
+
+    flightAngle(f) {
+      // Prefer actual movement heading when available (keeps plane pointing in direction of travel).
+      if (typeof f.heading === 'number' && (f.state === FlightState.TAXI_TO_GATE || f.state === FlightState.TAXI_TO_RUNWAY || f.state === FlightState.WAITING_GATE || f.state === FlightState.ROLLOUT || f.state === FlightState.LANDING || f.state === FlightState.TAKEOFF || f.state === FlightState.APPROACHING || f.state === FlightState.GO_AROUND)) {
+        return f.heading;
+      }
+      switch (f.state) {
+        case FlightState.LANDING:
+        case FlightState.ROLLOUT:
+          return Math.PI;
+        case FlightState.TAKEOFF:
+          return 0;
+        case FlightState.AT_GATE:
+          return -Math.PI / 2;
+        default:
+          return f.heading || 0;
+      }
+    }
+
+    flightColor(f) {
+      if (f.state === FlightState.GO_AROUND) return '#ef6a6a';
+      if (f.state === FlightState.AT_GATE) return f.turnaroundDone ? '#4ecb71' : '#f2b24a';
+      if (f.state === FlightState.TAXI_TO_RUNWAY) return '#7fd38a';
+      if (f.state === FlightState.APPROACHING) return '#5aa9e6';
+      if (f.late && f.state !== FlightState.DEPARTED) return '#f28b6a';
+      return '#5aa9e6';
+    }
+
+    drawPlaneShape(ctx, ox, oy, color, shadow) {
+      ctx.save();
+      ctx.translate(ox, oy);
+      if (shadow) {
+        ctx.fillStyle = 'rgba(0,0,0,0.18)';
+      } else {
+        ctx.fillStyle = color;
+      }
+      // Fuselage
+      roundRect(ctx, -18, -5, 36, 10, 5, true, false);
+      // Nose
+      ctx.beginPath();
+      ctx.moveTo(18, -5);
+      ctx.lineTo(26, 0);
+      ctx.lineTo(18, 5);
+      ctx.closePath();
+      ctx.fill();
+      // Wings
+      ctx.beginPath();
+      ctx.moveTo(-2, 0);
+      ctx.lineTo(-10, -16);
+      ctx.lineTo(-4, -16);
+      ctx.lineTo(8, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(-2, 0);
+      ctx.lineTo(-10, 16);
+      ctx.lineTo(-4, 16);
+      ctx.lineTo(8, 0);
+      ctx.closePath();
+      ctx.fill();
+      // Tail
+      ctx.beginPath();
+      ctx.moveTo(-14, 0);
+      ctx.lineTo(-20, -9);
+      ctx.lineTo(-16, -9);
+      ctx.lineTo(-10, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(-14, 0);
+      ctx.lineTo(-20, 9);
+      ctx.lineTo(-16, 9);
+      ctx.lineTo(-10, 0);
+      ctx.closePath();
+      ctx.fill();
+      // Tail fin
+      ctx.fillRect(-18, -3, 4, 6);
+
+      if (!shadow) {
+        // Windows
+        ctx.fillStyle = 'rgba(255,255,255,0.75)';
+        for (let i = -8; i <= 10; i += 5) {
+          ctx.fillRect(i, -2, 2.5, 4);
+        }
+      }
+      ctx.restore();
+    }
+
+    drawOverlays(ctx) {
+      // Day/time label on map
+      ctx.fillStyle = 'rgba(20,30,45,0.45)';
+      roundRect(ctx, 16, 16, 170, 52, 8, true, false);
+      ctx.fillStyle = '#eef5ff';
+      ctx.font = 'bold 13px sans-serif';
+      ctx.fillText('Local Time: ' + formatTime(this.gameTime), 26, 36);
+      ctx.fillStyle = '#c9d8ea';
+      ctx.font = '11px sans-serif';
+      ctx.fillText('Shift: Morning Operations', 26, 54);
+
+      // Paused overlay
+      if (this.paused) {
+        ctx.fillStyle = 'rgba(10,15,22,0.35)';
+        ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+        ctx.fillStyle = 'rgba(20,30,45,0.85)';
+        roundRect(ctx, this.canvas.width / 2 - 100, 20, 200, 40, 8, true, false);
+        ctx.fillStyle = '#f6d37a';
+        ctx.font = 'bold 20px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('PAUSED', this.canvas.width / 2, 47);
+        ctx.textAlign = 'start';
+      }
+
+      // Small instruction on map
+      ctx.fillStyle = 'rgba(20,30,45,0.45)';
+      roundRect(ctx, 16, 660, 420, 44, 8, true, false);
+      ctx.fillStyle = '#dce8f5';
+      ctx.font = '11px sans-serif';
+      ctx.fillText('Control tip: accept offers in the right panel, then use Land/Takeoff buttons.', 28, 679);
+      ctx.fillText('Runway rule: only one aircraft may use the runway at a time.', 28, 695);
+    }
+  }
+
+  // ------------------------------------------------------------
+  // CANVAS HELPERS
+  // ------------------------------------------------------------
+  function roundRect(ctx, x, y, w, h, r, fill, stroke) {
+    const radius = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + radius, y);
+    ctx.arcTo(x + w, y, x + w, y + h, radius);
+    ctx.arcTo(x + w, y + h, x, y + h, radius);
+    ctx.arcTo(x, y + h, x, y, radius);
+    ctx.arcTo(x, y, x + w, y, radius);
+    ctx.closePath();
+    if (fill) ctx.fill();
+    if (stroke) ctx.stroke();
+  }
+
+  // ------------------------------------------------------------
+  // START
+  // ------------------------------------------------------------
+  window.addEventListener('load', () => {
+    // Create game instance
+    const game = new Game();
+    // Expose for debugging/tuning in console
+    window.airportGame = game;
+  });
+
+})();
+</script>
+</body>
+</html>
