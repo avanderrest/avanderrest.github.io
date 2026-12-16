@@ -444,6 +444,7 @@
     </div>
   </div>
 
+<script src="https://unpkg.com/three@0.152.2/build/three.min.js"></script>
 <script>
 /**
  * Mini Airport Manager - single-file prototype
@@ -493,6 +494,7 @@
     emergencyChancePerMinute: 0.08, // evaluated on takeoff/landing events
     emergencyClearTime: 10,
     emergencyClearTimeWithTruck: 4,
+    approachAltitude: 140,
     gateServiceRadius: 26
   };
 
@@ -689,7 +691,8 @@
   class Game {
     constructor() {
       this.canvas = document.getElementById('game');
-      this.ctx = this.canvas.getContext('2d');
+      // NOTE: no 2D context here — the canvas is owned by the WebGL renderer
+      // (a canvas can only ever have one context type).
       this.world = createInitialWorld();
       this.cash = CONFIG.startCash;
       this.reputation = CONFIG.startRep;
@@ -728,6 +731,7 @@
       };
 
       this.bindControls();
+      this.initThree();
       this.buildMenu();
       this.addLog('Welcome to Mini Airport Manager. Accept flight offers and keep the runway conflict-free.', 'good');
       this.addLog('Tip: Hire a baggage handler early to speed up turnarounds.', 'warn');
@@ -760,38 +764,38 @@
       });
 
       const canvas = this.canvas;
-      canvas.addEventListener('wheel', (e) => {
-        e.preventDefault();
+      const ndcFromEvent = (e) => {
         const rect = canvas.getBoundingClientRect();
-        const scaleX = canvas.width / rect.width;
-        const scaleY = canvas.height / rect.height;
-        const sx = (e.clientX - rect.left) * scaleX;
-        const sy = (e.clientY - rect.top) * scaleY;
-        const factor = e.deltaY < 0 ? 1.25 : 1 / 1.25;
-        this.setZoom(this.camera.zoom * factor, sx, sy);
-      }, { passive: false });
-
-      // Drag interactions: grab a plane to drag a guidance link onto a gate or the
-      // runway; otherwise drag pans the map when zoomed in.
-      let panDragging = false;
-      let lastX = 0, lastY = 0;
-
-      const worldFromEvent = (e) => {
-        const rect = canvas.getBoundingClientRect();
-        const scaleX = canvas.width / rect.width;
-        const scaleY = canvas.height / rect.height;
-        const sx = (e.clientX - rect.left) * scaleX;
-        const sy = (e.clientY - rect.top) * scaleY;
-        return this.screenToWorld(sx, sy);
+        return new THREE.Vector2(
+          ((e.clientX - rect.left) / rect.width) * 2 - 1,
+          -((e.clientY - rect.top) / rect.height) * 2 + 1
+        );
+      };
+      const groundPoint = (e) => {
+        if (!this.renderer3d) return null;
+        this._raycaster.setFromCamera(ndcFromEvent(e), this.cam3d);
+        const v = new THREE.Vector3();
+        const hit = this._raycaster.ray.intersectPlane(this._groundPlane, v);
+        return hit ? { x: v.x, y: v.z } : null;
       };
 
+      canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        if (!this.renderer3d) return;
+        this.orbit.dist = clamp(this.orbit.dist * (e.deltaY < 0 ? 0.88 : 1.14), 220, 1600);
+        this.camera.zoom = 950 / this.orbit.dist;
+        this.syncZoomUI();
+      }, { passive: false });
+      canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
       canvas.addEventListener('pointerdown', (e) => {
-        const wpt = worldFromEvent(e);
-        const plane = this.hitPlaneAt(wpt.x, wpt.y);
+        if (!this.renderer3d) return;
+        const gp = groundPoint(e);
+        const plane = gp ? this.hitPlaneAt(gp.x, gp.y) : null;
         if (plane && this.isDraggablePlane(plane)) {
           this.dragLink = {
             flightId: plane.id,
-            x: wpt.x, y: wpt.y,
+            x: gp.x, y: gp.y,
             start: { x: plane.pos.x, y: plane.pos.y },
             points: [{ x: plane.pos.x, y: plane.pos.y }],
             target: null
@@ -800,66 +804,62 @@
           e.preventDefault();
           return;
         }
-        if (this.camera.zoom > 1) {
-          panDragging = true;
-          lastX = e.clientX;
-          lastY = e.clientY;
-          canvas.style.cursor = 'grabbing';
-        }
+        this._orbitDrag = {
+          mode: (e.button === 2 || e.shiftKey) ? 'pan' : 'orbit',
+          x: e.clientX,
+          y: e.clientY
+        };
       });
 
       window.addEventListener('pointermove', (e) => {
         if (this.dragLink) {
-          const wpt = worldFromEvent(e);
-          // The plane follows the cursor 1:1, i.e. it moves at the speed of the mouse.
+          const gp = groundPoint(e);
+          if (!gp) return;
+          // Plane follows the cursor across the ground plane (speed of the mouse).
           const plane = this.flights.find(x => x.id === this.dragLink.flightId);
-          if (plane) { plane.pos.x = wpt.x; plane.pos.y = wpt.y; }
-          // Record the route the cursor traced (downsampled into a clean taxi path).
+          if (plane) { plane.pos.x = gp.x; plane.pos.y = gp.y; }
           const pts = this.dragLink.points;
           const last = pts[pts.length - 1];
-          if (Math.hypot(wpt.x - last.x, wpt.y - last.y) >= 12 && pts.length < 160) {
-            pts.push({ x: wpt.x, y: wpt.y });
+          if (Math.hypot(gp.x - last.x, gp.y - last.y) >= 12 && pts.length < 160) {
+            pts.push({ x: gp.x, y: gp.y });
           }
-          this.dragLink.x = wpt.x;
-          this.dragLink.y = wpt.y;
-          this.dragLink.target = this.resolveDropTarget(this.dragLink.flightId, wpt.x, wpt.y);
+          this.dragLink.x = gp.x;
+          this.dragLink.y = gp.y;
+          this.dragLink.target = this.resolveDropTarget(this.dragLink.flightId, gp.x, gp.y);
           return;
         }
-        if (!panDragging) {
-          // Hover feedback: grab cursor over planes you can drag.
-          if (e.target === canvas) {
-            const wpt = worldFromEvent(e);
-            const plane = this.hitPlaneAt(wpt.x, wpt.y);
-            canvas.style.cursor = (plane && this.isDraggablePlane(plane)) ? 'grab' : '';
-          }
-          return;
+        if (!this._orbitDrag) return;
+        const dx = e.clientX - this._orbitDrag.x;
+        const dy = e.clientY - this._orbitDrag.y;
+        this._orbitDrag.x = e.clientX;
+        this._orbitDrag.y = e.clientY;
+        if (this._orbitDrag.mode === 'pan') {
+          const o = this.orbit;
+          const right = new THREE.Vector3(Math.cos(o.yaw), 0, -Math.sin(o.yaw));
+          const fwd = new THREE.Vector3(Math.sin(o.yaw), 0, Math.cos(o.yaw));
+          const k = o.dist * 0.0016;
+          o.target.addScaledVector(right, -dx * k);
+          o.target.addScaledVector(fwd, dy * k);
+        } else {
+          this.orbit.yaw -= dx * 0.005;
+          this.orbit.pitch = clamp(this.orbit.pitch + dy * 0.004, 0.15, 1.45);
         }
-        const rect = canvas.getBoundingClientRect();
-        const scaleX = canvas.width / rect.width;
-        const scaleY = canvas.height / rect.height;
-        this.camera.x += (e.clientX - lastX) * scaleX;
-        this.camera.y += (e.clientY - lastY) * scaleY;
-        lastX = e.clientX;
-        lastY = e.clientY;
-        this.clampCamera();
       });
 
       window.addEventListener('pointerup', (e) => {
         if (this.dragLink) {
-          const wpt = worldFromEvent(e);
+          const gp = groundPoint(e) || { x: this.dragLink.x, y: this.dragLink.y };
           const drag = this.dragLink;
-          this.commitDragDrop(drag, wpt.x, wpt.y);
+          this.commitDragDrop(drag, gp.x, gp.y);
           const plane = this.flights.find(x => x.id === drag.flightId);
           if (plane) plane._dragging = false;
           this.dragLink = null;
-          canvas.style.cursor = '';
           return;
         }
-        panDragging = false;
-        canvas.style.cursor = '';
+        this._orbitDrag = null;
       });
 
-      // Delegate flight actions. Use pointerdown so presses register even if the list
+            // Delegate flight actions. Use pointerdown so presses register even if the list
       // re-renders on the next simulation tick (click can be lost when DOM nodes swap).
       const handleFlightAction = (e) => {
         const target = e.target instanceof Element ? e.target : e.target.parentElement;
@@ -995,41 +995,52 @@
       this.requestTakeoff(f);
     }
 
-    drawDragTrail(ctx) {
+    drawDragTrail() {
+      if (!this.scene3d) return;
+      const T = THREE;
+      if (!this.dragLink) {
+        if (this._dragLine) {
+          this.scene3d.remove(this._dragLine);
+          this._dragLine = null;
+        }
+        if (this._hlMesh) {
+          this._hlMesh.material.color.setHex(this._hlBase);
+          this._hlMesh = null;
+        }
+        return;
+      }
       const f = this.flights.find(x => x.id === this.dragLink.flightId);
       if (!f) return;
       const allowed = this.dropTargetAllowed(f, this.dragLink.target);
-      const color = allowed ? '#4ecb71' : (this.dragLink.target ? '#ef6a6a' : '#e7d36f');
-      ctx.save();
-      // Highlight a valid drop target.
-      const t = this.dragLink.target;
-      if (t && allowed) {
-        ctx.strokeStyle = 'rgba(78,203,113,0.9)';
-        ctx.lineWidth = 3;
-        if (t.type === 'gate') {
-          ctx.strokeRect(t.gate.x - 4, t.gate.y - 4, t.gate.w + 8, t.gate.h + 8);
-        } else {
-          const rw = this.world.runway;
-          ctx.strokeRect(rw.x - 4, rw.y - 4, rw.w + 8, rw.h + 8);
-        }
+      const color = allowed ? 0x4ecb71 : (this.dragLink.target ? 0xef6a6a : 0xe7d36f);
+
+      const vecs = [{ x: f.pos.x, y: f.pos.y }, ...this.dragLink.points, { x: this.dragLink.x, y: this.dragLink.y }]
+        .map(p => new T.Vector3(p.x, 2.5, p.y));
+      if (!this._dragLine) {
+        this._dragLine = new T.Line(new T.BufferGeometry(), new T.LineBasicMaterial({ color }));
+        this.scene3d.add(this._dragLine);
       }
-      // Traced route.
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 3;
-      ctx.setLineDash([10, 8]);
-      ctx.beginPath();
-      ctx.moveTo(f.pos.x, f.pos.y);
-      for (const p of this.dragLink.points) ctx.lineTo(p.x, p.y);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      // Cursor anchor ring.
-      ctx.beginPath();
-      ctx.arc(this.dragLink.x, this.dragLink.y, 9, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
+      this._dragLine.geometry.setFromPoints(vecs);
+      this._dragLine.material.color.setHex(color);
+
+      // Highlight the hovered drop target.
+      if (this._hlMesh) {
+        this._hlMesh.material.color.setHex(this._hlBase);
+        this._hlMesh = null;
+      }
+      if (allowed && this.dragLink.target) {
+        if (this.dragLink.target.type === 'gate') {
+          this._hlMesh = this.dragLink.target.gate._pad;
+          this._hlBase = 0xd4d9e0;
+        } else {
+          this._hlMesh = this._runwayPadMesh;
+          this._hlBase = 0x575e67;
+        }
+        if (this._hlMesh) this._hlMesh.material.color.setHex(allowed ? 0x4ecb71 : this._hlBase);
+      }
     }
 
-    // ---------------------- Logging & UI ----------------------
+        // ---------------------- Logging & UI ----------------------
     addLog(message, tone = '') {
       const entry = { id: uid(), message, tone, time: formatTime(this.gameTime) };
       this.logEntries.unshift(entry);
@@ -1802,11 +1813,7 @@
       for (const f of this.flights) {
         const prevX = f.pos.x;
         const prevY = f.pos.y;
-        // Freeze the plane's roll clock while it is held on the runway by an
-        // active emergency, so it resumes exactly where it stopped (and does
-        // not keep rolling or teleport ahead after the fire clears).
-        const emergencyHold = rw.emergency && rw.emergency.flightId === f.id;
-        if (!emergencyHold) f.stateTime += dt;
+        f.stateTime += dt;
         if (f.alertFlash > 0) f.alertFlash -= dt;
 
         switch (f.state) {
@@ -1856,9 +1863,9 @@
           }
 
           case FlightState.LANDING: {
-            // Emergency handling: engine smoke freezes the landing roll until cleared.
-            if (this.handleRunwayEmergencyTick(f, dt)) break;
-            // Move along runway from right to left
+            // Move along runway from right to left. Engine smoke does NOT stop
+            // the roll: the plane lands anyway (with smoke) while the runway
+            // stays closed for the emergency response.
             f.progress = clamp(f.stateTime / CONFIG.landingTime, 0, 1);
             f.pos.x = lerp(rw.x + rw.w - 40, rw.x + 180, f.progress);
             f.pos.y = rw.y + rw.h / 2;
@@ -1869,7 +1876,7 @@
                 this.triggerEmergency(f);
               }
             }
-            if (f.progress >= 1 && !rw.emergency) {
+            if (f.progress >= 1) {
               f.state = FlightState.ROLLOUT;
               f.stateTime = 0;
               f.progress = 0;
@@ -1878,16 +1885,16 @@
           }
 
           case FlightState.ROLLOUT: {
-            // Emergency handling: smoke can also strike during the rollout.
-            if (this.handleRunwayEmergencyTick(f, dt)) break;
             f.progress = clamp(f.stateTime / CONFIG.rolloutTime, 0, 1);
             // Roll out and exit toward the left end of the runway, then to apron.
             const exitX = this.world.taxiway.runwayExitLeft.x;
             f.pos.x = lerp(rw.x + 180, exitX, f.progress);
             f.pos.y = rw.y + rw.h / 2;
             if (f.progress >= 1) {
-              // Runway freed after rollout/exit.
-              if (rw.occupiedBy === f.id) {
+              // Free the runway after rollout/exit — unless an emergency closure
+              // for this aircraft is still active (crews clearing its smoke).
+              const ownEmergency = rw.emergency && rw.emergency.flightId === f.id;
+              if (rw.occupiedBy === f.id && !ownEmergency) {
                 rw.occupiedBy = null;
                 rw.occupiedMode = null;
               }
@@ -2009,9 +2016,9 @@
           }
 
           case FlightState.TAKEOFF: {
-            // Emergency handling (engine smoke holds the plane on the runway)
-            if (this.handleRunwayEmergencyTick(f, dt)) break;
-
+            // Engine smoke does not stop the roll: the plane continues its
+            // takeoff (with smoke trailing) while the runway stays closed for
+            // the emergency response.
             f.progress = clamp(f.stateTime / CONFIG.takeoffTime, 0, 1);
             f.pos.x = lerp(rw.x + 140, rw.x + rw.w + 60, f.progress);
             f.pos.y = rw.y + rw.h / 2;
@@ -2021,16 +2028,16 @@
               f._smokeCheckedTakeoff = true;
               if (Math.random() < CONFIG.emergencyChancePerMinute) {
                 this.triggerEmergency(f);
-                break;
               }
             }
 
             if (f.progress >= 1) {
-              // Departed
-              if (rw.occupiedBy === f.id) {
+              // Departed — but if an emergency closure for this aircraft is
+              // still active, the runway stays closed until crews clear it.
+              const ownEmergency = rw.emergency && rw.emergency.flightId === f.id;
+              if (rw.occupiedBy === f.id && !ownEmergency) {
                 rw.occupiedBy = null;
                 rw.occupiedMode = null;
-                rw.emergency = null;
               }
               f.state = FlightState.DEPARTED;
               f.visible = false;
@@ -2089,26 +2096,27 @@
       rw.emergency = { flightId: flight.id, timer: total, total };
       rw.occupiedMode = 'emergency';
       this.addLog(
-        `Engine smoke reported for ${flight.flightNo} on the runway! ${hasTruck ? 'Fire truck responding.' : 'No fire truck available — clearing will take longer.'}`,
+        `Engine smoke reported for ${flight.flightNo}! It continues its ${flight.state === FlightState.TAKEOFF ? 'departure' : 'landing'} while the runway is closed for the response. ${hasTruck ? 'Fire truck responding.' : 'No fire truck — clearing takes longer.'}`,
         'bad'
       );
     }
 
-    // Ticks the emergency clock for a plane held on the runway by engine smoke.
-    // Returns true when the plane's current state must pause (movement frozen).
-    handleRunwayEmergencyTick(f, dt) {
+    // Global emergency clock: the affected plane keeps operating, but the runway
+    // stays closed until the response finishes (shorter with a fire truck).
+    updateRunwayEmergency(dt) {
       const rw = this.world.runway;
-      if (!rw.emergency || rw.emergency.flightId !== f.id) return false;
+      if (!rw.emergency) return;
       rw.emergency.timer -= dt;
-      // Plane holds its position on the runway while crews respond.
       if (rw.emergency.timer <= 0) {
-        this.addLog(`Emergency cleared for ${f.flightNo}. Resuming operations.`, 'good');
+        const f = this.flights.find(x => x.id === rw.emergency.flightId);
+        if (f) f.emergencySmoke = false;
+        if (rw.occupiedBy === rw.emergency.flightId) {
+          rw.occupiedBy = null;
+          rw.occupiedMode = null;
+        }
         rw.emergency = null;
-        rw.occupiedMode = (f.state === FlightState.LANDING || f.state === FlightState.ROLLOUT) ? 'landing' : 'takeoff';
-        f.emergencySmoke = false;
-        // Keep stateTime/progress so the plane resumes exactly where it stopped.
+        this.addLog('Emergency cleared. Runway reopened.', 'good');
       }
-      return true;
     }
 
     findFreeGate() {
@@ -2118,6 +2126,9 @@
     // ---------------------- Main loop ----------------------
     update(dt) {
       this.gameTime += dt;
+
+      // Runway emergency response clock (independent of the affected plane's state)
+      this.updateRunwayEmergency(dt);
 
       // Spawn offers
       this.nextOfferIn -= dt;
@@ -2175,75 +2186,622 @@
     // ------------------------------------------------------------
     // RENDERING
     // ------------------------------------------------------------
+    // ------------------------------------------------------------
+    // 3D RENDERING (Three.js)
+    // ------------------------------------------------------------
     render() {
-      const ctx = this.ctx;
-      const w = this.canvas.width;
-      const h = this.canvas.height;
-      ctx.clearRect(0, 0, w, h);
-
-      // Zoom/pan: translate world coordinates by camera transform.
-      ctx.save();
-      ctx.translate(this.camera.x, this.camera.y);
-      ctx.scale(this.camera.zoom, this.camera.zoom);
-
-      this.drawGround(ctx);
-      this.drawRunway(ctx);
-      this.drawTaxiways(ctx);
-      this.drawHoldingPad(ctx);
-      this.drawTerminal(ctx);
-      this.drawShops(ctx);
-      this.drawGates(ctx);
-      this.drawFireStation(ctx);
-      this.drawPassengers(ctx);
-      this.drawCarts(ctx);
-      this.drawFlights(ctx);
-      if (this.dragLink) this.drawDragTrail(ctx);
-
-      ctx.restore();
-
-      // Screen-space overlays (unaffected by zoom).
-      this.drawOverlays(ctx);
-    }
-
-    // Convert a screen/canvas position to world coordinates (for zoom/pan controls).
-    screenToWorld(sx, sy) {
-      return {
-        x: (sx - this.camera.x) / this.camera.zoom,
-        y: (sy - this.camera.y) / this.camera.zoom
-      };
-    }
-
-    clampCamera() {
-      const z = this.camera.zoom;
-      const w = this.canvas.width;
-      const h = this.canvas.height;
-      // Keep the world covering the canvas when zoomed in; center when zoomed out.
-      const maxX = 0;
-      const maxY = 0;
-      const minX = Math.min(0, w - w * z);
-      const minY = Math.min(0, h - h * z);
-      this.camera.x = clamp(this.camera.x, minX, maxX);
-      this.camera.y = clamp(this.camera.y, minY, maxY);
-    }
-
-    setZoom(zoom, anchorX = null, anchorY = null) {
-      const w = this.canvas.width;
-      const h = this.canvas.height;
-      const newZoom = clamp(zoom, 1, 4);
-      // Anchor: world point under cursor stays under cursor after zoom.
-      if (anchorX !== null && anchorY !== null) {
-        const world = this.screenToWorld(anchorX, anchorY);
-        this.camera.zoom = newZoom;
-        this.camera.x = anchorX - world.x * newZoom;
-        this.camera.y = anchorY - world.y * newZoom;
-      } else {
-        // Zoom to center
-        const world = this.screenToWorld(w / 2, h / 2);
-        this.camera.zoom = newZoom;
-        this.camera.x = w / 2 - world.x * newZoom;
-        this.camera.y = h / 2 - world.y * newZoom;
+      if (!this.renderer3d) return;
+      this.syncDynamic();
+      const w = this.canvas.clientWidth;
+      const h = this.canvas.clientHeight;
+      if (w && h && (w !== this._lastBuf.w || h !== this._lastBuf.h)) {
+        this._lastBuf = { w, h };
+        this.renderer3d.setSize(w, h, false);
+        this.cam3d.aspect = w / h;
+        this.cam3d.updateProjectionMatrix();
       }
-      this.clampCamera();
+      this.renderer3d.render(this.scene3d, this.cam3d);
+    }
+
+    initThree() {
+      if (!window.THREE) {
+        this.addLog('Three.js failed to load from CDN — 3D view unavailable.', 'bad');
+        return;
+      }
+      const T = THREE;
+      try {
+        this.renderer3d = new T.WebGLRenderer({ canvas: this.canvas, antialias: true });
+      } catch (err) {
+        this.addLog('WebGL could not start: ' + err.message, 'bad');
+        return;
+      }
+      this.renderer3d.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      this.renderer3d.shadowMap.enabled = true;
+      this.renderer3d.shadowMap.type = T.PCFSoftShadowMap;
+      this.renderer3d.setClearColor(0x9fd0ef);
+
+      this.scene3d = new T.Scene();
+      this.scene3d.fog = new T.Fog(0xbfe0f5, 1500, 3400);
+
+      this.cam3d = new T.PerspectiveCamera(50, 1, 1, 5000);
+      this.orbit = { target: new T.Vector3(560, 0, 400), yaw: 0, pitch: 0.95, dist: 950 };
+
+      const hemi = new T.HemisphereLight(0xeaf6ff, 0x9dbb7d, 0.95);
+      this.scene3d.add(hemi);
+      const sun = new T.DirectionalLight(0xfff3d6, 1.05);
+      sun.position.set(500, 700, 300);
+      sun.castShadow = true;
+      sun.shadow.mapSize.set(2048, 2048);
+      const sc = sun.shadow.camera;
+      sc.left = -900; sc.right = 900; sc.top = 900; sc.bottom = -700; sc.far = 2600;
+      this.scene3d.add(sun);
+
+      this.buildWorld();
+
+      this._planeMeshes = new Map();
+      this._paxMeshes = new Map();
+      this._cartMeshes = new Map();
+      this._dragLine = null;
+      this._hlMesh = null;
+      this._hlBase = 0xffffff;
+      this._raycaster = new T.Raycaster();
+      this._groundPlane = new T.Plane(new T.Vector3(0, 1, 0), 0);
+      this._lastBuf = { w: 0, h: 0 };
+      this.addLog('3D view loaded. Drag to orbit, right-drag/shift-drag to pan, wheel to zoom.', 'good');
+    }
+
+    buildWorld() {
+      const T = THREE;
+      const s = this.scene3d;
+      const w = this.world;
+      const M = (c) => new T.MeshLambertMaterial({ color: c });
+      const box = (bw, bh, bd, x, y, z, mat, cast = true, recv = true) => {
+        const m = new T.Mesh(new T.BoxGeometry(bw, bh, bd), mat);
+        m.position.set(x, y, z);
+        m.castShadow = cast;
+        m.receiveShadow = recv;
+        s.add(m);
+        return m;
+      };
+
+      // Ground + service road
+      const ground = new T.Mesh(new T.PlaneGeometry(2600, 2000), M(0xa8c884));
+      ground.rotation.x = -Math.PI / 2;
+      ground.position.set(560, 0, 380);
+      ground.receiveShadow = true;
+      s.add(ground);
+      box(1120, 0.4, 30, 560, 0.2, 705, M(0x8d959e), false, true);
+
+      // Runway
+      const rw = w.runway;
+      this._runwayMat = M(0x575e67);
+      this._runwayPadMesh = box(rw.w, 1.2, rw.h, rw.x + rw.w / 2, 0.6, rw.y + rw.h / 2, this._runwayMat, false, true);
+      const wm = M(0xf5f7f9);
+      box(rw.w - 16, 0.3, 2.5, rw.x + rw.w / 2, 1.35, rw.y + 7, wm, false, false);
+      box(rw.w - 16, 0.3, 2.5, rw.x + rw.w / 2, 1.35, rw.y + rw.h - 7, wm, false, false);
+      for (let i = 0; i < 6; i++) {
+        box(24, 0.3, 5, rw.x + 28, 1.35, rw.y + 14 + i * 8, wm, false, false);
+        box(24, 0.3, 5, rw.x + rw.w - 28, 1.35, rw.y + 14 + i * 8, wm, false, false);
+      }
+      for (let x = rw.x + 130; x < rw.x + rw.w - 130; x += 36) {
+        box(20, 0.3, 3.5, x + 10, 1.35, rw.y + rw.h / 2, wm, false, false);
+      }
+      const lightMat = new T.MeshBasicMaterial({ color: 0x58d68d });
+      for (let x = rw.x + 20; x < rw.x + rw.w - 10; x += 56) {
+        for (const z of [rw.y + 2, rw.y + rw.h - 2]) {
+          const l = new T.Mesh(new T.SphereGeometry(1.6, 6, 6), lightMat);
+          l.position.set(x, 1.8, z);
+          s.add(l);
+        }
+      }
+      // Runway designators painted on the surface
+      const n09 = this._makeGroundLabel('09', 34);
+      n09.position.set(rw.x + 60, 1.5, rw.y + rw.h / 2);
+      s.add(n09);
+      const n27 = this._makeGroundLabel('27', 34);
+      n27.position.set(rw.x + rw.w - 60, 1.5, rw.y + rw.h / 2);
+      s.add(n27);
+
+      // Taxiways (asphalt slabs + yellow centreline strips + edge lights)
+      // All pavement tops sit at y=1.2 so nothing intersects.
+      const tw = w.taxiway;
+      const asphalt = M(0x7f8792);
+      const cline = M(0xffd44d);
+      box(30, 1.2, 140, tw.runwayExitRight.x, 0.6, 230, asphalt, false, true);
+      box(600, 1.2, 30, (tw.apronLeft.x + tw.apronRight.x) / 2, 0.65, tw.apronLeft.y, asphalt, false, true);
+      box(30, 1.2, 140, tw.runwayExitLeft.x, 0.6, 230, asphalt, false, true);
+      box(20, 1.2, 70, tw.holdShort.x, 0.6, 265, asphalt, false, true);
+      box(560, 0.3, 2.5, 560, 1.1, tw.apronLeft.y, cline, false, false);
+      box(2.5, 0.3, 110, tw.runwayExitRight.x, 1.1, 225, cline, false, false);
+      box(2.5, 0.3, 110, tw.runwayExitLeft.x, 1.1, 225, cline, false, false);
+      box(2.5, 0.3, 60, tw.holdShort.x, 1.1, 265, cline, false, false);
+      for (let x = tw.apronLeft.x + 20; x < tw.apronRight.x - 10; x += 46) {
+        for (const z of [tw.apronLeft.y - 18, tw.apronLeft.y + 18]) {
+          const l = new T.Mesh(new T.SphereGeometry(1.5, 6, 6), lightMat);
+          l.position.set(x, 1.6, z);
+          s.add(l);
+        }
+      }
+      for (let z = 176; z < 296; z += 40) {
+        for (const x of [tw.runwayExitRight.x - 18, tw.runwayExitRight.x + 18, tw.runwayExitLeft.x - 18, tw.runwayExitLeft.x + 18]) {
+          const l = new T.Mesh(new T.SphereGeometry(1.5, 6, 6), lightMat);
+          l.position.set(x, 1.6, z);
+          s.add(l);
+        }
+      }
+
+      // Apron slab under the gates and the holding area (one flush surface)
+      box(550, 1.2, 125, 555, 0.6, 382.5, M(0xc9ced6), false, true);
+
+      // Holding pad: outline strips only (no slab, so it can't clip the apron)
+      const pad = w.taxiway.holdingPad;
+      const padL = pad.x - 20, padR = pad.x + (pad.max - 1) * pad.spacing + 20;
+      const padT = pad.y - 26, padB = pad.y + 26;
+      const border = M(0xd9b96a);
+      box(padR - padL, 0.2, 3, (padL + padR) / 2, 1.3, padT + 1.5, border, false, false);
+      box(padR - padL, 0.2, 3, (padL + padR) / 2, 1.3, padB - 1.5, border, false, false);
+      box(3, 0.2, padB - padT, padL + 1.5, 1.3, pad.y, border, false, false);
+      box(3, 0.2, padB - padT, padR - 1.5, 1.3, pad.y, border, false, false);
+      // Terminal (open-top so the interior is visible from above)
+      const t = w.terminal;
+      box(t.w, 1.2, t.h, t.x + t.w / 2, 0.6, t.y + t.h / 2, M(0xf1e9d7), false, true);
+      box(t.w, 26, 3, t.x + t.w / 2, 13, t.y + 1.5, M(0xf1e9d7));                    // north wall
+      box(t.w, 22, 3, t.x + t.w / 2, 11, t.y + t.h - 1.5, M(0xbcd9f2));              // south glass
+      box(3, 26, t.h, t.x + 1.5, 13, t.y + t.h / 2, M(0xf1e9d7));                    // west wall
+      box(3, 26, t.h, t.x + t.w - 1.5, 13, t.y + t.h / 2, M(0xf1e9d7));              // east wall
+      box(t.w, 8, 10, t.x + t.w / 2, 27, t.y + 3, M(0x47536b), false, false);        // roof band N
+      box(t.w, 8, 10, t.x + t.w / 2, 27, t.y + t.h - 3, M(0x47536b), false, false);  // roof band S
+      box(10, 8, t.h, t.x + 3, 27, t.y + t.h / 2, M(0x47536b), false, false);        // roof band W
+      box(10, 8, t.h, t.x + t.w - 3, 27, t.y + t.h / 2, M(0x47536b), false, false);  // roof band E
+      const termLabel = this._makeLabelSprite('TERMINAL');
+      termLabel.position.set(t.x + 90, 40, t.y + 6);
+      s.add(termLabel);
+
+      // Baggage depot room (inside terminal, top-left)
+      const bx = t.x + 24, by = t.y + 40, bw = 104, bh = 58;
+      box(bw, 0.3, bh, bx + bw / 2, 1.35, by + bh / 2, M(0xead9b8), false, true);
+      box(bw - 20, 4, 12, bx + bw / 2, 3.4, by + 30, M(0x5a5f6a), false, false);
+      const bagLabel = this._makeLabelSprite('BAGGAGE DEPOT', { font: 'bold 20px sans-serif' });
+      bagLabel.position.set(bx + bw / 2, 7, by + bh / 2);
+      s.add(bagLabel);
+
+      // Security hall with desks (desk count follows hired officers)
+      const sec = w.security;
+      box(sec.w + 12, 0.3, sec.h + 16, sec.x - 6 + (sec.w + 12) / 2, 1.35, sec.y - 8 + (sec.h + 16) / 2, M(0xfdfbf5), false, true);
+      this._securityDesks = [];
+      for (let i = 0; i < 5; i++) {
+        const desk = box(16, 9, 30, sec.x + 14 + i * 24 + 8, 5.7, sec.y + 41, M(0xd7cdb8), true, false);
+        const tray = box(10, 2, 8, sec.x + 14 + i * 24 + 8, 11.2, sec.y + 37, M(0x8fb7d9), false, false);
+        tray.visible = false;
+        this._securityDesks.push({ desk, tray });
+      }
+      const secLabel = this._makeLabelSprite('SECURITY', { font: 'bold 20px sans-serif' });
+      secLabel.position.set(sec.x + 70, 7, sec.y + 2);
+      s.add(secLabel);
+
+      // Entrance
+      const e = w.entrance;
+      box(84, 3, 24, e.x, 2.7, e.y, M(0x4a90d9), false, true);
+      const entLabel = this._makeLabelSprite('ENTRANCE', { font: 'bold 20px sans-serif' });
+      entLabel.position.set(e.x, 6, e.y + 16);
+      s.add(entLabel);
+
+      // Shops
+      for (const shop of w.shops) {
+        if (!shop.unlocked) {
+          box(shop.w, 0.3, shop.h, shop.x + shop.w / 2, 1.35, shop.y + shop.h / 2, M(0xe3ded2), false, true);
+          const lbl = this._makeLabelSprite(shop.name + ' · slot', { font: 'bold 22px sans-serif' });
+          lbl.position.set(shop.x + shop.w / 2, 7, shop.y + shop.h / 2);
+          s.add(lbl);
+        } else {
+          box(shop.w, 0.3, shop.h, shop.x + shop.w / 2, 1.35, shop.y + shop.h / 2, M(0xe8b877), false, true);
+          box(shop.w - 36, 4, 12, shop.x + shop.w / 2, 5.2, shop.y + 44, M(0xa9743c), false, false);
+          box(shop.w, 3, 10, shop.x + shop.w / 2, 3.6, shop.y + 5, M(0xe2574c), false, false);
+          const lbl = this._makeLabelSprite(shop.name, { font: 'bold 24px sans-serif' });
+          lbl.position.set(shop.x + shop.w / 2, 9, shop.y + shop.h / 2);
+          s.add(lbl);
+        }
+      }
+
+      // Gate stands + locked-gate props + per-gate ground kit
+      const coneMat = M(0xff8c42);
+      for (const gate of w.gates) {
+        const gx = gate.x + gate.w / 2, gz = gate.y + gate.h / 2;
+        const padMesh = box(gate.w, 1.2, gate.h, gx, 0.7, gz, M(gate.unlocked ? 0xd4d9e0 : 0xcfd4da), false, true);
+        gate._pad = padMesh;
+        if (!gate.unlocked) {
+          for (const [cx, cz] of [[gate.x + 12, gate.y + 12], [gate.x + gate.w - 12, gate.y + 12], [gate.x + 12, gate.y + gate.h - 12], [gate.x + gate.w - 12, gate.y + gate.h - 12]]) {
+            const cone = new T.Mesh(new T.ConeGeometry(4, 9, 8), coneMat);
+            cone.position.set(cx, 5.8, cz);
+            cone.castShadow = true;
+            s.add(cone);
+          }
+          const ex = box(24, 10, 12, gx - 10, 6, gz + 12, M(0xf2b234));
+          box(4, 12, 4, gx + 6, 12, gz + 4, M(0xf2b234));
+          ex.castShadow = true;
+          const gLbl = this._makeLabelSprite(gate.name + ' · Locked', { font: 'bold 18px sans-serif' });
+          gLbl.position.set(gx, 9, gz);
+          s.add(gLbl);
+          gate._label = gLbl;
+          gate._labelText = gate.name + ' · Locked';
+        } else {
+          const gLbl = this._makeLabelSprite(gate.name + ' · Available');
+          gLbl.position.set(gx, 9, gz);
+          s.add(gLbl);
+          gate._label = gLbl;
+          gate._labelText = gate.name + ' · Available';
+          // Ground kit: bowser, cart, stairs (visible while servicing)
+          const kit = new T.Group();
+          const bowser = new T.Mesh(new T.BoxGeometry(26, 10, 12), M(0xc9ced6));
+          bowser.position.set(gate.x - 18, 5, gate.y + 16);
+          bowser.castShadow = true;
+          const tank = new T.Mesh(new T.BoxGeometry(12, 10, 12), M(0xf2b234));
+          tank.position.set(gate.x + 4, 5, gate.y + 16);
+          tank.castShadow = true;
+          const cart = new T.Mesh(new T.BoxGeometry(20, 10, 13), M(0x6c8db8));
+          cart.position.set(gate.x + gate.w + 18, 5, gate.y + 12);
+          cart.castShadow = true;
+          const stairs = new T.Mesh(new T.BoxGeometry(8, 14, 8), M(0xc9a227));
+          stairs.position.set(gx + 16, 7, gate.y - 12);
+          stairs.castShadow = true;
+          kit.add(bowser, tank, cart, stairs);
+          kit.position.y = 1.2; // rest the ground kit on the apron surface
+          kit.visible = false;
+          s.add(kit);
+          gate._kit = kit;
+        }
+      }
+
+      // Fire / rescue hall (open front so the truck is visible)
+      const fs = w.fireStation;
+      box(fs.w, 0.8, fs.h, fs.x + fs.w / 2, 1.1, fs.y + fs.h / 2, M(0x8d6a6a), false, true);
+      box(3, 22, fs.h, fs.x + 1.5, 11, fs.y + fs.h / 2, M(0xd9534f));
+      box(3, 22, fs.h, fs.x + fs.w - 1.5, 11, fs.y + fs.h / 2, M(0xd9534f));
+      box(fs.w, 22, 3, fs.x + fs.w / 2, 11, fs.y + 1.5, M(0xd9534f));
+      box(fs.w, 6, 8, fs.x + fs.w / 2, 25, fs.y + 3, M(0x7a2e2b), false, false);
+      const fireLbl = this._makeLabelSprite('FIRE / RESCUE', { font: 'bold 18px sans-serif' });
+      fireLbl.position.set(fs.x + fs.w / 2, 8, fs.y - 8);
+      s.add(fireLbl);
+      this._fireTruck = box(56, 14, 22, fs.x + fs.w / 2, 8, fs.y + fs.h / 2, M(0xe04b4b));
+      this._fireTruck.visible = fs.hasTruck;
+
+      // Decorative trees (two-tier crowns so they read as trees, not blobs)
+      const trees = [
+        [30, 60], [70, 120], [28, 210], [66, 300], [24, 420], [62, 520], [30, 630],
+        [160, 60], [420, 40], [700, 45], [980, 60], [1080, 120], [1090, 320],
+        [1092, 470], [1060, 620], [950, 40]
+      ];
+      for (const [tx, ty] of trees) {
+        const trunk = new T.Mesh(new T.CylinderGeometry(2.6, 3.4, 12, 6), M(0x8a6a48));
+        trunk.position.set(tx, 6, ty);
+        trunk.castShadow = true;
+        s.add(trunk);
+        const crown1 = new T.Mesh(new T.ConeGeometry(13, 18, 8), M(0x5e8f4e));
+        crown1.position.set(tx, 20, ty);
+        crown1.castShadow = true;
+        s.add(crown1);
+        const crown2 = new T.Mesh(new T.ConeGeometry(9, 14, 8), M(0x74a75f));
+        crown2.position.set(tx, 31, ty);
+        crown2.castShadow = true;
+        s.add(crown2);
+      }
+
+      // Cars on the service road (animated in syncDynamic)
+      this._cars = [];
+      const carDefs = [[60, 0xe2574c, 1], [420, 0x4a90d9, -1], [760, 0xf2b234, 1], [1020, 0x67d5d2, -1]];
+      for (const [cx, col, dir] of carDefs) {
+        const g = new T.Group();
+        const body = new T.Mesh(new T.BoxGeometry(34, 9, 13), M(col));
+        body.position.y = 5.5;
+        body.castShadow = true;
+        const cabin = new T.Mesh(new T.BoxGeometry(16, 6, 11), M(0xf5f2e8));
+        cabin.position.set(-2, 12, 0);
+        // axles + wheels
+        const wheelMat = M(0x3a3f45);
+        for (const wx of [-11, 11]) {
+          for (const wz of [-6.5, 6.5]) {
+            const wheel = new T.Mesh(new T.CylinderGeometry(2.6, 2.6, 2.4, 8), wheelMat);
+            wheel.rotation.x = Math.PI / 2;
+            wheel.position.set(wx, 2.6, wz);
+            g.add(wheel);
+          }
+        }
+        g.add(body, cabin);
+        g.position.set(cx, 0.4, dir > 0 ? 699 : 711);
+        g.rotation.y = dir > 0 ? 0 : Math.PI;
+        s.add(g);
+        this._cars.push({ g, speed: 12 + Math.random() * 8, dir });
+      }
+    }
+
+    _makeLabelSprite(text, opts = {}) {
+      const T = THREE;
+      const font = opts.font || 'bold 30px sans-serif';
+      const pad = opts.pad || 14;
+      const c = document.createElement('canvas');
+      const g = c.getContext('2d');
+      g.font = font;
+      c.width = Math.ceil(g.measureText(text).width) + pad * 2;
+      c.height = opts.h || 48;
+      g.font = font;
+      if (opts.bg !== null) {
+        g.fillStyle = opts.bg || 'rgba(30,40,55,0.85)';
+        g.fillRect(0, 0, c.width, c.height);
+      }
+      g.fillStyle = opts.fg || '#f5f2e8';
+      g.textBaseline = 'middle';
+      g.fillText(text, pad, c.height / 2);
+      const tex = new T.CanvasTexture(c);
+      tex.minFilter = T.LinearFilter;
+      // depthTest:false keeps billboard labels from clipping into geometry
+      // while the camera orbits (classic floating-UI-label behaviour).
+      const spr = new T.Sprite(new T.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }));
+      spr.renderOrder = 999;
+      const k = opts.scale || 0.24;
+      spr.scale.set(c.width * k, c.height * k, 1);
+      return spr;
+    }
+
+    _updateLabel(spr, text, opts = {}) {
+      const ns = this._makeLabelSprite(text, opts);
+      const old = spr.material.map;
+      spr.material.map = ns.material.map;
+      spr.scale.copy(ns.scale);
+      ns.material.dispose();
+      if (old) old.dispose();
+    }
+
+    _makeGroundLabel(text, wWorld) {
+      const T = THREE;
+      const c = document.createElement('canvas');
+      c.width = 128; c.height = 128;
+      const g = c.getContext('2d');
+      g.fillStyle = '#f5f7f9';
+      g.font = 'bold 84px sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(text, 64, 68);
+      const tex = new T.CanvasTexture(c);
+      const mesh = new T.Mesh(
+        new T.PlaneGeometry(wWorld, wWorld),
+        new T.MeshBasicMaterial({ map: tex, transparent: true })
+      );
+      mesh.rotation.x = -Math.PI / 2;
+      return mesh;
+    }
+
+    _buildPlaneMesh(livery, flightNo) {
+      const T = THREE;
+      // Outer group carries position + yaw; inner group carries pitch so the
+      // plane can be tilted nose-down/up during descent/climb without affecting
+      // its heading.
+      const outer = new T.Group();
+      const inner = new T.Group();
+      outer.add(inner);
+      outer.userData.pitchGroup = inner;
+      const white = new T.MeshLambertMaterial({ color: 0xfbfcfd });
+      const liv = new T.MeshLambertMaterial({ color: livery });
+      const gray = new T.MeshLambertMaterial({ color: 0xaeb6bf });
+      const add = (geo, mat, x, y, z) => {
+        const m = new T.Mesh(geo, mat);
+        m.position.set(x, y, z);
+        m.castShadow = true;
+        inner.add(m);
+        return m;
+      };
+      const fus = add(new T.CylinderGeometry(5, 5, 26, 10), white, 0, 0, 0);
+      fus.rotation.z = Math.PI / 2;
+      add(new T.SphereGeometry(5, 10, 8), white, 13, 0, 0);
+      add(new T.SphereGeometry(5, 10, 8), white, -13, 0, 0);
+      add(new T.BoxGeometry(26, 1.6, 2), liv, 0, -3.6, 0);
+      add(new T.BoxGeometry(13, 1.2, 30), gray, 1, 1, 0);
+      add(new T.BoxGeometry(4, 3, 1), liv, -4, 2.5, 15);
+      add(new T.BoxGeometry(4, 3, 1), liv, -4, 2.5, -15);
+      add(new T.BoxGeometry(7, 1, 11), gray, -15, 1, 0);
+      add(new T.BoxGeometry(6, 10, 1.6), liv, -15, 7, 0);
+      for (const zz of [8.5, -8.5]) {
+        const en = add(new T.CylinderGeometry(2.2, 2.2, 6, 8), gray, 3, -2, zz);
+        en.rotation.z = Math.PI / 2;
+      }
+      add(new T.SphereGeometry(2.6, 8, 6), new T.MeshLambertMaterial({ color: 0x2e3a4a }), 14.5, 1, 0);
+      // Landing gear
+      for (const [gx, gz] of [[8, 0], [-10, 4.5], [-10, -4.5]]) {
+        add(new T.CylinderGeometry(0.7, 0.7, 3.2, 6), gray, gx, -5.4, gz);
+        const wheel = add(new T.CylinderGeometry(1.4, 1.4, 1.2, 8), gray, gx, -7.2, gz);
+        wheel.rotation.x = Math.PI / 2;
+      }
+      // Engine smoke puffs (visible while emergencySmoke is set)
+      const smoke = new T.Group();
+      const puffs = [];
+      for (let i = 0; i < 4; i++) {
+        const puff = new T.Mesh(
+          new T.SphereGeometry(2.2 + i * 1.3, 6, 6),
+          new T.MeshBasicMaterial({ color: 0x6e6e6e, transparent: true, opacity: 0.35, depthWrite: false })
+        );
+        puff.visible = false;
+        smoke.add(puff);
+        puffs.push(puff);
+      }
+      smoke.visible = false;
+      outer.add(smoke);
+      outer.userData.smoke = { group: smoke, puffs };
+      const label = this._makeLabelSprite(flightNo);
+      label.position.set(0, 20, 0);
+      outer.add(label);
+      return outer;
+    }
+
+    syncDynamic() {
+      const T = THREE;
+      const s = this.scene3d;
+      if (!s) return;
+
+      // Runway tint during emergencies
+      const em = this.world.runway.emergency;
+      this._runwayMat.color.setHex(em ? 0x8a3a3a : 0x575e67);
+      if (this._fireTruck) this._fireTruck.visible = this.world.fireStation.hasTruck;
+
+      // Security desks follow hired officers
+      const officers = this.world.staff.securityOfficers;
+      for (let i = 0; i < this._securityDesks.length; i++) {
+        this._securityDesks[i].desk.visible = i < officers;
+        this._securityDesks[i].tray.visible = i < officers;
+      }
+
+      // Gate labels + service kits
+      for (const gate of this.world.gates) {
+        const occ = !!gate.flightId;
+        const flight = occ ? this.flights.find(f => f.id === gate.flightId) : null;
+        const servicing = !!(flight && flight.state === FlightState.AT_GATE);
+        if (gate._kit) gate._kit.visible = servicing;
+        const status = !gate.unlocked ? 'Locked' : (occ ? 'Occupied' : 'Available');
+        const txt = gate.name + ' · ' + status;
+        if (gate._label && gate._labelText !== txt) {
+          this._updateLabel(gate._label, txt);
+          gate._labelText = txt;
+        }
+      }
+
+      // Planes
+      const alive = new Set();
+      for (const f of this.flights) {
+        if (!f.visible || f.state === FlightState.DEPARTED || f.state === FlightState.EXPIRED || f.state === FlightState.OFFER) continue;
+        alive.add(f.id);
+        let g = this._planeMeshes.get(f.id);
+        if (!g) {
+          g = this._buildPlaneMesh(this.flightColor(f), f.flightNo);
+          this._planeMeshes.set(f.id, g);
+          s.add(g);
+        }
+        // Altitude profile: circle high, descend through the landing roll,
+        // sit on the ground at the gate, then climb away on takeoff.
+        // Ground offset: pavement tops sit at y=1.2 and the gear extends 8.6
+        // below the fuselage centre, so the wheels rest exactly on the surface
+        // (prevents clipping into pads/apron while orbiting the camera).
+        const groundY = 9.8;
+        let alt = groundY;
+        let pitch = 0;
+        if (f.state === FlightState.APPROACHING || f.state === FlightState.GO_AROUND) {
+          alt = CONFIG.approachAltitude;
+          pitch = 0.06;
+        } else if (f.state === FlightState.LANDING) {
+          const t = clamp(f.stateTime / CONFIG.landingTime, 0, 1);
+          const a = Math.pow(1 - t, 1.6);
+          alt = groundY + (CONFIG.approachAltitude - groundY) * a;
+          pitch = -0.3 * a;
+        } else if (f.state === FlightState.TAKEOFF) {
+          const t = clamp(f.stateTime / CONFIG.takeoffTime, 0, 1);
+          const a = Math.pow(t, 1.5);
+          alt = groundY + (CONFIG.approachAltitude - groundY) * a;
+          pitch = 0.32 * Math.min(1, t * 2.5);
+        }
+        g.position.set(f.pos.x, alt, f.pos.y);
+        g.rotation.y = -this.flightAngle(f);
+        if (g.userData.pitchGroup) g.userData.pitchGroup.rotation.z = pitch;
+
+        // Animate smoke puffs trailing behind the plane while it has issues.
+        const smk = g.userData.smoke;
+        if (smk) {
+          smk.group.visible = !!f.emergencySmoke;
+          if (f.emergencySmoke) {
+            const t0 = this.gameTime * 2;
+            smk.puffs.forEach((puff, i) => {
+              const ph = (t0 + i * 0.8) % 2.4;
+              puff.visible = true;
+              puff.position.set(-15 - ph * 10, 7 + ph * 6, Math.sin(t0 + i * 2) * 2);
+              puff.material.opacity = 0.35 * (1 - ph / 2.4);
+              const sc = 1 + ph * 0.9;
+              puff.scale.set(sc, sc, sc);
+            });
+          }
+        }
+      }
+      for (const [id, g] of [...this._planeMeshes]) {
+        if (!alive.has(id)) {
+          s.remove(g);
+          this._planeMeshes.delete(id);
+        }
+      }
+
+      // Passengers
+      for (const p of this.passengers) {
+        let g = this._paxMeshes.get(p.id);
+        if (!g) {
+          g = new T.Group();
+          const col = p.state === 'shopping' ? 0xf2b24a : (p.state === 'screening' ? 0xa9d4ff : 0xf5f2e8);
+          const body = new T.Mesh(new T.CylinderGeometry(1.6, 1.9, 5, 6), new T.MeshLambertMaterial({ color: col }));
+          body.position.y = 2.5;
+          body.castShadow = true;
+          const head = new T.Mesh(new T.SphereGeometry(1.7, 6, 6), new T.MeshLambertMaterial({ color: 0xe8c9a8 }));
+          head.position.y = 6.2;
+          g.add(body, head);
+          this._paxMeshes.set(p.id, g);
+          s.add(g);
+        }
+        g.position.set(p.pos.x, 1.2, p.pos.y);
+      }
+      for (const [id, g] of [...this._paxMeshes]) {
+        if (!this.passengers.some(p => p.id === id)) {
+          s.remove(g);
+          this._paxMeshes.delete(id);
+        }
+      }
+
+      // Baggage carts
+      for (const c of this.carts) {
+        let g = this._cartMeshes.get(c.id);
+        if (!g) {
+          g = new T.Group();
+          const body = new T.Mesh(new T.BoxGeometry(14, 6, 10), new T.MeshLambertMaterial({ color: 0x6c8db8 }));
+          body.position.y = 3;
+          body.castShadow = true;
+          const lid = new T.Mesh(new T.BoxGeometry(10, 2, 8), new T.MeshLambertMaterial({ color: 0xf5f2e8 }));
+          lid.position.y = 7;
+          g.add(body, lid);
+          this._cartMeshes.set(c.id, g);
+          s.add(g);
+        }
+        g.position.set(c.pos.x, 1.2, c.pos.y);
+      }
+      for (const [id, g] of [...this._cartMeshes]) {
+        if (!this.carts.some(c => c.id === id)) {
+          s.remove(g);
+          this._cartMeshes.delete(id);
+        }
+      }
+
+      this.drawDragTrail();
+
+      // Drive the road cars slowly along the service road (wrap at the edges).
+      const now = performance.now();
+      const dt = this._lastSyncTs ? Math.min(0.1, (now - this._lastSyncTs) / 1000) : 0;
+      this._lastSyncTs = now;
+      if (this._cars) {
+        for (const car of this._cars) {
+          car.g.position.x += car.speed * car.dir * dt;
+          if (car.dir > 0 && car.g.position.x > 1200) car.g.position.x = -80;
+          if (car.dir < 0 && car.g.position.x < -80) car.g.position.x = 1200;
+        }
+      }
+
+      this._updateCamera3D();
+    }
+
+    _updateCamera3D() {
+      const o = this.orbit;
+      this.cam3d.position.set(
+        o.target.x + o.dist * Math.cos(o.pitch) * Math.sin(o.yaw),
+        o.dist * Math.sin(o.pitch),
+        o.target.z + o.dist * Math.cos(o.pitch) * Math.cos(o.yaw)
+      );
+      this.cam3d.lookAt(o.target);
+    }
+
+    setZoom(zoom) {
+      if (!this.renderer3d) return;
+      const dist = clamp(950 / clamp(zoom, 0.6, 4.3), 220, 1600);
+      this.orbit.dist = dist;
+      this.camera.zoom = 950 / dist;
       this.syncZoomUI();
     }
 
@@ -2251,691 +2809,12 @@
       const btnIn = document.getElementById('btnZoomIn');
       const btnOut = document.getElementById('btnZoomOut');
       const btnFit = document.getElementById('btnZoomFit');
-      if (btnIn) btnIn.disabled = this.camera.zoom >= 4;
-      if (btnOut) btnOut.disabled = this.camera.zoom <= 1;
-      if (btnFit) btnFit.classList.toggle('active', this.camera.zoom === 1);
+      if (btnIn) btnIn.disabled = (this.camera.zoom || 1) >= 4;
+      if (btnOut) btnOut.disabled = (this.camera.zoom || 1) <= 1;
+      if (btnFit) btnFit.classList.toggle('active', Math.abs((this.camera.zoom || 1) - 1) < 0.01);
     }
 
-    drawGround(ctx) {
-      const W = this.canvas.width;
-      const H = this.canvas.height;
-      // Warm grass base
-      ctx.fillStyle = '#a8c884';
-      ctx.fillRect(0, 0, W, H);
-      // Mowing stripes
-      ctx.fillStyle = 'rgba(255,255,255,0.05)';
-      for (let y = 0; y < H; y += 44) ctx.fillRect(0, y, W, 22);
 
-      // Perimeter fence around the airfield
-      ctx.save();
-      ctx.strokeStyle = '#5d6570';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([10, 5]);
-      ctx.strokeRect(134, 20, W - 158, 646);
-      ctx.setLineDash([]);
-      ctx.fillStyle = '#5d6570';
-      for (let x = 134; x <= W - 24; x += 48) {
-        ctx.fillRect(x, 18, 3, 6);
-        ctx.fillRect(x, 662, 3, 6);
-      }
-      for (let y = 20; y <= 666; y += 48) {
-        ctx.fillRect(132, y, 6, 3);
-        ctx.fillRect(W - 30, y, 6, 3);
-      }
-      ctx.restore();
-
-      // Decorative trees (deterministic layout, kept off the pavement)
-      const trees = [
-        [30, 60], [70, 120], [28, 210], [66, 300], [24, 420], [62, 520], [30, 630],
-        [160, 60], [420, 40], [700, 45], [980, 60], [1080, 120], [1090, 320],
-        [1092, 470], [1060, 620], [950, 40], [250, 1050], [560, 1000]
-      ];
-      for (const [tx, ty] of trees) {
-        if (ty > 720) continue;
-        ctx.fillStyle = '#4f7d40';
-        ctx.beginPath(); ctx.arc(tx, ty, 13, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#639750';
-        ctx.beginPath(); ctx.arc(tx - 3, ty - 3, 8, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#79ab5e';
-        ctx.beginPath(); ctx.arc(tx - 5, ty - 5, 4, 0, Math.PI * 2); ctx.fill();
-      }
-
-      // Service road along the bottom with crosswalk and cars
-      ctx.fillStyle = '#8d959e';
-      ctx.fillRect(0, 690, W, 30);
-      ctx.strokeStyle = '#f5f2e8';
-      ctx.lineWidth = 3;
-      ctx.setLineDash([16, 12]);
-      ctx.beginPath(); ctx.moveTo(0, 705); ctx.lineTo(W, 705); ctx.stroke();
-      ctx.setLineDash([]);
-      // Crosswalk in front of the terminal entrance
-      ctx.fillStyle = '#f5f2e8';
-      for (let i = 0; i < 6; i++) ctx.fillRect(528 + i * 14, 692, 8, 26);
-      // Cars
-      const cars = [[140, '#e2574c'], [640, '#4a90d9'], [900, '#f2b234']];
-      for (const [cx, color] of cars) {
-        roundRect(ctx, cx, 694, 34, 14, 5, true, false);
-        ctx.fillStyle = color; roundRect(ctx, cx, 694, 34, 14, 5, true, false);
-        ctx.fillStyle = 'rgba(255,255,255,0.75)';
-        roundRect(ctx, cx + 7, 696, 12, 9, 2, true, false);
-        ctx.fillStyle = '#3a3f45';
-        ctx.beginPath(); ctx.arc(cx + 8, 709, 3, 0, Math.PI * 2); ctx.fill();
-        ctx.beginPath(); ctx.arc(cx + 26, 709, 3, 0, Math.PI * 2); ctx.fill();
-      }
-    }
-
-    drawRunway(ctx) {
-      const rw = this.world.runway;
-      const cx = rw.y + rw.h / 2;
-
-      // Runway slab
-      ctx.fillStyle = '#575e67';
-      roundRect(ctx, rw.x, rw.y, rw.w, rw.h, 6, true, false);
-      // Slightly darker worn centre
-      ctx.fillStyle = 'rgba(0,0,0,0.08)';
-      ctx.fillRect(rw.x + 10, rw.y + 8, rw.w - 20, rw.h - 16);
-
-      // White edge lines
-      ctx.strokeStyle = '#f5f7f9';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(rw.x + 8, rw.y + 7);
-      ctx.lineTo(rw.x + rw.w - 8, rw.y + 7);
-      ctx.moveTo(rw.x + 8, rw.y + rw.h - 7);
-      ctx.lineTo(rw.x + rw.w - 8, rw.y + rw.h - 7);
-      ctx.stroke();
-
-      // Threshold "piano keys" at both ends
-      ctx.fillStyle = '#f5f7f9';
-      for (let i = 0; i < 6; i++) {
-        ctx.fillRect(rw.x + 16, rw.y + 12 + i * 8, 24, 5);
-        ctx.fillRect(rw.x + rw.w - 40, rw.y + 12 + i * 8, 24, 5);
-      }
-
-      // Touchdown aiming bars
-      for (let i = 0; i < 2; i++) {
-        ctx.fillRect(rw.x + 70 + i * 26, rw.y + 16, 18, rw.h - 32);
-        ctx.fillRect(rw.x + rw.w - 114 + i * 26, rw.y + 16, 18, rw.h - 32);
-      }
-
-      // Centre dashed line
-      ctx.strokeStyle = '#f5f7f9';
-      ctx.lineWidth = 4;
-      ctx.setLineDash([20, 16]);
-      ctx.beginPath();
-      ctx.moveTo(rw.x + 130, cx);
-      ctx.lineTo(rw.x + rw.w - 130, cx);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      // Yellow chevrons at both ends (displaced-threshold arrows)
-      ctx.strokeStyle = '#ffd44d';
-      ctx.lineWidth = 4;
-      ctx.lineJoin = 'round';
-      for (let i = 0; i < 4; i++) {
-        const bx = rw.x + 118 - i * 20;
-        ctx.beginPath();
-        ctx.moveTo(bx, rw.y + 8);
-        ctx.lineTo(bx - 14, cx);
-        ctx.lineTo(bx, rw.y + rw.h - 8);
-        ctx.stroke();
-        const bx2 = rw.x + rw.w - 118 + i * 20;
-        ctx.beginPath();
-        ctx.moveTo(bx2, rw.y + 8);
-        ctx.lineTo(bx2 + 14, cx);
-        ctx.lineTo(bx2, rw.y + rw.h - 8);
-        ctx.stroke();
-      }
-
-      // Runway designators
-      ctx.fillStyle = '#f5f7f9';
-      ctx.font = 'bold 18px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('09', rw.x + 60, cx + 6);
-      ctx.fillText('27', rw.x + rw.w - 60, cx + 6);
-      ctx.textAlign = 'start';
-
-      // Green edge lights
-      ctx.fillStyle = '#58d68d';
-      for (let x = rw.x + 20; x < rw.x + rw.w - 10; x += 56) {
-        ctx.beginPath(); ctx.arc(x, rw.y + 3, 2.4, 0, Math.PI * 2); ctx.fill();
-        ctx.beginPath(); ctx.arc(x, rw.y + rw.h - 3, 2.4, 0, Math.PI * 2); ctx.fill();
-      }
-
-      // Occupancy tint (red while in use; nothing when free)
-      if (rw.occupiedBy) {
-        ctx.fillStyle = 'rgba(214,69,69,0.14)';
-        roundRect(ctx, rw.x, rw.y, rw.w, rw.h, 6, true, false);
-        ctx.strokeStyle = 'rgba(214,69,69,0.8)';
-        ctx.lineWidth = 2;
-        ctx.setLineDash([8, 6]);
-        ctx.strokeRect(rw.x - 3, rw.y - 3, rw.w + 6, rw.h + 6);
-        ctx.setLineDash([]);
-      }
-
-      // Hold short marking (double yellow lines)
-      const hold = this.world.taxiway.holdShort;
-      ctx.strokeStyle = '#ffd44d';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(hold.x - 20, hold.y - 8);
-      ctx.lineTo(hold.x + 20, hold.y - 8);
-      ctx.moveTo(hold.x - 20, hold.y - 15);
-      ctx.lineTo(hold.x + 20, hold.y - 15);
-      ctx.stroke();
-      ctx.fillStyle = '#ffd44d';
-      ctx.font = 'bold 9px sans-serif';
-      ctx.fillText('HOLD', hold.x - 14, hold.y - 21);
-    }
-
-    drawTaxiways(ctx) {
-      const tw = this.world.taxiway;
-      const rw = this.world.runway;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-
-      // Asphalt taxi lanes
-      ctx.strokeStyle = '#7f8792';
-      ctx.lineWidth = 30;
-      ctx.beginPath();
-      // Right-side exit connector
-      ctx.moveTo(tw.runwayExitRight.x, tw.runwayExitRight.y);
-      ctx.lineTo(tw.midRight.x, tw.midRight.y);
-      // Apron cross taxiway
-      ctx.lineTo(tw.apronLeft.x, tw.apronLeft.y);
-      ctx.lineTo(tw.apronRight.x, tw.apronRight.y);
-      // Left-side exit connector (off-road at other runway end)
-      ctx.moveTo(tw.runwayExitLeft.x, tw.runwayExitLeft.y);
-      ctx.lineTo(tw.midLeft.x, tw.midLeft.y);
-      ctx.stroke();
-
-      // Hold short connector (right side, used for departures)
-      ctx.strokeStyle = '#7f8792';
-      ctx.lineWidth = 20;
-      ctx.beginPath();
-      ctx.moveTo(tw.holdShort.x, tw.midRight.y);
-      ctx.lineTo(tw.holdShort.x, rw.y + rw.h);
-      ctx.stroke();
-
-      // Solid yellow centreline
-      ctx.strokeStyle = '#ffd44d';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(tw.runwayExitRight.x, tw.runwayExitRight.y);
-      ctx.lineTo(tw.midRight.x, tw.midRight.y);
-      ctx.lineTo(tw.apronLeft.x + 12, tw.apronLeft.y);
-      ctx.moveTo(tw.midRight.x, tw.midRight.y);
-      ctx.lineTo(tw.apronRight.x - 12, tw.apronRight.y);
-      ctx.moveTo(tw.runwayExitLeft.x, tw.runwayExitLeft.y);
-      ctx.lineTo(tw.midLeft.x, tw.midLeft.y);
-      ctx.lineTo(tw.midRight.x - 14, tw.midRight.y);
-      ctx.moveTo(tw.holdShort.x, tw.midRight.y);
-      ctx.lineTo(tw.holdShort.x, rw.y + rw.h + 8);
-      ctx.stroke();
-
-      // Green edge lights along the taxi lanes
-      ctx.fillStyle = '#58d68d';
-      const light = (x, y) => { ctx.beginPath(); ctx.arc(x, y, 2.2, 0, Math.PI * 2); ctx.fill(); };
-      // Cross taxiway (top & bottom edges)
-      for (let x = tw.apronLeft.x + 20; x < tw.apronRight.x - 10; x += 46) {
-        light(x, tw.midRight.y - 18);
-        light(x, tw.midRight.y + 18);
-      }
-      // Vertical connectors
-      for (let y = tw.runwayExitRight.y + 16; y < tw.midRight.y - 12; y += 40) {
-        light(tw.runwayExitRight.x - 18, y);
-        light(tw.runwayExitRight.x + 18, y);
-        light(tw.runwayExitLeft.x - 18, y);
-        light(tw.runwayExitLeft.x + 18, y);
-      }
-    }
-
-    drawHoldingPad(ctx) {
-      const pad = this.world.taxiway.holdingPad;
-      const w = pad.max * pad.spacing;
-      // Dashed outline marking the off-taxiway holding pad.
-      ctx.save();
-      ctx.strokeStyle = 'rgba(246,211,122,0.85)';
-      ctx.fillStyle = 'rgba(111,159,95,0.15)';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([8, 6]);
-      ctx.beginPath();
-      ctx.rect(pad.x - 34, pad.y - 26, w + 8, 52);
-      ctx.fill();
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = '#f6d37a';
-      ctx.font = 'bold 11px sans-serif';
-      ctx.fillText('HOLDING PAD (off taxiway)', pad.x - 30, pad.y - 32);
-      // Slot marks
-      ctx.strokeStyle = 'rgba(246,211,122,0.4)';
-      ctx.lineWidth = 1.5;
-      for (let i = 0; i < pad.max; i++) {
-        const sx = pad.x + i * pad.spacing;
-        ctx.beginPath();
-        ctx.moveTo(sx - 24, pad.y - 18);
-        ctx.lineTo(sx - 24, pad.y + 18);
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
-
-    drawTerminal(ctx) {
-      const t = this.world.terminal;
-      // Building shell (cream with dark roof band)
-      ctx.fillStyle = '#f1e9d7';
-      roundRect(ctx, t.x, t.y, t.w, t.h, 10, true, false);
-      ctx.strokeStyle = '#3f4a5e';
-      ctx.lineWidth = 3;
-      roundRect(ctx, t.x, t.y, t.w, t.h, 10, false, true);
-      ctx.fillStyle = '#47536b';
-      roundRect(ctx, t.x, t.y, t.w, 30, 10, true, false);
-      ctx.fillRect(t.x, t.y + 20, t.w, 10);
-      ctx.fillStyle = '#f5f2e8';
-      ctx.font = 'bold 16px sans-serif';
-      ctx.fillText('TERMINAL', t.x + 18, t.y + 21);
-
-      // Glass front along the bottom of the building
-      ctx.fillStyle = '#bcd9f2';
-      for (let x = t.x + 22; x <= t.x + t.w - 46; x += 34) {
-        roundRect(ctx, x, t.y + t.h - 30, 24, 18, 3, true, false);
-        ctx.fillStyle = '#bcd9f2';
-      }
-      ctx.fillStyle = 'rgba(255,255,255,0.35)';
-      for (let x = t.x + 24; x <= t.x + t.w - 48; x += 34) {
-        ctx.fillRect(x, t.y + t.h - 28, 6, 14);
-      }
-
-      // Baggage depot room with conveyor belt (top-left corner, clear of security)
-      const bx = t.x + 24, by = t.y + 40, bw = 104, bh = 58;
-      ctx.fillStyle = '#ead9b8';
-      roundRect(ctx, bx, by, bw, bh, 6, true, false);
-      ctx.strokeStyle = '#b99a63';
-      ctx.lineWidth = 2;
-      roundRect(ctx, bx, by, bw, bh, 6, false, true);
-      ctx.fillStyle = '#7a5f36';
-      ctx.font = 'bold 10px sans-serif';
-      ctx.fillText('BAGGAGE DEPOT', bx + 8, by + 14);
-      // Conveyor belt with rollers
-      ctx.fillStyle = '#5a5f6a';
-      roundRect(ctx, bx + 10, by + 24, bw - 20, 12, 6, true, false);
-      ctx.fillStyle = '#8d959e';
-      for (let i = 0; i < 6; i++) {
-        ctx.beginPath();
-        ctx.arc(bx + 18 + i * ((bw - 36) / 5), by + 30, 3, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.fillStyle = '#7a5f36';
-      ctx.font = '10px sans-serif';
-      ctx.fillText(`Handlers: ${this.world.staff.baggageHandlers}`, bx + 10, by + 50);
-
-      // Security hall with checkpoint lanes
-      const s = this.world.security;
-      ctx.fillStyle = '#fdfbf5';
-      roundRect(ctx, s.x - 6, s.y - 8, s.w + 12, s.h + 16, 6, true, false);
-      ctx.strokeStyle = '#b9ab8e';
-      ctx.lineWidth = 2;
-      roundRect(ctx, s.x - 6, s.y - 8, s.w + 12, s.h + 16, 6, false, true);
-      ctx.fillStyle = '#3f4a5e';
-      ctx.font = 'bold 12px sans-serif';
-      ctx.fillText('SECURITY', s.x + 38, s.y + 10);
-      const officers = this.world.staff.securityOfficers;
-      for (let i = 0; i < Math.min(5, officers); i++) {
-        const lx = s.x + 14 + i * 24;
-        // Desk
-        ctx.fillStyle = '#d7cdb8';
-        ctx.fillRect(lx, s.y + 26, 16, 30);
-        // Tray / scanner
-        ctx.fillStyle = '#8fb7d9';
-        ctx.fillRect(lx + 3, s.y + 32, 10, 8);
-        // Posts
-        ctx.fillStyle = '#5d6570';
-        ctx.fillRect(lx, s.y + 22, 16, 4);
-        ctx.fillRect(lx, s.y + 54, 16, 4);
-      }
-      // Queue lane markers
-      ctx.strokeStyle = 'rgba(93,101,112,0.55)';
-      ctx.lineWidth = 1.5;
-      ctx.setLineDash([4, 4]);
-      ctx.strokeRect(s.x - 12, s.y + s.h + 10, 160, 26);
-      ctx.setLineDash([]);
-      ctx.fillStyle = '#5d6570';
-      ctx.font = '10px sans-serif';
-      ctx.fillText('Queue', s.x - 10, s.y + s.h + 50);
-
-      // Entrance pill
-      const e = this.world.entrance;
-      ctx.fillStyle = '#4a90d9';
-      roundRect(ctx, e.x - 42, e.y - 13, 84, 24, 12, true, false);
-      ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 11px sans-serif';
-      ctx.fillText('ENTRANCE', e.x - 30, e.y + 3);
-    }
-
-    drawShops(ctx) {
-      for (const shop of this.world.shops) {
-        if (!shop.unlocked) {
-          // Empty tenant slot with warning sign
-          ctx.fillStyle = '#e3ded2';
-          roundRect(ctx, shop.x, shop.y, shop.w, shop.h, 6, true, false);
-          ctx.strokeStyle = '#b9ab8e';
-          ctx.lineWidth = 2;
-          ctx.setLineDash([6, 5]);
-          roundRect(ctx, shop.x, shop.y, shop.w, shop.h, 6, false, true);
-          ctx.setLineDash([]);
-          ctx.fillStyle = '#8d959e';
-          ctx.font = 'bold 12px sans-serif';
-          ctx.fillText(shop.name, shop.x + 24, shop.y + 20);
-          ctx.font = '10px sans-serif';
-          ctx.fillText('Shop slot', shop.x + 28, shop.y + 58);
-          // Warning triangle
-          ctx.fillStyle = '#ff8c42';
-          ctx.beginPath();
-          ctx.moveTo(shop.x + shop.w / 2, shop.y + 30);
-          ctx.lineTo(shop.x + shop.w / 2 + 11, shop.y + 48);
-          ctx.lineTo(shop.x + shop.w / 2 - 11, shop.y + 48);
-          ctx.closePath();
-          ctx.fill();
-          ctx.fillStyle = '#ffffff';
-          ctx.font = 'bold 10px sans-serif';
-          ctx.fillText('!', shop.x + shop.w / 2 - 2, shop.y + 45);
-          continue;
-        }
-        // Open shop: warm wood interior with a service counter
-        ctx.fillStyle = '#e8b877';
-        roundRect(ctx, shop.x, shop.y, shop.w, shop.h, 6, true, false);
-        ctx.strokeStyle = '#a9743c';
-        ctx.lineWidth = 2.5;
-        roundRect(ctx, shop.x, shop.y, shop.w, shop.h, 6, false, true);
-        // Counter
-        ctx.fillStyle = '#a9743c';
-        roundRect(ctx, shop.x + 16, shop.y + 30, shop.w - 32, 16, 3, true, false);
-        ctx.fillStyle = '#f7e7c9';
-        roundRect(ctx, shop.x + 20, shop.y + 32, shop.w - 40, 12, 2, true, false);
-        // Awning stripes across the top
-        for (let i = 0; i < 5; i++) {
-          ctx.fillStyle = i % 2 === 0 ? '#e2574c' : '#f5f2e8';
-          ctx.fillRect(shop.x + 8 + i * ((shop.w - 16) / 5), shop.y + 6, (shop.w - 16) / 5, 8);
-        }
-        ctx.fillStyle = '#5d3f1e';
-        ctx.font = 'bold 12px sans-serif';
-        ctx.fillText(shop.name, shop.x + 22, shop.y + 24);
-      }
-    }
-
-    drawGates(ctx) {
-      for (const gate of this.world.gates) {
-        const gc = this.gateCenter(gate);
-        if (!gate.unlocked) {
-          // Locked stand: pale concrete + construction cones + small excavator
-          ctx.fillStyle = '#cfd4da';
-          roundRect(ctx, gate.x, gate.y, gate.w, gate.h, 8, true, false);
-          ctx.strokeStyle = '#9aa3ae';
-          ctx.lineWidth = 2;
-          ctx.setLineDash([6, 5]);
-          roundRect(ctx, gate.x, gate.y, gate.w, gate.h, 8, false, true);
-          ctx.setLineDash([]);
-          ctx.fillStyle = '#3f4a5e';
-          ctx.font = 'bold 13px sans-serif';
-          ctx.fillText(gate.name, gate.x + 32, gate.y + 22);
-          ctx.fillStyle = '#8a93a0';
-          ctx.font = '10px sans-serif';
-          ctx.fillText('Locked', gate.x + 36, gate.y + 36);
-          // Cones
-          const cone = (cx2, cy2) => {
-            ctx.fillStyle = '#ff8c42';
-            ctx.beginPath();
-            ctx.moveTo(cx2, cy2 - 8);
-            ctx.lineTo(cx2 + 5, cy2 + 4);
-            ctx.lineTo(cx2 - 5, cy2 + 4);
-            ctx.closePath();
-            ctx.fill();
-            ctx.fillStyle = '#f5f2e8';
-            ctx.fillRect(cx2 - 3, cy2 - 3, 6, 2);
-          };
-          cone(gate.x + 12, gate.y + gate.h - 12);
-          cone(gate.x + gate.w - 12, gate.y + gate.h - 12);
-          cone(gate.x + 12, gate.y + 40);
-          cone(gate.x + gate.w - 12, gate.y + 40);
-          // Little yellow excavator
-          const ex = gc.x - 12, ey = gc.y + 14;
-          ctx.fillStyle = '#f2b234';
-          roundRect(ctx, ex, ey, 26, 14, 3, true, false);
-          ctx.fillStyle = '#5d6570';
-          ctx.beginPath(); ctx.arc(ex + 7, ey + 16, 3.4, 0, Math.PI * 2); ctx.fill();
-          ctx.beginPath(); ctx.arc(ex + 19, ey + 16, 3.4, 0, Math.PI * 2); ctx.fill();
-          ctx.strokeStyle = '#f2b234';
-          ctx.lineWidth = 4;
-          ctx.beginPath();
-          ctx.moveTo(ex + 24, ey + 6);
-          ctx.lineTo(ex + 36, ey - 8);
-          ctx.lineTo(ex + 42, ey + 2);
-          ctx.stroke();
-          continue;
-        }
-
-        const occupied = !!gate.flightId;
-        // Stand apron
-        ctx.fillStyle = occupied ? '#d9d2b8' : '#d4d9e0';
-        roundRect(ctx, gate.x, gate.y, gate.w, gate.h, 8, true, false);
-        ctx.strokeStyle = occupied ? '#b3a678' : '#9aa3ae';
-        ctx.lineWidth = 2;
-        roundRect(ctx, gate.x, gate.y, gate.w, gate.h, 8, false, true);
-
-        // Lead-in line from taxiway into the stand
-        ctx.strokeStyle = '#ffd44d';
-        ctx.lineWidth = 2;
-        ctx.setLineDash([6, 5]);
-        ctx.beginPath();
-        ctx.moveTo(gc.x, gate.y - 22);
-        ctx.lineTo(gc.x, gate.y + 6);
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        // Labels
-        ctx.fillStyle = '#3f4a5e';
-        ctx.font = 'bold 13px sans-serif';
-        ctx.fillText(gate.name, gate.x + 26, gate.y + 22);
-        ctx.fillStyle = occupied ? '#8a6518' : '#4f7a52';
-        ctx.font = '10px sans-serif';
-        ctx.fillText(occupied ? 'Occupied' : 'Available', gate.x + 28, gate.y + 36);
-
-        if (occupied) this.drawGateServiceVehicles(ctx, gate);
-      }
-    }
-
-    drawGateServiceVehicles(ctx, gate) {
-      // Ground kit around a parked aircraft: fuel bowser, baggage carts, stairs.
-      const flight = this.flights.find(f => f.id === gate.flightId);
-      if (!flight || flight.state !== FlightState.AT_GATE) return;
-
-      // Fuel bowser (left of the stand)
-      const fx = gate.x - 44, fy = gate.y + 6;
-      ctx.fillStyle = '#c9ced6';
-      roundRect(ctx, fx, fy, 26, 12, 3, true, false);
-      ctx.fillStyle = '#f2b234';
-      roundRect(ctx, fx + 20, fy - 2, 12, 12, 2, true, false);
-      ctx.fillStyle = '#3a3f45';
-      ctx.beginPath(); ctx.arc(fx + 6, fy + 13, 3, 0, Math.PI * 2); ctx.fill();
-      ctx.beginPath(); ctx.arc(fx + 20, fy + 13, 3, 0, Math.PI * 2); ctx.fill();
-      // Hose to the aircraft
-      ctx.strokeStyle = '#3a3f45';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(fx + 30, fy + 4);
-      ctx.quadraticCurveTo(fx + 40, fy - 6, gate.x + 14, gate.y + 4);
-      ctx.stroke();
-
-      // Baggage carts (right of the stand)
-      const cx2 = gate.x + gate.w + 8, cy2 = gate.y + 8;
-      ctx.fillStyle = '#6c8db8';
-      roundRect(ctx, cx2, cy2, 20, 13, 2, true, false);
-      ctx.fillStyle = '#f5f2e8';
-      ctx.fillRect(cx2 + 3, cy2 - 4, 14, 5);
-      ctx.fillStyle = '#3a3f45';
-      ctx.beginPath(); ctx.arc(cx2 + 5, cy2 + 14, 2.6, 0, Math.PI * 2); ctx.fill();
-      ctx.beginPath(); ctx.arc(cx2 + 15, cy2 + 14, 2.6, 0, Math.PI * 2); ctx.fill();
-
-      // Passenger stairs tucked behind the wing root
-      const sx = gate.x + gate.w / 2 + 18, sy = gate.y - 20;
-      ctx.fillStyle = '#c9a227';
-      roundRect(ctx, sx, sy, 8, 16, 2, true, false);
-      ctx.strokeStyle = '#8a6f1a';
-      ctx.lineWidth = 1.5;
-      for (let i = 0; i < 4; i++) {
-        ctx.beginPath();
-        ctx.moveTo(sx + 8, sy + 3 + i * 4);
-        ctx.lineTo(sx + 16, sy + 3 + i * 4);
-        ctx.stroke();
-      }
-    }
-
-    drawFireStation(ctx) {
-      const fs = this.world.fireStation;
-      // Red fire hall with dark roof band and sign
-      ctx.fillStyle = '#d9534f';
-      roundRect(ctx, fs.x, fs.y, fs.w, fs.h, 8, true, false);
-      ctx.fillStyle = '#7a2e2b';
-      roundRect(ctx, fs.x, fs.y, fs.w, 22, 8, true, false);
-      ctx.fillRect(fs.x, fs.y + 14, fs.w, 8);
-      ctx.fillStyle = '#f5f2e8';
-      ctx.font = 'bold 11px sans-serif';
-      ctx.fillText('FIRE / RESCUE', fs.x + 10, fs.y + 15);
-
-      // Garage bay
-      ctx.fillStyle = fs.hasTruck ? '#4a4f57' : '#4a4f57';
-      roundRect(ctx, fs.x + 14, fs.y + 34, fs.w - 28, 42, 4, true, false);
-      ctx.strokeStyle = '#f5f2e8';
-      ctx.lineWidth = 2;
-      roundRect(ctx, fs.x + 14, fs.y + 34, fs.w - 28, 42, 4, false, true);
-
-      if (fs.hasTruck) {
-        // Red pumper truck parked in the bay
-        const tx = fs.x + 22, ty = fs.y + 44;
-        ctx.fillStyle = '#e04b4b';
-        roundRect(ctx, tx, ty, 56, 20, 3, true, false);
-        ctx.fillStyle = '#f5f2e8';
-        ctx.fillRect(tx + 34, ty + 3, 16, 8);
-        ctx.fillStyle = '#f2b234';
-        ctx.fillRect(tx + 4, ty + 4, 22, 3);
-        ctx.fillStyle = '#3a3f45';
-        ctx.beginPath(); ctx.arc(tx + 10, ty + 21, 3.6, 0, Math.PI * 2); ctx.fill();
-        ctx.beginPath(); ctx.arc(tx + 44, ty + 21, 3.6, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#f5f2e8';
-        ctx.font = '10px sans-serif';
-        ctx.fillText('Truck ready', fs.x + 20, fs.y + 88);
-      } else {
-        ctx.fillStyle = '#f5f2e8';
-        ctx.font = '10px sans-serif';
-        ctx.fillText('No truck yet', fs.x + 26, fs.y + 60);
-      }
-    }
-
-    drawPassengers(ctx) {
-      for (const p of this.passengers) {
-        ctx.fillStyle = p.state === 'shopping' ? '#f2c96a' : (p.state === 'screening' ? '#a9d4ff' : '#e7edf3');
-        ctx.beginPath();
-        ctx.arc(p.pos.x, p.pos.y, p.radius, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(40,50,60,0.35)';
-        ctx.lineWidth = 1;
-        ctx.stroke();
-      }
-    }
-
-    drawCarts(ctx) {
-      for (const c of this.carts) {
-        // trailer body
-        ctx.fillStyle = '#6c8db8';
-        roundRect(ctx, c.pos.x - 8, c.pos.y - 6, 16, 12, 2, true, false);
-        // canvas top with loaded bags
-        ctx.fillStyle = '#f5f2e8';
-        ctx.fillRect(c.pos.x - 6, c.pos.y - 10, 12, 5);
-        ctx.fillStyle = '#f2b234';
-        ctx.fillRect(c.pos.x - 4, c.pos.y - 9, 3, 3);
-        ctx.fillRect(c.pos.x + 1, c.pos.y - 9, 3, 3);
-        // wheels
-        ctx.fillStyle = '#3a3f45';
-        ctx.beginPath(); ctx.arc(c.pos.x - 5, c.pos.y + 7, 2, 0, Math.PI * 2); ctx.fill();
-        ctx.beginPath(); ctx.arc(c.pos.x + 5, c.pos.y + 7, 2, 0, Math.PI * 2); ctx.fill();
-      }
-    }
-
-    drawFlights(ctx) {
-      for (const f of this.flights) {
-        if (!f.visible) continue;
-        if (f.state === FlightState.DEPARTED || f.state === FlightState.EXPIRED || f.state === FlightState.OFFER) continue;
-
-        const color = this.flightColor(f);
-        const x = f.pos.x;
-        const y = f.pos.y;
-        const angle = this.flightAngle(f);
-
-        ctx.save();
-        ctx.translate(x, y);
-        ctx.rotate(angle);
-
-        // Shadow
-        ctx.fillStyle = 'rgba(0,0,0,0.18)';
-        this.drawPlaneShape(ctx, 2, 3, color, true);
-
-        // Plane
-        this.drawPlaneShape(ctx, 0, 0, color, false);
-
-        ctx.restore();
-
-        // Label
-        ctx.fillStyle = 'rgba(15,24,36,0.75)';
-        const label = f.flightNo;
-        ctx.font = 'bold 11px sans-serif';
-        const tw = ctx.measureText(label).width;
-        roundRect(ctx, x - tw / 2 - 5, y - 24, tw + 10, 16, 4, true, false);
-        ctx.fillStyle = '#f2f7fb';
-        ctx.fillText(label, x - tw / 2, y - 12);
-
-        // State tag
-        ctx.fillStyle = color;
-        ctx.font = '9px sans-serif';
-        const st = f.statusLabel;
-        ctx.fillText(st, x - ctx.measureText(st).width / 2, y + 24);
-
-        // Alert flash for conflict
-        if (f.alertFlash > 0) {
-          ctx.strokeStyle = 'rgba(239,106,106,0.9)';
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.arc(x, y, 22 + (Math.sin(this.gameTime * 10) * 2), 0, Math.PI * 2);
-          ctx.stroke();
-        }
-
-        // Emergency smoke
-        if (f.emergencySmoke && this.world.runway.emergency && this.world.runway.emergency.flightId === f.id) {
-          for (let i = 0; i < 3; i++) {
-            const ox = -20 - i * 10 + Math.sin(this.gameTime * 3 + i) * 3;
-            const oy = -10 - i * 8;
-            ctx.fillStyle = `rgba(90,90,90,${0.25 - i * 0.05})`;
-            ctx.beginPath();
-            ctx.arc(x + ox, y + oy, 8 + i * 3, 0, Math.PI * 2);
-            ctx.fill();
-          }
-        }
-      }
-
-      // Draw holding pattern label
-      const holding = this.flights.filter(f => f.state === FlightState.APPROACHING || f.state === FlightState.GO_AROUND);
-      if (holding.length > 0) {
-        ctx.fillStyle = 'rgba(20,35,55,0.55)';
-        roundRect(ctx, 940, 18, 150, 92, 8, true, false);
-        ctx.strokeStyle = 'rgba(140,180,230,0.5)';
-        ctx.strokeRect(940, 18, 150, 92);
-        ctx.fillStyle = '#cfe6ff';
-        ctx.font = 'bold 11px sans-serif';
-        ctx.fillText('HOLDING PATTERN', 955, 36);
-        ctx.font = '10px sans-serif';
-        ctx.fillStyle = '#b8d5ef';
-        ctx.fillText(`${holding.length} aircraft circling`, 960, 52);
-      }
-    }
 
     flightAngle(f) {
       // Prefer actual movement heading when available (keeps plane pointing in direction of travel).
@@ -2962,119 +2841,6 @@
       if (f.state === FlightState.APPROACHING) return '#5aa9e6';
       if (f.late && f.state !== FlightState.DEPARTED) return '#f28b6a';
       return '#5aa9e6';
-    }
-
-    drawPlaneShape(ctx, ox, oy, color, shadow) {
-      ctx.save();
-      ctx.translate(ox, oy);
-      if (shadow) {
-        ctx.fillStyle = 'rgba(0,0,0,0.16)';
-        // Fuselage
-        roundRect(ctx, -18, -6, 36, 12, 6, true, false);
-        // Wings
-        ctx.beginPath();
-        ctx.moveTo(-2, 0); ctx.lineTo(-11, -17); ctx.lineTo(-4, -17); ctx.lineTo(9, 0);
-        ctx.closePath(); ctx.fill();
-        ctx.beginPath();
-        ctx.moveTo(-2, 0); ctx.lineTo(-11, 17); ctx.lineTo(-4, 17); ctx.lineTo(9, 0);
-        ctx.closePath(); ctx.fill();
-        ctx.restore();
-        return;
-      }
-
-      const livery = color;
-      // Wings (under fuselage)
-      ctx.fillStyle = '#d9dee5';
-      ctx.beginPath();
-      ctx.moveTo(-2, 0); ctx.lineTo(-11, -17); ctx.lineTo(-4, -17); ctx.lineTo(9, 0);
-      ctx.closePath(); ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(-2, 0); ctx.lineTo(-11, 17); ctx.lineTo(-4, 17); ctx.lineTo(9, 0);
-      ctx.closePath(); ctx.fill();
-      // Winglets
-      ctx.fillStyle = livery;
-      ctx.fillRect(-8, -19, 4, 3);
-      ctx.fillRect(-8, 16, 4, 3);
-
-      // Fuselage (white body, colored belly stripe)
-      ctx.fillStyle = '#fbfcfd';
-      roundRect(ctx, -18, -6, 36, 12, 6, true, false);
-      ctx.fillStyle = livery;
-      ctx.fillRect(-16, 2, 32, 4);
-      // Nose cone
-      ctx.beginPath();
-      ctx.moveTo(16, -6);
-      ctx.quadraticCurveTo(27, 0, 16, 6);
-      ctx.closePath();
-      ctx.fill();
-      // Cockpit windshield
-      ctx.fillStyle = '#2e3a4a';
-      ctx.beginPath();
-      ctx.ellipse(19, 0, 3.2, 3.6, 0, 0, Math.PI * 2);
-      ctx.fill();
-      // Cabin windows
-      ctx.fillStyle = '#9db8d4';
-      for (let i = -12; i <= 8; i += 4.5) {
-        ctx.beginPath();
-        ctx.arc(i, -2.2, 1.3, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // Tail planes
-      ctx.fillStyle = '#d9dee5';
-      ctx.beginPath();
-      ctx.moveTo(-13, 0); ctx.lineTo(-20, -9); ctx.lineTo(-16, -9); ctx.lineTo(-10, 0);
-      ctx.closePath(); ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(-13, 0); ctx.lineTo(-20, 9); ctx.lineTo(-16, 9); ctx.lineTo(-10, 0);
-      ctx.closePath(); ctx.fill();
-      // Tail fin (livery)
-      ctx.fillStyle = livery;
-      ctx.beginPath();
-      ctx.moveTo(-14, -2); ctx.lineTo(-20, -12); ctx.lineTo(-14, -12); ctx.lineTo(-10, -2);
-      ctx.closePath(); ctx.fill();
-
-      // Engines under wings
-      ctx.fillStyle = '#aeb6bf';
-      roundRect(ctx, 0, -13, 7, 5, 2.5, true, false);
-      roundRect(ctx, 0, 8, 7, 5, 2.5, true, false);
-      ctx.fillStyle = '#3a3f45';
-      ctx.beginPath(); ctx.arc(6.6, -10.5, 1.8, 0, Math.PI * 2); ctx.fill();
-      ctx.beginPath(); ctx.arc(6.6, 10.5, 1.8, 0, Math.PI * 2); ctx.fill();
-      ctx.restore();
-    }
-
-    drawOverlays(ctx) {
-      // Local time card (top-left)
-      ctx.fillStyle = 'rgba(30,40,55,0.78)';
-      roundRect(ctx, 16, 16, 186, 54, 10, true, false);
-      ctx.fillStyle = '#f5f2e8';
-      ctx.font = 'bold 14px sans-serif';
-      ctx.fillText('Local Time: ' + formatTime(this.gameTime), 28, 38);
-      ctx.fillStyle = '#cfd8ea';
-      ctx.font = '11px sans-serif';
-      ctx.fillText('Shift: ' + this.shiftName(), 28, 58);
-
-      // Paused overlay
-      if (this.paused) {
-        ctx.fillStyle = 'rgba(10,15,22,0.35)';
-        ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-        ctx.fillStyle = 'rgba(30,40,55,0.9)';
-        roundRect(ctx, this.canvas.width / 2 - 100, 20, 200, 40, 10, true, false);
-        ctx.fillStyle = '#ffd44d';
-        ctx.font = 'bold 20px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('PAUSED', this.canvas.width / 2, 47);
-        ctx.textAlign = 'start';
-      }
-
-      // Control tips (bottom-left)
-      ctx.fillStyle = 'rgba(30,40,55,0.72)';
-      roundRect(ctx, 16, 646, 430, 36, 8, true, false);
-      ctx.fillStyle = '#dce8f5';
-      ctx.font = '11px sans-serif';
-      ctx.fillText('Control tip: accept offers in the right panel; drag planes to gates/runway.', 28, 662);
-      ctx.fillText('Runway rule: only one aircraft may use the runway at a time.', 28, 677);
     }
 
     shiftName() {
