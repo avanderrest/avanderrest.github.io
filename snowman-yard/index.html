@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Snowman Yard — roll snowballs across a seeded yard, stack them on the mat and dress the snowman to match a postcard." />
+  <title>Snowman Yard</title>
+  <link rel="icon" type="image/png" href="../images/duck.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Patrick+Hand&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../lib/touch.css" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+
+<body>
+  <header class="topbar">
+    <a class="home" href="../index.html" title="Back to the wall">&larr;</a>
+    <h1>Snowman Yard</h1>
+    <div class="spacer"></div>
+    <button class="tiny" id="btn-sound" aria-pressed="false">Sound: off</button>
+    <button class="tiny" id="btn-help">How to play</button>
+  </header>
+
+  <main>
+    <section class="stage">
+      <canvas id="yard" aria-label="A snowy yard with three snowballs and a build mat"></canvas>
+      <div class="toast" id="toast" hidden></div>
+    </section>
+  </main>
+
+  <div class="overlay" id="help" hidden>
+    <div class="card">
+      <h2>How to play</h2>
+      <p class="lead">Someone has written in about a snowman. Roll one that answers the postcard, and let the little one do the lifting.</p>
+      <ul class="help-list">
+        <li><b>Drag the snow</b> and <b>the little one</b> walks there. Walking into a ball shoves it along — a big base is slow going, a small head nips along. The ball grows while it is <b>pushed over fresh snow</b> (until you switch growing off with <b>Space</b>), fastest in the pale deep drifts, and the ground shows where it has been; crossing your own tracks gains nothing, so swing wide.</li>
+        <li>Walking past the yard's <b>dressing</b> gathers it into the basket: the bobble hat, a scarf, a carrot, twigs and little lumps of coal.</li>
+        <li><b>Push two snowballs together</b> and the game asks you to <b>press Enter</b> (or tap the prompt) — the smaller goes on top of the larger, and the snowman stands right where you built it.</li>
+        <li><b>Dress it with the tray</b> at the foot of the yard: the hat, the scarf, a carrot nose and twig arms go on if the basket can pay, and come off again if you change your mind (nothing is lost). Each coal button costs a lump of coal; press again at three to brush them all off. The postcard says what is wanted.</li>
+        <li><b>Judge the snowman</b> once all three balls are stacked. Sizes and dressing are each worth a point — 8 in all, and up to three stars.</li>
+        <li>The little one lifts the ball <b>closest to her</b> when two are touching — push the one you mean into place, then press Enter. Wrong ball on top? <b>Take a ball back</b> lifts the top one off. The pile always sets itself biggest on the bottom, smallest on top.</li>
+        <li><b>WASD or the arrow keys</b> walk the little one — she moves while you hold them and stops when you stop. Walking into a snowball pushes it. <b>Space</b> switches growing <b>on and off</b> while a ball is at her feet — turn it off when a ball is big enough, then roll it about without making it bigger. With no ball near her, <b>Space</b> packs one out of the snow at her feet and she stays put. <b>Enter</b> puts a ball on top when two are near each other.</li>
+        <li><b>New yard</b> deals a fresh yard, postcard and scatter from a new seed; the seed sits in the address, so a yard you like can be shared as a link. Everything saves as you go.</li>
+        <li>Keys: <b>Space</b> switches growing on/off (packs a ball if none is near), <b>Enter</b> or <b>L</b> puts one on top, <b>J</b> judges, <b>T</b> takes a ball back, <b>N</b> is a new yard, <b>Esc</b> closes this card.</li>
+      </ul>
+      <button class="primary" id="btn-help-close">Got it</button>
+    </div>
+  </div>
+
+  <script type="module" src="view.js"></script>
+</body>
+
+</html>
