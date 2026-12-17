@@ -33,7 +33,7 @@
       padding: 10px 12px;
       height: 100vh;
       display: grid;
-      grid-template-rows: auto auto minmax(0, 1fr);
+      grid-template-rows: auto auto minmax(0, 1fr) auto;
       gap: 8px;
     }
     .header-row {
@@ -59,7 +59,7 @@
     }
     .hud {
       display: grid;
-      grid-template-columns: repeat(5, minmax(110px, 1fr)) auto;
+      grid-template-columns: repeat(6, minmax(100px, 1fr)) auto;
       gap: 8px;
       align-items: stretch;
     }
@@ -339,6 +339,28 @@
     .log-entry.good { border-left-color: var(--green); }
     .log-entry.warn { border-left-color: var(--amber); }
     .log-entry.bad { border-left-color: var(--red); }
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 6px 10px;
+      min-width: 0;
+    }
+    .toolbar .tools { display: flex; gap: 5px; flex-shrink: 0; }
+    .toolbar .tool { padding: 5px 9px; font-size: 11px; background: #2d3f5a; }
+    .ticker {
+      flex: 1 1 auto;
+      min-width: 0;
+      font-size: 11px;
+      color: #c9d8ea;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .good-sub { color: #8be28f; }
     .footer-note { display: none; } /* hidden to keep one-screen layout; key help is in header/tip */
     @media (max-width: 1100px) {
       body { overflow: auto; }
@@ -361,15 +383,22 @@
       <div class="hud-card">
         <div class="label"><span>Cash</span></div>
         <div class="value cash" id="hudCash">$0</div>
+        <div class="sub good-sub" id="hudIncome">+$0/h</div>
       </div>
       <div class="hud-card">
         <div class="label"><span>Reputation</span></div>
         <div class="value rep"><span id="hudRep">100%</span> <span class="stars" id="hudRepStars">★★★★★</span></div>
+        <div class="sub" id="hudRating">Rating 5.0</div>
       </div>
       <div class="hud-card">
         <div class="label"><span>Time</span></div>
         <div class="value time" id="hudTime">06:00</div>
-        <div class="sub" id="hudShift">Shift: Morning Operations</div>
+        <div class="sub" id="hudShift">Day 1 · ☀ 22°C</div>
+      </div>
+      <div class="hud-card">
+        <div class="label"><span>Passengers</span></div>
+        <div class="value" id="hudPax" style="color:#c7e4ff;">0 / 100</div>
+        <div class="sub" id="hudStaff">Staff: 4</div>
       </div>
       <div class="hud-card">
         <div class="label">Runway</div>
@@ -441,6 +470,18 @@
       Passengers walk through security (and may buy from shops for bonus cash) while baggage is loaded. When all turnaround bars reach 100%, press <em>Takeoff</em>. 
       Late departures and runway conflicts hurt reputation and cash.
       <br><strong>Expand next:</strong> add a second runway with independent occupancy, weather delays, multi-terminal pathfinding, fuel/crew constraints, and persistent save/load.
+    </div>
+    <div class="toolbar">
+      <div class="tools">
+        <button class="tool" data-tool="build">🔨 Build</button>
+        <button class="tool" data-tool="terminal">🏢 Terminal</button>
+        <button class="tool" data-tool="gates">🛬 Gates</button>
+        <button class="tool" data-tool="services">🚒 Services</button>
+        <button class="tool" data-tool="staff">🧑 Staff</button>
+        <button class="tool" data-tool="finance">💰 Finance</button>
+        <button class="tool" data-tool="research">🧪 Research</button>
+      </div>
+      <div class="ticker" id="ticker">Welcome to Mini Airport Manager.</div>
     </div>
   </div>
 
@@ -741,6 +782,11 @@
         repStars: document.getElementById('hudRepStars'),
         time: document.getElementById('hudTime'),
         hudShift: document.getElementById('hudShift'),
+        hudIncome: document.getElementById('hudIncome'),
+        hudRating: document.getElementById('hudRating'),
+        hudPax: document.getElementById('hudPax'),
+        hudStaff: document.getElementById('hudStaff'),
+        ticker: document.getElementById('ticker'),
         runway: document.getElementById('hudRunway'),
         score: document.getElementById('hudScore'),
         flightList: document.getElementById('flightList'),
@@ -858,11 +904,15 @@
         this._orbitDrag.y = e.clientY;
         if (this._orbitDrag.mode === 'pan') {
           // Grab-the-ground panning: the world point under the cursor stays
-          // under the cursor, so panning feels correct at any camera angle.
+          // under the cursor. The camera is refreshed immediately after each
+          // step so consecutive pointer events never raycast with a stale
+          // camera (that feedback loop caused pan jitter).
           const gpNow = groundPoint(e);
           if (gpNow && this._orbitDrag.gp) {
             this.orbit.target.x -= gpNow.x - this._orbitDrag.gp.x;
             this.orbit.target.z -= gpNow.y - this._orbitDrag.gp.y;
+            this._updateCamera3D();
+            this.cam3d.updateMatrixWorld();
           }
           this._orbitDrag.gp = gpNow;
         } else {
@@ -911,6 +961,23 @@
       this.ui.flightList.addEventListener('pointerdown', handleFlightAction);
       this.ui.flightList.addEventListener('mousedown', handleFlightAction);
       this.ui.flightList.addEventListener('click', handleFlightAction);
+
+      // Bottom toolbar: build/management categories
+      document.querySelectorAll('.toolbar .tool').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const tool = btn.getAttribute('data-tool');
+          if (['build', 'terminal', 'gates', 'services', 'staff'].includes(tool)) {
+            const panel = this.ui.buildGrid.closest('.panel');
+            if (panel) {
+              panel.style.outline = '2px solid #8eb5ea';
+              setTimeout(() => { panel.style.outline = ''; }, 900);
+            }
+            this.addLog(`${btn.textContent.trim()}: manage it in the Build / Hire panel.`, '');
+          } else {
+            this.addLog(`${btn.textContent.trim()} is not part of this prototype yet.`, 'warn');
+          }
+        });
+      });
     }
 
     // ---------------------- Drag guidance (plane follows the mouse) ----------------------
@@ -1070,6 +1137,11 @@
       const entry = { id: uid(), message, tone, time: formatTime(this.gameTime) };
       this.logEntries.unshift(entry);
       if (this.logEntries.length > 40) this.logEntries.pop();
+      // Alert ticker in the bottom toolbar shows the latest event
+      if (this.ui.ticker) {
+        const icon = tone === 'bad' ? '⚠' : (tone === 'good' ? '✓' : '•');
+        this.ui.ticker.textContent = `${icon} ${entry.time} — ${message}`;
+      }
       this.renderLog();
     }
 
@@ -1081,11 +1153,27 @@
 
     syncUI() {
       this.ui.cash.textContent = formatMoney(this.cash);
+      // Hourly income from the trailing 60s cash history
+      const hist = this._cashHist || [];
+      let income = 0;
+      if (hist.length >= 2) {
+        const first = hist[0], last = hist[hist.length - 1];
+        const span = last.t - first.t;
+        if (span >= 5) income = Math.round((last.c - first.c) / span * 3600);
+      }
+      this.ui.hudIncome.textContent = (income >= 0 ? '+$' : '-$') + Math.abs(income).toLocaleString() + '/h';
+      this.ui.hudIncome.style.color = income >= 0 ? '#8be28f' : '#f39a9a';
       this.ui.rep.textContent = Math.round(this.reputation) + '%';
       const starCount = clamp(Math.round(this.reputation / 20), 0, 5);
       this.ui.repStars.textContent = '★★★★★'.slice(0, starCount) || '☆';
+      this.ui.hudRating.textContent = 'Rating ' + (this.reputation / 100 * 5).toFixed(1);
       this.ui.time.textContent = formatTime(this.gameTime);
-      this.ui.hudShift.textContent = 'Shift: ' + this.shiftName();
+      const day = Math.floor(this.gameTime / 1440) + 1;
+      this.ui.hudShift.textContent = `Day ${day} · ☀ ${20 + (Math.floor(this.gameTime / 300) % 5)}°C`;
+      // Terminal passengers vs gate capacity; staff count
+      const cap = this.world.gates.filter(g => g.unlocked).length * 50;
+      this.ui.hudPax.textContent = `${this.passengers.length} / ${cap}`;
+      this.ui.hudStaff.textContent = 'Staff: ' + (4 + this.world.staff.securityOfficers + this.world.staff.baggageHandlers);
       this.ui.score.textContent = String(this.departedOnTimeCount);
 
       const rw = this.world.runway;
@@ -2231,6 +2319,11 @@
     update(dt) {
       this.gameTime += dt;
 
+      // Trailing cash history for the income-rate HUD readout
+      this._cashHist = this._cashHist || [];
+      this._cashHist.push({ t: this.gameTime, c: this.cash });
+      while (this._cashHist.length && this._cashHist[0].t < this.gameTime - 60) this._cashHist.shift();
+
       // Runway emergency response clock (independent of the affected plane's state)
       this.updateRunwayEmergency(dt);
 
@@ -2322,10 +2415,12 @@
       this.renderer3d.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       this.renderer3d.shadowMap.enabled = true;
       this.renderer3d.shadowMap.type = T.PCFSoftShadowMap;
-      this.renderer3d.setClearColor(0x9fd0ef);
+      // Hazy horizon: fog matches the sky colour so the world edge melts away
+      this.renderer3d.setClearColor(0x9fc8ee);
 
       this.scene3d = new T.Scene();
-      this.scene3d.fog = new T.Fog(0xbfe0f5, 1500, 3400);
+      this.scene3d.background = new T.Color(0x9fc8ee);
+      this.scene3d.fog = new T.Fog(0x9fc8ee, 1350, 2200);
 
       this.cam3d = new T.PerspectiveCamera(50, 1, 1, 5000);
       this.orbit = { target: new T.Vector3(560, 0, 400), yaw: 0, pitch: 0.95, dist: 950 };
@@ -2369,13 +2464,78 @@
         return m;
       };
 
-      // Ground + service road
-      const ground = new T.Mesh(new T.PlaneGeometry(2600, 2000), M(0xa8c884));
+      // Ground + service road (textured grass)
+      const grassTex = new T.CanvasTexture(this._makeGrassCanvas());
+      grassTex.colorSpace = T.SRGBColorSpace;
+      grassTex.wrapS = grassTex.wrapT = T.RepeatWrapping;
+      grassTex.repeat.set(48, 41);
+      const ground = new T.Mesh(new T.PlaneGeometry(7000, 6000), new T.MeshLambertMaterial({ map: grassTex }));
       ground.rotation.x = -Math.PI / 2;
       ground.position.set(560, 0, 380);
       ground.receiveShadow = true;
       s.add(ground);
       box(1120, 0.4, 30, 560, 0.2, 705, M(0x8d959e), false, true);
+
+      // Haze veil: soft fog starting well outside the fence (clear airport view)
+      const hazeTex = new T.CanvasTexture(this._makeHazeCanvas());
+      hazeTex.colorSpace = T.SRGBColorSpace;
+      const veil = new T.Mesh(
+        new T.PlaneGeometry(3400, 3000),
+        new T.MeshBasicMaterial({ map: hazeTex, transparent: true, depthWrite: false })
+      );
+      veil.rotation.x = -Math.PI / 2;
+      veil.position.set(612, 0.5, 343);
+      veil.renderOrder = 4;
+      s.add(veil);
+
+      // Perimeter chain-link fence (posts + translucent netting)
+      // Staff figure factory (used across the scene)
+      this._makeStaffFigure = (col, x, z) => {
+        const g = new T.Group();
+        const body = new T.Mesh(new T.CylinderGeometry(1.7, 2, 5.4, 6), M(col));
+        body.position.y = 2.7;
+        body.castShadow = true;
+        const head = new T.Mesh(new T.SphereGeometry(1.7, 6, 6), M(0xe8c9a8));
+        head.position.y = 6.6;
+        const cap = new T.Mesh(new T.CylinderGeometry(1.6, 1.6, 0.9, 6), M(0x3a475a));
+        cap.position.y = 7.7;
+        g.add(body, head, cap);
+        g.position.set(x, 1.2, z);
+        s.add(g);
+        return g;
+      };
+      const fenceZones = [[134, 20, 956, 646]];
+      const netTex = new T.CanvasTexture(this._makeFenceCanvas());
+      netTex.colorSpace = T.SRGBColorSpace;
+      netTex.wrapS = netTex.wrapT = T.RepeatWrapping;
+      const postMat = M(0x7d8894);
+      for (const [fx, fz, fw, fh] of fenceZones) {
+        for (const side of ['n', 's', 'w', 'e']) {
+          let px = 0, pz = 0, len = 0, horiz = true;
+          if (side === 'n') { px = fx + fw / 2; pz = fz; len = fw; horiz = true; }
+          if (side === 's') { px = fx + fw / 2; pz = fz + fh; len = fw; horiz = true; }
+          if (side === 'w') { px = fx; pz = fz + fh / 2; len = fh; horiz = false; }
+          if (side === 'e') { px = fx + fw; pz = fz + fh / 2; len = fh; horiz = false; }
+          const tex = netTex.clone();
+          tex.needsUpdate = true;
+          tex.repeat.set(len / 14, 1);
+          const net = new T.Mesh(
+            new T.PlaneGeometry(len, 7),
+            new T.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.55, side: T.DoubleSide })
+          );
+          if (horiz) net.position.set(px, 3.5, pz);
+          else { net.rotation.y = Math.PI / 2; net.position.set(px, 3.5, pz); }
+          s.add(net);
+          const postCount = Math.floor(len / 55);
+          for (let i = 0; i <= postCount; i++) {
+            const post = new T.Mesh(new T.CylinderGeometry(0.8, 0.8, 8, 6), postMat);
+            const t = -len / 2 + (i * len / postCount);
+            post.position.set(horiz ? px + t : px, 4, horiz ? pz : pz + t);
+            post.castShadow = true;
+            s.add(post);
+          }
+        }
+      }
 
       // Runway
       const rw = w.runway;
@@ -2484,6 +2644,14 @@
       const secLabel = this._makeLabelSprite('SECURITY', { font: 'bold 20px sans-serif' });
       secLabel.position.set(sec.x + 70, 7, sec.y + 2);
       s.add(secLabel);
+      // Floating status badges (updated live in syncDynamic)
+      this._badgeSec = this._makeLabelSprite('Security · Wait 0:00', { font: 'bold 20px sans-serif', bg: 'rgba(23,35,52,0.9)' });
+      this._badgeSec.position.set(sec.x + 70, 17, sec.y + 26);
+      s.add(this._badgeSec);
+      this._badgeBag = this._makeLabelSprite('Baggage · Optimal', { font: 'bold 20px sans-serif', bg: 'rgba(23,35,52,0.9)' });
+      this._badgeBag.position.set(w.terminal.x + 100, 15, w.terminal.y + 58);
+      s.add(this._badgeBag);
+      this._badgeTimer = 0;
 
       // Entrance
       const e = w.entrance;
@@ -2492,15 +2660,82 @@
       entLabel.position.set(e.x, 6, e.y + 16);
       s.add(entLabel);
 
-      // Check-in desks along the south concourse
+      // Check-in desks along the south concourse (monitors, scales, stanchions)
       const ci = w.checkin;
       for (let i = 0; i < ci.desks; i++) {
         box(44, 9, 18, ci.x + 34 + i * 62, 5.7, ci.y + 13, M(0xd7cdb8), true, false);
         box(30, 2, 12, ci.x + 34 + i * 62, 10.9, ci.y + 10, M(0x8fb7d9), false, false);
+        // monitor + scale on the counter
+        box(8, 6, 2, ci.x + 26 + i * 62, 12.5, ci.y + 16, M(0x2e3a4a), false, false);
+        box(6, 3, 6, ci.x + 46 + i * 62, 12, ci.y + 14, M(0x9aa3ae), false, false);
+        // stanchion posts with rail in front of each desk
+        for (let st = 0; st < 3; st++) {
+          box(1, 6, 1, ci.x + 18 + i * 62, 4.2, ci.y + 30 + st * 10, M(0xc9a227), false, false);
+        }
+        box(1, 0.6, 20, ci.x + 18 + i * 62, 6.8, ci.y + 35, M(0xc0392b), false, false);
       }
       const ciLabel = this._makeLabelSprite('CHECK-IN', { font: 'bold 22px sans-serif' });
       ciLabel.position.set(ci.x + 90, 9, ci.y + 46);
       s.add(ciLabel);
+
+      // Interior partition walls (baggage depot / security / concourse)
+      const partMat = M(0xe6ddca);
+      box(2.5, 9, 62, w.terminal.x + 130, 5.7, w.terminal.y + 70, partMat, true, false);
+      box(90, 9, 2.5, w.terminal.x + 176, 5.7, w.terminal.y + 38, partMat, true, false);
+      box(2.5, 9, 40, w.terminal.x + 60, 5.7, w.terminal.y + 96, partMat, true, false);
+
+      // Security equipment: X-ray scanner + walk-through detectors
+      const sEq = w.security;
+      const xray = box(14, 9, 7, sEq.x + 58, 5.7, sEq.y + 58, M(0x9aa3ae), true, false);
+      box(10, 5, 5, sEq.x + 58, 6.4, sEq.y + 62, M(0x2e3a4a), false, false);
+      for (const dx of [sEq.x + 20, sEq.x + 44]) {
+        box(2, 10, 2, dx, 6.2, sEq.y + 40, M(0x8fb7d9), false, false);
+        box(2, 10, 2, dx + 14, 6.2, sEq.y + 40, M(0x8fb7d9), false, false);
+        box(18, 3, 2, dx + 8, 11.4, sEq.y + 40, M(0x8fb7d9), false, false);
+      }
+
+      // Baggage depot: sorting bins + luggage stacks
+      for (let i = 0; i < 3; i++) {
+        box(8, 6, 6, w.terminal.x + 148 + i * 12, 4.2, w.terminal.y + 52, M(0x4a90d9), true, false);
+      }
+      for (let i = 0; i < 5; i++) {
+        box(3.4, 2.6, 2.6, w.terminal.x + 52 + (i % 3) * 5, 2.6 + Math.floor(i / 3) * 2.8, w.terminal.y + 88, M(0xa07840), true, false);
+      }
+
+      // Gate lounges: connected seating rows + flight-info screens (per unlocked gate)
+      for (const gate of w.gates) {
+        if (!gate.unlocked) continue;
+        const gcx = gate.x + gate.w / 2;
+        for (let r = 0; r < 3; r++) {
+          const seatZ = w.terminal.y + 22 + r * 10;
+          const seatMat = M(r % 2 ? 0x8fb7d9 : 0x6c8db8);
+          for (let seat = 0; seat < 4; seat++) {
+            const sx = gcx - 30 + seat * 14 + (r % 2) * 7;
+            const seatB = box(10, 4, 7, sx, 3.2, seatZ, seatMat, true, false);
+            box(10, 7, 2, sx, 6.5, seatZ - 3.5, seatMat, false, false);
+            seatB.castShadow = true;
+          }
+        }
+        // flight info screen on a stand
+        box(1.5, 8, 1.5, gcx + 42, 5.2, w.terminal.y + 30, M(0x5d6570), false, false);
+        box(12, 8, 1, gcx + 42, 11, w.terminal.y + 30, M(0x2e3a4a), false, false);
+      }
+
+      // Cafe furniture in Shop 1: tables + stools
+      const shopOpen = w.shops.find(sh => sh.unlocked);
+      if (shopOpen) {
+        for (const [tx, tz] of [[shopOpen.x + 26, shopOpen.y + 58], [shopOpen.x + shopOpen.w - 30, shopOpen.y + 58]]) {
+          const table = box(12, 1.5, 12, tx, 6.2, tz, M(0xf7e7c9), false, false);
+          box(2, 5, 2, tx, 4.2, tz, M(0x8a6a48), false, false);
+          for (const [ox, oz] of [[-8, 0], [8, 0], [0, -8], [0, 8]]) {
+            box(3, 4, 3, tx + ox, 3.2, tz + oz, M(0xc9a227), false, false);
+          }
+        }
+      }
+
+      // Restrooms block at the west end of the concourse
+      box(16, 10, 22, w.terminal.x + 14, 6.2, w.terminal.y + 120, M(0x9fc0d8), true, false);
+      box(2, 7, 10, w.terminal.x + 23, 4.7, w.terminal.y + 120, M(0x5d6570), false, false);
 
       // Shops
       for (const shop of w.shops) {
@@ -2521,11 +2756,19 @@
 
       // Gate stands + locked-gate props + per-gate ground kit
       const coneMat = M(0xff8c42);
+      const frameMat = M(0xffd44d);
       for (const gate of w.gates) {
         const gx = gate.x + gate.w / 2, gz = gate.y + gate.h / 2;
         const padMesh = box(gate.w, 1.2, gate.h, gx, 0.7, gz, M(gate.unlocked ? 0xd4d9e0 : 0xcfd4da), false, true);
         gate._pad = padMesh;
+        // Yellow hatched safety frame around each stand
+        const fy = 1.32;
+        box(gate.w + 6, 0.25, 2.5, gx, fy, gate.y - 3, frameMat, false, false);
+        box(gate.w + 6, 0.25, 2.5, gx, fy, gate.y + gate.h + 3, frameMat, false, false);
+        box(2.5, 0.25, gate.h + 6, gate.x - 3, fy, gz, frameMat, false, false);
+        box(2.5, 0.25, gate.h + 6, gate.x + gate.w + 3, fy, gz, frameMat, false, false);
         if (!gate.unlocked) {
+          // Construction/upgrade site: crane, barriers, cones, material pallets
           for (const [cx, cz] of [[gate.x + 12, gate.y + 12], [gate.x + gate.w - 12, gate.y + 12], [gate.x + 12, gate.y + gate.h - 12], [gate.x + gate.w - 12, gate.y + gate.h - 12]]) {
             const cone = new T.Mesh(new T.ConeGeometry(4, 9, 8), coneMat);
             cone.position.set(cx, 5.8, cz);
@@ -2535,18 +2778,36 @@
           const ex = box(24, 10, 12, gx - 10, 6, gz + 12, M(0xf2b234));
           box(4, 12, 4, gx + 6, 12, gz + 4, M(0xf2b234));
           ex.castShadow = true;
-          const gLbl = this._makeLabelSprite(gate.name + ' · Locked', { font: 'bold 18px sans-serif' });
+          // Mobile crane: mast + jib + hook
+          const craneBase = box(14, 4, 14, gate.x + gate.w - 30, 3.2, gz - 18, M(0x9aa3ae));
+          craneBase.castShadow = true;
+          const mast = box(4, 34, 4, gate.x + gate.w - 30, 21, gz - 18, M(0xf2b234));
+          mast.castShadow = true;
+          const jib = box(40, 3, 3.5, gate.x + gate.w - 14, 38, gz - 18, M(0xf2b234));
+          jib.castShadow = true;
+          box(1, 8, 1, gate.x + gate.w - 4, 33, gz - 18, M(0x5d6570), false, false);
+          // Concrete barriers + material pallets
+          for (let i = 0; i < 3; i++) {
+            const bar = box(16, 4, 4, gate.x + 20 + i * 20, 3.2, gate.y + gate.h - 6, M(0xb9bec6));
+            bar.castShadow = true;
+          }
+          const pallet = box(14, 1.5, 10, gate.x + gate.w - 52, 1.95, gz + 16, M(0x8a6a48), false, false);
+          for (let i = 0; i < 4; i++) {
+            box(6, 4, 4, gate.x + gate.w - 56 + (i % 2) * 7, 4.5, gz + 13 + Math.floor(i / 2) * 5, M(i % 2 ? 0xd9a05b : 0x9aa8b8), false, false);
+          }
+          const gLbl = this._makeLabelSprite(gate.name + ' · Upgrading', { font: 'bold 18px sans-serif' });
           gLbl.position.set(gx, 9, gz);
           s.add(gLbl);
           gate._label = gLbl;
-          gate._labelText = gate.name + ' · Locked';
+          gate._labelText = gate.name + ' · Upgrading';
         } else {
           const gLbl = this._makeLabelSprite(gate.name + ' · Available');
           gLbl.position.set(gx, 9, gz);
           s.add(gLbl);
           gate._label = gLbl;
           gate._labelText = gate.name + ' · Available';
-          // Ground kit: bowser, cart, stairs (visible while servicing)
+          // Ground kit: bowser, cart, stairs, baggage tug with towed carts,
+          // catering truck (visible while servicing)
           const kit = new T.Group();
           const bowser = new T.Mesh(new T.BoxGeometry(26, 10, 12), M(0xc9ced6));
           bowser.position.set(gate.x - 18, 5, gate.y + 16);
@@ -2560,7 +2821,23 @@
           const stairs = new T.Mesh(new T.BoxGeometry(8, 14, 8), M(0xc9a227));
           stairs.position.set(gx + 16, 7, gate.y - 12);
           stairs.castShadow = true;
-          kit.add(bowser, tank, cart, stairs);
+          // Baggage tug + two towed luggage carts
+          const tug = new T.Mesh(new T.BoxGeometry(9, 6, 7), M(0xf2b234));
+          tug.position.set(gate.x + gate.w + 48, 3.6, gate.y + 26);
+          tug.castShadow = true;
+          const tow1 = new T.Mesh(new T.BoxGeometry(13, 6, 8), M(0x6c8db8));
+          tow1.position.set(gate.x + gate.w + 34, 3.6, gate.y + 30);
+          tow1.castShadow = true;
+          const tow2 = new T.Mesh(new T.BoxGeometry(13, 6, 8), M(0x6c8db8));
+          tow2.position.set(gate.x + gate.w + 18, 3.6, gate.y + 33);
+          tow2.castShadow = true;
+          // Catering truck with open service side
+          const catBody = new T.Mesh(new T.BoxGeometry(26, 11, 11), M(0xd9dee5));
+          catBody.position.set(gate.x - 40, 6, gate.y - 6);
+          catBody.castShadow = true;
+          const catLift = new T.Mesh(new T.BoxGeometry(1.5, 8, 9), M(0x9aa8b8));
+          catLift.position.set(gate.x - 27, 5.5, gate.y - 6);
+          kit.add(bowser, tank, cart, stairs, tug, tow1, tow2, catBody, catLift);
           kit.position.y = 1.2; // rest the ground kit on the apron surface
           kit.visible = false;
           s.add(kit);
@@ -2568,52 +2845,114 @@
         }
       }
 
-      // Fire / rescue hall (open front so the truck is visible)
+      // Apron edge service line (red/white dashed) + runway distance sign
+      const signPost = box(1.2, 8, 1.2, rw.x + 40, 4, rw.y + rw.h + 10, M(0x9aa3ae), false, false);
+      const sign = box(14, 5, 1, rw.x + 46, 6.5, rw.y + rw.h + 10, M(0xf5f7f9), false, false);
+      sign.rotation.y = 0.2;
+      box(13, 4, 0.4, rw.x + 46, 6.5, rw.y + rw.h + 9.4, M(0xc0392b), false, false);
+
+      // Fire / rescue hall: two roll-up bays, side office annex,
+      // crash tender + yellow support van outside (no pitched roof)
       const fs = w.fireStation;
       box(fs.w, 0.8, fs.h, fs.x + fs.w / 2, 1.1, fs.y + fs.h / 2, M(0x8d6a6a), false, true);
       box(3, 22, fs.h, fs.x + 1.5, 11, fs.y + fs.h / 2, M(0xd9534f));
       box(3, 22, fs.h, fs.x + fs.w - 1.5, 11, fs.y + fs.h / 2, M(0xd9534f));
-      box(fs.w, 22, 3, fs.x + fs.w / 2, 11, fs.y + 1.5, M(0xd9534f));
-      box(fs.w, 6, 8, fs.x + fs.w / 2, 25, fs.y + 3, M(0x7a2e2b), false, false);
+      box(fs.w, 22, 3, fs.x + fs.w / 2, 11, fs.y + fs.h / 2, M(0xd9534f));
+      // Open-top roof band matching the terminal style
+      box(fs.w + 6, 6, 8, fs.x + fs.w / 2, 25, fs.y + 3, M(0x7a2e2b), false, false);
+      box(fs.w + 6, 6, 8, fs.x + fs.w / 2, 25, fs.y + fs.h - 3, M(0x7a2e2b), false, false);
+      box(8, 6, fs.h, fs.x + 3, 25, fs.y + fs.h / 2, M(0x7a2e2b), false, false);
+      box(8, 6, fs.h, fs.x + fs.w - 3, 25, fs.y + fs.h / 2, M(0x7a2e2b), false, false);
+      // Side office annex
+      box(20, 14, 30, fs.x - 12, 8, fs.y + fs.h - 18, M(0xd9c9b8), true, false);
+      box(16, 5, 2, fs.x - 12, 6, fs.y + fs.h - 33.5, M(0x5d6570), false, false);
+      // Roll-up bay doors on the apron-facing wall
+      for (const bx of [fs.x + 25, fs.x + 72]) {
+        const door = box(26, 20, 2, bx, 12, fs.y + 2, M(0xf5f2e8), false, false);
+        door.castShadow = true;
+        box(24, 1.5, 0.5, bx, 12, fs.y + 0.9, M(0xc0392b), false, false);
+      }
       const fireLbl = this._makeLabelSprite('FIRE / RESCUE', { font: 'bold 18px sans-serif' });
       fireLbl.position.set(fs.x + fs.w / 2, 8, fs.y - 8);
       s.add(fireLbl);
       this._fireTruck = box(56, 14, 22, fs.x + fs.w / 2, 8, fs.y + fs.h / 2, M(0xe04b4b));
       this._fireTruck.visible = fs.hasTruck;
+      // Yellow support van parked outside
+      box(20, 8, 10, fs.x - 22, 5, fs.y + 30, M(0xf2b234), true, false);
+      // Two firefighters on the forecourt
+      this._makeStaffFigure(0xc0392b, fs.x - 4, fs.y - 12);
+      this._makeStaffFigure(0xc0392b, fs.x + fs.w + 6, fs.y - 10);
 
-      // Decorative trees (two-tier crowns so they read as trees, not blobs)
-      const trees = [
-        [30, 60], [70, 120], [28, 210], [66, 300], [24, 420], [62, 520], [30, 630],
-        [160, 60], [420, 40], [700, 45], [980, 60], [1080, 120], [1090, 320],
-        [1092, 470], [1060, 620], [950, 40]
+      // Decorative foliage: mixed pine/deciduous trees, bushes and hedges
+      const foliage = [
+        [30, 60, 'pine'], [70, 120, 'tree'], [28, 210, 'pine'], [66, 300, 'tree'], [24, 420, 'pine'],
+        [62, 520, 'tree'], [30, 630, 'bush'], [160, 60, 'tree'], [420, 40, 'pine'], [700, 45, 'tree'],
+        [980, 60, 'pine'], [1060, 120, 'tree'], [1068, 320, 'pine'], [1062, 470, 'tree'], [1060, 620, 'pine'],
+        [950, 40, 'tree'], [140, 640, 'bush'], [880, 655, 'bush'], [620, 655, 'bush'], [340, 60, 'tree'],
+        [760, 100, 'pine'], [880, 250, 'tree'], [40, 90, 'tree'], [110, 250, 'pine']
       ];
-      for (const [tx, ty] of trees) {
-        const trunk = new T.Mesh(new T.CylinderGeometry(2.6, 3.4, 12, 6), M(0x8a6a48));
-        trunk.position.set(tx, 6, ty);
+      for (const [tx, ty, kind] of foliage) {
+        const sc = 0.8 + (Math.abs(tx * 31 + ty * 17) % 5) * 0.12;
+        if (kind === 'bush') {
+          const bush = new T.Mesh(new T.SphereGeometry(5 * sc, 7, 6), M(0x6fa355));
+          bush.position.set(tx, 2.5 * sc, ty);
+          bush.scale.y = 0.7;
+          bush.castShadow = true;
+          s.add(bush);
+          continue;
+        }
+        const trunk = new T.Mesh(new T.CylinderGeometry(2.4 * sc, 3 * sc, 12 * sc, 6), M(0x8a6a48));
+        trunk.position.set(tx, 6 * sc, ty);
         trunk.castShadow = true;
         s.add(trunk);
-        const crown1 = new T.Mesh(new T.ConeGeometry(13, 18, 8), M(0x5e8f4e));
-        crown1.position.set(tx, 20, ty);
-        crown1.castShadow = true;
-        s.add(crown1);
-        const crown2 = new T.Mesh(new T.ConeGeometry(9, 14, 8), M(0x74a75f));
-        crown2.position.set(tx, 31, ty);
-        crown2.castShadow = true;
-        s.add(crown2);
+        if (kind === 'pine') {
+          const c1 = new T.Mesh(new T.ConeGeometry(12 * sc, 18 * sc, 8), M(0x4f7d40));
+          c1.position.set(tx, 18 * sc, ty);
+          c1.castShadow = true;
+          s.add(c1);
+          const c2 = new T.Mesh(new T.ConeGeometry(9 * sc, 14 * sc, 8), M(0x5e8f4e));
+          c2.position.set(tx, 28 * sc, ty);
+          c2.castShadow = true;
+          s.add(c2);
+        } else {
+          const b1 = new T.Mesh(new T.SphereGeometry(11 * sc, 8, 7), M(0x74a75f));
+          b1.position.set(tx, 17 * sc, ty);
+          b1.castShadow = true;
+          s.add(b1);
+          const b2 = new T.Mesh(new T.SphereGeometry(8 * sc, 8, 7), M(0x86b96c));
+          b2.position.set(tx + 6 * sc, 14 * sc, ty - 4 * sc);
+          b2.castShadow = true;
+          s.add(b2);
+        }
       }
 
-      // Cars on the service road (animated in syncDynamic)
-      this._cars = [];
-      const carDefs = [[60, 0xe2574c, 1], [420, 0x4a90d9, -1], [760, 0xf2b234, 1], [1020, 0x67d5d2, -1]];
-      for (const [cx, col, dir] of carDefs) {
+      // Vehicle factory: sedans, buses, delivery trucks (moving + parked)
+      const wheelMat = M(0x3a3f45);
+      const makeCar = (col, kind = 'sedan') => {
         const g = new T.Group();
-        const body = new T.Mesh(new T.BoxGeometry(34, 9, 13), M(col));
-        body.position.y = 5.5;
-        body.castShadow = true;
-        const cabin = new T.Mesh(new T.BoxGeometry(16, 6, 11), M(0xf5f2e8));
-        cabin.position.set(-2, 12, 0);
-        // axles + wheels
-        const wheelMat = M(0x3a3f45);
+        if (kind === 'bus') {
+          const body = new T.Mesh(new T.BoxGeometry(48, 12, 14), M(col));
+          body.position.y = 7;
+          body.castShadow = true;
+          const win = new T.Mesh(new T.BoxGeometry(46, 3.5, 14.6), M(0xbcd9f2));
+          win.position.y = 10.5;
+          g.add(body, win);
+        } else if (kind === 'truck') {
+          const boxCar = new T.Mesh(new T.BoxGeometry(30, 11, 13), M(0xf5f2e8));
+          boxCar.position.set(-4, 7.5, 0);
+          boxCar.castShadow = true;
+          const cab = new T.Mesh(new T.BoxGeometry(10, 8, 12), M(col));
+          cab.position.set(14, 5.5, 0);
+          cab.castShadow = true;
+          g.add(boxCar, cab);
+        } else {
+          const body = new T.Mesh(new T.BoxGeometry(34, 9, 13), M(col));
+          body.position.y = 5.5;
+          body.castShadow = true;
+          const cabin = new T.Mesh(new T.BoxGeometry(16, 6, 11), M(0xf5f2e8));
+          cabin.position.set(-2, 12, 0);
+          g.add(body, cabin);
+        }
         for (const wx of [-11, 11]) {
           for (const wz of [-6.5, 6.5]) {
             const wheel = new T.Mesh(new T.CylinderGeometry(2.6, 2.6, 2.4, 8), wheelMat);
@@ -2622,12 +2961,189 @@
             g.add(wheel);
           }
         }
-        g.add(body, cabin);
+        return g;
+      };
+
+      // Road details: centre dashes, crosswalk, streetlamps, bus stop
+      for (let x = 20; x < 1110; x += 40) {
+        box(14, 0.45, 1.5, x, 0.45, 705, M(0xf5f2e8), false, false);
+      }
+      for (let x = 524; x <= 608; x += 12) {
+        box(5, 0.45, 24, x, 0.45, 705, M(0xf5f2e8), false, false);
+      }
+      const lampMat = new T.MeshBasicMaterial({ color: 0xfff3c4 });
+      for (let x = 120; x < 1100; x += 180) {
+        const pole = box(1.2, 16, 1.2, x, 8, 726, M(0x5d6570), true, false);
+        box(6, 1, 1.2, x + 3, 16, 726, M(0x5d6570), false, false);
+        const lamp = new T.Mesh(new T.SphereGeometry(1.6, 6, 6), lampMat);
+        lamp.position.set(x + 6, 15.4, 726);
+        s.add(lamp);
+        pole.castShadow = true;
+      }
+      // Bus stop shelter
+      box(26, 1, 12, 680, 1.7, 734, M(0x4a90d9), false, false);
+      for (const bx of [668, 692]) {
+        box(1.2, 8, 1.2, bx, 5, 734, M(0x5d6570), false, false);
+      }
+      box(22, 1.5, 4, 680, 2.2, 730, M(0x8d6a48), false, false);
+
+      // Moving traffic on the service road
+      this._cars = [];
+      const carDefs = [
+        [40, 0xe2574c, 1, 'sedan'], [260, 0x4a90d9, -1, 'sedan'], [480, 0xf2b234, 1, 'sedan'],
+        [700, 0x67d5d2, -1, 'sedan'], [900, 0x9aa8b8, 1, 'sedan'], [180, 0xf5f2e8, -1, 'truck'],
+        [560, 0xe2924c, 1, 'truck'], [820, 0xf2b234, 1, 'bus'], [60, 0x4aa9d9, -1, 'bus']
+      ];
+      for (const [cx, col, dir, kind] of carDefs) {
+        const g = makeCar(col, kind);
         g.position.set(cx, 0.4, dir > 0 ? 699 : 711);
         g.rotation.y = dir > 0 ? 0 : Math.PI;
         s.add(g);
-        this._cars.push({ g, speed: 12 + Math.random() * 8, dir });
+        this._cars.push({ g, speed: 11 + Math.random() * 9, dir });
       }
+
+      // Parking lot with parked cars (south-east of the terminal)
+      box(175, 1.2, 56, 1035, 0.6, 661, M(0x8d959e), false, true);
+      // bay markings + curb
+      for (let px = 951; px <= 1091; px += 28) {
+        box(1.5, 0.25, 26, px, 1.32, 642, M(0xf5f2e8), false, false);
+        box(1.5, 0.25, 26, px, 1.32, 680, M(0xf5f2e8), false, false);
+      }
+      box(4, 2, 56, 1122, 1.2, 661, M(0xc9ced6), false, false);
+      const parkedCols = [0xe2574c, 0x4a90d9, 0xf2b234, 0x67d5d2, 0xe2924c, 0x9aa8b8, 0x4ecb71, 0xef6a6a, 0xd9a05b, 0xa07840, 0x6c8db8, 0x74a75f];
+      let parkedIdx = 0;
+      for (const row of [642, 680]) {
+        for (let px = 965; px <= 1095; px += 28) {
+          const g = makeCar(parkedCols[parkedIdx % parkedCols.length], parkedIdx % 5 === 4 ? 'truck' : 'sedan');
+          g.position.set(px, 1.2, row);
+          g.rotation.y = row === 642 ? Math.PI / 2 : -Math.PI / 2;
+          s.add(g);
+          parkedIdx++;
+        }
+      }
+
+      // Ops / follow-me cars patrolling the apron
+      this._serviceCars = [];
+      const svcWps = [[420, 350], [700, 350], [740, 450], [420, 450]];
+      for (let i = 0; i < 2; i++) {
+        const g = makeCar(i === 0 ? 0xf5f2e8 : 0xf2b234, 'sedan');
+        g.scale.set(0.8, 0.8, 0.8);
+        this._serviceCars.push({ g, pos: { x: svcWps[i * 2][0], y: svcWps[i * 2][1] }, wps: svcWps, wi: (i * 2 + 1) % svcWps.length, speed: 22 + i * 6 });
+        s.add(g);
+      }
+
+      // Ambient pedestrians milling around inside the terminal (some pull rolling suitcases)
+      this._pedZones = [[620, 560, 810, 620], [420, 590, 560, 645], [570, 525, 780, 585], [200, 585, 300, 650]];
+      this._ambPeds = [];
+      const pedCols = [0xe8c9a8, 0xa9d4ff, 0xf2c96a, 0xb9f0c8, 0xffc1c1, 0xd7e3ef];
+      for (let i = 0; i < 14; i++) {
+        const spot = this._randomPedSpot();
+        const g = new T.Group();
+        const body = new T.Mesh(new T.CylinderGeometry(1.6, 1.9, 5, 6), M(pedCols[i % pedCols.length]));
+        body.position.y = 2.5;
+        body.castShadow = true;
+        const head = new T.Mesh(new T.SphereGeometry(1.7, 6, 6), M(0xe8c9a8));
+        head.position.y = 6.2;
+        g.add(body, head);
+        if (i % 3 === 0) {
+          // rolling suitcase trailing behind
+          const caseBag = new T.Mesh(new T.BoxGeometry(3, 4, 2), M(0x5d6570));
+          caseBag.position.set(-3.4, 2.2, 0);
+          const handle = new T.Mesh(new T.BoxGeometry(0.5, 3.5, 0.5), M(0x9aa3ae));
+          handle.position.set(-2.2, 4, 0);
+          g.add(caseBag, handle);
+        }
+        g.position.set(spot.x, 1.2, spot.y);
+        s.add(g);
+        this._ambPeds.push({
+          mesh: g,
+          pos: { x: spot.x, y: spot.y },
+          target: this._randomPedSpot(),
+          speed: 9 + Math.random() * 7,
+          wait: Math.random() * 2,
+          heading: 0
+        });
+      }
+
+      // Airport staff (static posts): officers, agents, handlers
+      const sHall = w.security;
+      this._makeStaffFigure(0x2e4a6e, sHall.x + 22, sHall.y + 62);   // security officer
+      this._makeStaffFigure(0x2e4a6e, sHall.x + 70, sHall.y + 62);   // security officer
+      const ciDesk = w.checkin;
+      this._makeStaffFigure(0x2a7a8a, ciDesk.x + 34, ciDesk.y - 8);  // check-in agent
+      this._makeStaffFigure(0x2a7a8a, ciDesk.x + 96, ciDesk.y - 8);  // check-in agent
+      this._makeStaffFigure(0xd9812e, w.terminal.x + 66, w.terminal.y + 60); // baggage handler
+      this._makeStaffFigure(0xd9812e, w.terminal.x + 84, w.terminal.y + 66); // baggage handler
+    }
+
+    _randomPedSpot(zones = this._pedZones) {
+      if (!zones) return { x: 600, y: 600 };
+      const z = zones[Math.floor(Math.random() * zones.length)];
+      return { x: rand(z[0], z[2]), y: rand(z[1], z[3]) };
+    }
+
+    // Soft haze ring: clear over the airport and its surroundings, haze far out
+    _makeHazeCanvas() {
+      const c = document.createElement('canvas');
+      c.width = 512; c.height = 420;
+      const g = c.getContext('2d');
+      // Full hazy fill
+      g.fillStyle = 'rgba(215,232,244,0.55)';
+      g.fillRect(0, 0, 512, 420);
+      g.fillStyle = 'rgba(215,232,244,0.45)';
+      g.fillRect(0, 0, 512, 420);
+      // Feather out a much larger clear zone (airport + road + parking)
+      g.globalCompositeOperation = 'destination-out';
+      g.filter = 'blur(16px)';
+      g.fillStyle = 'rgba(0,0,0,1)';
+      g.beginPath();
+      if (g.roundRect) g.roundRect(72, 118, 368, 262, 40); else g.rect(72, 118, 368, 262);
+      g.fill();
+      g.filter = 'blur(7px)';
+      g.beginPath();
+      if (g.roundRect) g.roundRect(88, 134, 336, 230, 32); else g.rect(88, 134, 336, 230);
+      g.fill();
+      g.filter = 'none';
+      g.globalCompositeOperation = 'source-over';
+      return c;
+    }
+
+    // Procedural grass texture: mottled greens with occasional lighter blades
+    _makeGrassCanvas() {
+      const c = document.createElement('canvas');
+      c.width = 128; c.height = 128;
+      const g = c.getContext('2d');
+      g.fillStyle = '#a8c884';
+      g.fillRect(0, 0, 128, 128);
+      for (let i = 0; i < 900; i++) {
+        const shades = ['#9fc17c', '#b1d18c', '#93b974', '#abd08a'];
+        g.fillStyle = shades[i % shades.length];
+        g.fillRect(Math.random() * 128, Math.random() * 128, 2 + Math.random() * 3, 1 + Math.random() * 2);
+      }
+      for (let i = 0; i < 40; i++) {
+        g.fillStyle = 'rgba(255,255,255,0.08)';
+        g.fillRect(Math.random() * 128, Math.random() * 128, 3, 2);
+      }
+      return c;
+    }
+
+    // Procedural chain-link fence texture (transparent grid)
+    _makeFenceCanvas() {
+      const c = document.createElement('canvas');
+      c.width = 64; c.height = 16;
+      const g = c.getContext('2d');
+      g.clearRect(0, 0, 64, 16);
+      g.strokeStyle = 'rgba(190,200,210,0.9)';
+      g.lineWidth = 1.2;
+      for (let x = 0; x <= 64; x += 8) {
+        g.beginPath(); g.moveTo(x, 0); g.lineTo(x + 8, 16); g.stroke();
+        g.beginPath(); g.moveTo(x + 8, 0); g.lineTo(x, 16); g.stroke();
+      }
+      g.strokeStyle = 'rgba(140,150,160,0.95)';
+      g.lineWidth = 2;
+      g.beginPath(); g.moveTo(0, 1); g.lineTo(64, 1); g.stroke();
+      g.beginPath(); g.moveTo(0, 15); g.lineTo(64, 15); g.stroke();
+      return c;
     }
 
     _makeLabelSprite(text, opts = {}) {
@@ -2648,6 +3164,7 @@
       g.textBaseline = 'middle';
       g.fillText(text, pad, c.height / 2);
       const tex = new T.CanvasTexture(c);
+      tex.colorSpace = T.SRGBColorSpace;
       tex.minFilter = T.LinearFilter;
       // depthTest:false keeps billboard labels from clipping into geometry
       // while the camera orbits (classic floating-UI-label behaviour).
@@ -2678,6 +3195,7 @@
       g.textBaseline = 'middle';
       g.fillText(text, 64, 68);
       const tex = new T.CanvasTexture(c);
+      tex.colorSpace = T.SRGBColorSpace;
       const mesh = new T.Mesh(
         new T.PlaneGeometry(wWorld, wWorld),
         new T.MeshBasicMaterial({ map: tex, transparent: true })
@@ -2930,6 +3448,43 @@
           car.g.position.x += car.speed * car.dir * dt;
           if (car.dir > 0 && car.g.position.x > 1200) car.g.position.x = -80;
           if (car.dir < 0 && car.g.position.x < -80) car.g.position.x = 1200;
+        }
+      }
+
+      // Status badges refresh once a second
+      this._badgeTimer -= dt;
+      if (this._badgeTimer <= 0) {
+        this._badgeTimer = 1;
+        const q = this.passengers.filter(p => p.state === 'queueSecurity' || p.state === 'toSecurity').length;
+        const perPax = 1 / CONFIG.baseSecurityRate;
+        const waitS = Math.round(q * perPax / Math.max(1, this.world.staff.securityOfficers));
+        this._updateLabel(this._badgeSec, `Security · Wait ${Math.floor(waitS / 60)}:${String(waitS % 60).padStart(2, '0')}`, { font: 'bold 20px sans-serif', bg: 'rgba(23,35,52,0.9)' });
+        const idleTrucks = this.trucks.filter(tr => tr.state === 'idle' || tr.state === 'returning').length;
+        this._updateLabel(this._badgeBag, `Baggage · ${idleTrucks > 0 ? 'Optimal' : 'Busy'}`, { font: 'bold 20px sans-serif', bg: 'rgba(23,35,52,0.9)' });
+      }
+
+      // Ops cars patrolling the apron loop
+      if (this._serviceCars) {
+        for (const sc of this._serviceCars) {
+          if (moveToward(sc.pos, sc.wps[sc.wi], sc.speed, dt, sc)) {
+            sc.wi = (sc.wi + 1) % sc.wps.length;
+          }
+          sc.g.position.set(sc.pos.x, 1.2, sc.pos.y);
+          sc.g.rotation.y = -(sc.heading || 0);
+        }
+      }
+
+      // Ambient pedestrians wandering the terminal concourses
+      if (this._ambPeds) {
+        for (const ped of this._ambPeds) {
+          if (ped.wait > 0) {
+            ped.wait -= dt;
+            if (ped.wait <= 0) ped.target = this._randomPedSpot();
+          } else if (moveToward(ped.pos, ped.target, ped.speed, dt, ped)) {
+            ped.wait = 1 + Math.random() * 2.5;
+          }
+          ped.mesh.position.set(ped.pos.x, 1.2, ped.pos.y);
+          ped.mesh.rotation.y = -(ped.heading || 0);
         }
       }
 
