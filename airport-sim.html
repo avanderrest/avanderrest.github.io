@@ -28,14 +28,174 @@
       overflow: hidden; /* fit to one screen */
     }
     .app {
-      max-width: 1700px;
-      margin: 0 auto;
-      padding: 10px 12px;
-      height: 100vh;
-      display: grid;
-      grid-template-rows: auto auto minmax(0, 1fr) auto;
-      gap: 8px;
+      position: fixed;
+      inset: 0;
+      overflow: hidden;
+      background: #162131;
     }
+    canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      background: #7da86a;
+      outline: none;
+    }
+    /* Bottom build toolbar */
+    .toolbar {
+      position: absolute;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 8px;
+      background: rgba(30, 40, 55, 0.92);
+      border: 1px solid #3f5678;
+      border-radius: 12px;
+      padding: 8px;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.35);
+      z-index: 20;
+    }
+    .toolbar .tbtn {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 1px;
+      min-width: 88px;
+      padding: 6px 10px;
+      border-radius: 9px;
+      background: #2d3f5a;
+      border: 1px solid #5a78a3;
+    }
+    .toolbar .tbtn .t-icon { font-size: 17px; line-height: 1.1; }
+    .toolbar .tbtn .t-name { font-size: 10.5px; font-weight: 600; color: #e8eef6; }
+    .toolbar .tbtn .t-cost { font-size: 10px; color: #8be28f; font-weight: 700; }
+    .toolbar .tbtn:disabled { opacity: 0.45; }
+    .toolbar .tbtn:disabled .t-cost { color: var(--muted); }
+
+    /* New-flight notifications (top right) */
+    #notifications {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      width: 240px;
+      z-index: 20;
+    }
+    .notif {
+      background: rgba(30, 40, 55, 0.92);
+      border: 1px solid #3f5678;
+      border-radius: 10px;
+      padding: 10px;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.35);
+      animation: slideIn 0.25s ease;
+      font-size: 12px;
+    }
+    .notif-title { font-weight: 700; color: #f3f7fb; margin-bottom: 2px; }
+    .notif-sub { color: var(--muted); font-size: 11px; margin-bottom: 6px; line-height: 1.3; }
+    @keyframes slideIn { from { transform: translateX(30px); opacity: 0; } to { transform: none; opacity: 1; } }
+    /* Selected-plane status panel (top left) */
+    #planePanel {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      width: 250px;
+      background: rgba(30, 40, 55, 0.94);
+      border: 1px solid #3f5678;
+      border-radius: 10px;
+      padding: 10px;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.35);
+      z-index: 20;
+      font-size: 12px;
+    }
+    #planePanel.hidden { display: none; }
+    .pp-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
+    .pp-head .pp-id { font-weight: 700; font-size: 14px; color: #f3f7fb; }
+    .pp-line { color: var(--muted); font-size: 11px; margin-bottom: 6px; line-height: 1.35; }
+    .pp-bars { display: grid; gap: 5px; margin-bottom: 6px; }
+    .pp-close {
+      background: transparent; border: none; color: var(--muted);
+      font-size: 14px; padding: 0 4px; cursor: pointer;
+    }
+    /* Pause menu */
+    #pauseMenu {
+      position: absolute;
+      inset: 0;
+      background: rgba(10, 15, 22, 0.6);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 40;
+    }
+    #pauseMenu.hidden { display: none; }
+    .pm-card {
+      width: 460px;
+      max-width: calc(100vw - 40px);
+      max-height: calc(100vh - 40px);
+      overflow-y: auto;
+      background: #243247;
+      border: 1px solid #3f5678;
+      border-radius: 14px;
+      padding: 16px;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.45);
+    }
+    .pm-card h2 { margin: 0 0 10px 0; font-size: 20px; }
+    .pm-card h3 { margin: 12px 0 8px 0; font-size: 13px; color: #dce9f8; text-transform: uppercase; letter-spacing: 0.6px; }
+    .pm-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .pm-stat {
+      background: #1d2b3f;
+      border: 1px solid #3a4f6b;
+      border-radius: 8px;
+      padding: 7px 9px;
+      font-size: 12px;
+    }
+    .pm-stat .ps-label { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 2px; }
+    .pm-stat .ps-value { font-weight: 700; font-size: 15px; color: #f3f7fb; }
+    .pm-build { display: grid; gap: 6px; }
+    .pm-row { display: flex; gap: 8px; margin-top: 12px; }
+    .pm-hint { margin-top: 10px; font-size: 10px; color: var(--muted); line-height: 1.4; }
+    /* Pause toggle button (top right) */
+    #btnPauseToggle {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      z-index: 30;
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      font-size: 16px;
+      padding: 0;
+    }
+    /* Transient toasts (bottom centre) */
+    #toasts {
+      position: absolute;
+      bottom: 26px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      align-items: center;
+      z-index: 25;
+      pointer-events: none;
+    }
+    .toast {
+      background: rgba(30, 40, 55, 0.92);
+      border: 1px solid #3f5678;
+      border-left: 4px solid #5a78a3;
+      border-radius: 8px;
+      padding: 7px 12px;
+      font-size: 12px;
+      color: #d7e3f1;
+      box-shadow: 0 4px 14px rgba(0,0,0,0.3);
+      animation: slideIn 0.2s ease;
+      max-width: 70vw;
+    }
+    .toast.good { border-left-color: var(--green); }
+    .toast.bad { border-left-color: var(--red); }
     .header-row {
       display: flex;
       align-items: baseline;
@@ -172,16 +332,7 @@
       justify-content: center;
       overflow: hidden;
     }
-    canvas {
-      display: block;
-      width: 100%;
-      height: 100%;
-      max-width: 100%;
-      max-height: 100%;
-      object-fit: contain;
-      border-radius: 6px;
-      background: #7da86a;
-    }
+    /* legacy 2D-layout rules below are unused; the fullscreen canvas rule above wins */
     .legend {
       display: flex;
       flex-wrap: wrap;
@@ -374,115 +525,32 @@
 </head>
 <body>
   <div class="app">
-    <div class="header-row">
-      <h1>Mini Airport Manager</h1>
-      <p class="subtitle">Accept offers, clear runway land/takeoff, turn planes around on time. No runway conflicts.</p>
-    </div>
+    <canvas id="game"></canvas>
 
-    <div class="hud">
-      <div class="hud-card">
-        <div class="label"><span>Cash</span></div>
-        <div class="value cash" id="hudCash">$0</div>
-        <div class="sub good-sub" id="hudIncome">+$0/h</div>
-      </div>
-      <div class="hud-card">
-        <div class="label"><span>Reputation</span></div>
-        <div class="value rep"><span id="hudRep">100%</span> <span class="stars" id="hudRepStars">★★★★★</span></div>
-        <div class="sub" id="hudRating">Rating 5.0</div>
-      </div>
-      <div class="hud-card">
-        <div class="label"><span>Time</span></div>
-        <div class="value time" id="hudTime">06:00</div>
-        <div class="sub" id="hudShift">Day 1 · ☀ 22°C</div>
-      </div>
-      <div class="hud-card">
-        <div class="label"><span>Passengers</span></div>
-        <div class="value" id="hudPax" style="color:#c7e4ff;">0 / 100</div>
-        <div class="sub" id="hudStaff">Staff: 4</div>
-      </div>
-      <div class="hud-card">
-        <div class="label">Runway</div>
-        <div class="value" id="hudRunway" style="font-size:18px; color:#9be3a2;">FREE</div>
-      </div>
-      <div class="hud-card">
-        <div class="label">Departed On Time</div>
-        <div class="value" id="hudScore" style="color:#f6d37a;">0</div>
-      </div>
-      <div class="speed-controls">
-        <div class="zoom-controls">
-          <button id="btnZoomOut" class="small" title="Zoom out (or mouse wheel)">−</button>
-          <button id="btnZoomFit" class="small active" title="Fit to screen">Fit</button>
-          <button id="btnZoomIn" class="small" title="Zoom in (or mouse wheel)">+</button>
+    <div class="toolbar" id="toolbar"></div>
+
+    <div id="notifications"></div>
+
+    <div id="planePanel" class="hidden"></div>
+
+    <button id="btnPauseToggle" title="Pause menu (P)">&#9208;</button>
+
+    <div id="pauseMenu" class="hidden">
+      <div class="pm-card">
+        <h2>Paused</h2>
+        <div class="pm-stats" id="pmStats"></div>
+        <h3>Build / Hire</h3>
+        <div class="pm-build" id="pmBuild"></div>
+        <div class="pm-row">
+          <button id="btnResume" class="good">Resume</button>
+          <button id="btnSpeed1">1x</button>
+          <button id="btnSpeed2">2x</button>
         </div>
-        <button id="btnPause" class="small">Pause</button>
-        <button id="btn1x" class="small active">1x</button>
-        <button id="btn2x" class="small">2x</button>
+        <div class="pm-hint">P / Esc: menu &middot; Wheel: zoom &middot; Left-drag: orbit &middot; Right-drag: pan &middot; Drag a plane onto a gate or the runway to route it</div>
       </div>
     </div>
 
-    <div class="main">
-      <div class="canvas-wrap">
-        <div class="canvas-area">
-          <canvas id="game" width="1120" height="720"></canvas>
-        </div>
-        <div class="legend">
-          <span><span class="swatch" style="background:#5aa9e6;"></span>Incoming/airborne</span>
-          <span><span class="swatch" style="background:#f2b24a;"></span>Servicing at gate</span>
-          <span><span class="swatch" style="background:#4ecb71;"></span>Ready to depart</span>
-          <span><span class="swatch" style="background:#ef6a6a;"></span>Delayed/conflict</span>
-          <span><span class="swatch" style="background:#c9d6e5;"></span>Passenger</span>
-          <span><span class="swatch" style="background:#8b6a4a;"></span>Baggage cart</span>
-        </div>
-      </div>
-
-      <div class="side">
-        <div class="panel" style="flex:0 0 auto;">
-          <h2>Runway Control <span class="badge">manual clearance</span></h2>
-          <div class="runway-status">
-            <div class="dot" id="runwayDot"></div>
-            <div class="status-text">
-              <strong id="runwayTitle">Runway 09/27 is free</strong>
-              <span id="runwayDetail" class="muted">One aircraft on the runway at a time.</span>
-            </div>
-          </div>
-          <div class="runway-tip">Planes land automatically when clear. Drag a plane onto a gate (or the runway for takeoff) to route it; buttons also work.</div>
-        </div>
-
-        <div class="panel">
-          <h2>Schedule / Air Traffic <span class="badge" id="flightCountBadge">0 flights</span></h2>
-          <div class="flight-list" id="flightList"></div>
-        </div>
-
-        <div class="panel">
-          <h2>Build / Hire</h2>
-          <div class="build-grid" id="buildGrid"></div>
-        </div>
-
-        <div class="panel">
-          <h2>Ops Log</h2>
-          <div class="log" id="log"></div>
-        </div>
-      </div>
-    </div>
-
-    <div class="footer-note">
-      <strong>How to play:</strong> Accept incoming offers, then press <em>Land</em> when the runway is free. Planes taxi to an open gate automatically. 
-      Passengers walk through security (and may buy from shops for bonus cash) while baggage is loaded. When all turnaround bars reach 100%, press <em>Takeoff</em>. 
-      Late departures and runway conflicts hurt reputation and cash.
-      <br><strong>Expand next:</strong> add a second runway with independent occupancy, weather delays, multi-terminal pathfinding, fuel/crew constraints, and persistent save/load.
-    </div>
-    <div class="toolbar">
-      <div class="tools">
-        <button class="tool" data-tool="build">🔨 Build</button>
-        <button class="tool" data-tool="terminal">🏢 Terminal</button>
-        <button class="tool" data-tool="gates">🛬 Gates</button>
-        <button class="tool" data-tool="services">🚒 Services</button>
-        <button class="tool" data-tool="staff">🧑 Staff</button>
-        <button class="tool" data-tool="finance">💰 Finance</button>
-        <button class="tool" data-tool="research">🧪 Research</button>
-      </div>
-      <div class="ticker" id="ticker">Welcome to Mini Airport Manager.</div>
-    </div>
+    <div id="toasts"></div>
   </div>
 
 <script src="https://unpkg.com/three@0.152.2/build/three.min.js"></script>
@@ -777,26 +845,17 @@
       this.dragLink = null; // active drag-guidance: { flightId, x, y, target }
 
       this.ui = {
-        cash: document.getElementById('hudCash'),
-        rep: document.getElementById('hudRep'),
-        repStars: document.getElementById('hudRepStars'),
-        time: document.getElementById('hudTime'),
-        hudShift: document.getElementById('hudShift'),
-        hudIncome: document.getElementById('hudIncome'),
-        hudRating: document.getElementById('hudRating'),
-        hudPax: document.getElementById('hudPax'),
-        hudStaff: document.getElementById('hudStaff'),
-        ticker: document.getElementById('ticker'),
-        runway: document.getElementById('hudRunway'),
-        score: document.getElementById('hudScore'),
-        flightList: document.getElementById('flightList'),
-        flightCountBadge: document.getElementById('flightCountBadge'),
-        log: document.getElementById('log'),
-        buildGrid: document.getElementById('buildGrid'),
-        runwayDot: document.getElementById('runwayDot'),
-        runwayTitle: document.getElementById('runwayTitle'),
-        runwayDetail: document.getElementById('runwayDetail'),
+        notifications: document.getElementById('notifications'),
+        toolbar: document.getElementById('toolbar'),
+        planePanel: document.getElementById('planePanel'),
+        pauseMenu: document.getElementById('pauseMenu'),
+        pmStats: document.getElementById('pmStats'),
+        pmBuild: document.getElementById('pmBuild'),
+        toasts: document.getElementById('toasts'),
+        btnPauseToggle: document.getElementById('btnPauseToggle'),
       };
+      this.selectedFlightId = null;
+      this._menuOpen = false;
 
       this.bindControls();
       this.initThree();
@@ -809,28 +868,6 @@
     }
 
     bindControls() {
-      const setSpeed = (s, btnId) => {
-        this.speed = s;
-        this.paused = (s === 0);
-        for (const id of ['btnPause', 'btn1x', 'btn2x']) {
-          document.getElementById(id).classList.toggle('active', id === btnId);
-        }
-      };
-      document.getElementById('btnPause').addEventListener('click', () => setSpeed(0, 'btnPause'));
-      document.getElementById('btn1x').addEventListener('click', () => setSpeed(1, 'btn1x'));
-      document.getElementById('btn2x').addEventListener('click', () => setSpeed(2, 'btn2x'));
-
-      // Zoom controls: buttons + mouse wheel on the canvas.
-      document.getElementById('btnZoomIn').addEventListener('click', () => {
-        this.setZoom(this.camera.zoom * 1.5);
-      });
-      document.getElementById('btnZoomOut').addEventListener('click', () => {
-        this.setZoom(this.camera.zoom / 1.5);
-      });
-      document.getElementById('btnZoomFit').addEventListener('click', () => {
-        this.setZoom(1);
-      });
-
       const canvas = this.canvas;
       const ndcFromEvent = (e) => {
         const rect = canvas.getBoundingClientRect();
@@ -876,6 +913,8 @@
           mode: (e.button === 2 || e.shiftKey) ? 'pan' : 'orbit',
           x: e.clientX,
           y: e.clientY,
+          downX: e.clientX,
+          downY: e.clientY,
           gp: (e.button === 2 || e.shiftKey) ? groundPoint(e) : null
         };
       });
@@ -931,56 +970,79 @@
           this.dragLink = null;
           return;
         }
+        if (this._orbitDrag) {
+          // A near-stationary click selects a plane (or clears the panel).
+          const moved = Math.abs(e.clientX - this._orbitDrag.downX) + Math.abs(e.clientY - this._orbitDrag.downY);
+          if (moved < 6 && this._orbitDrag.mode !== 'pan') {
+            const picked = this.pickPlaneAt(e);
+            this.selectPlane(picked && picked.state !== FlightState.OFFER ? picked.id : null);
+          }
+        }
         this._orbitDrag = null;
       });
 
-            // Delegate flight actions. Use pointerdown so presses register even if the list
-      // re-renders on the next simulation tick (click can be lost when DOM nodes swap).
-      const handleFlightAction = (e) => {
-        const target = e.target instanceof Element ? e.target : e.target.parentElement;
-        const btn = target ? target.closest('button[data-action]') : null;
-        if (!btn || btn.disabled) return;
-        const id = btn.getAttribute('data-id');
-        const action = btn.getAttribute('data-action');
-        const gateId = btn.getAttribute('data-gate');
-        const key = `${action}:${id}:${gateId || ''}`;
-        const now = performance.now();
-        if (this._lastActionKey === key && now - this._lastActionAt < 400) return; // dedupe pointerdown+click
-        this._lastActionKey = key;
-        this._lastActionAt = now;
-        e.preventDefault();
-        e.stopPropagation();
-        const flight = this.flights.find(x => x.id === id);
+            // Notifications: accept / decline offers
+      this.ui.notifications.addEventListener('pointerdown', (e) => {
+        const btn = e.target.closest('button[data-action]');
+        if (!btn) return;
+        const flight = this.flights.find(x => x.id === btn.getAttribute('data-id'));
         if (!flight) return;
-        if (action === 'accept') this.acceptOffer(flight);
-        else if (action === 'decline') this.declineOffer(flight);
-        else if (action === 'assign-gate') this.assignGate(flight, gateId);
-        else if (action === 'takeoff') this.requestTakeoff(flight);
-        else if (action === 'clear-emergency') this.clearEmergency(flight);
-      };
-      this.ui.flightList.addEventListener('pointerdown', handleFlightAction);
-      this.ui.flightList.addEventListener('mousedown', handleFlightAction);
-      this.ui.flightList.addEventListener('click', handleFlightAction);
+        e.stopPropagation();
+        if (btn.getAttribute('data-action') === 'accept') this.acceptOffer(flight);
+        else if (btn.getAttribute('data-action') === 'decline') this.declineOffer(flight);
+      });
 
-      // Bottom toolbar: build/management categories
-      document.querySelectorAll('.toolbar .tool').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const tool = btn.getAttribute('data-tool');
-          if (['build', 'terminal', 'gates', 'services', 'staff'].includes(tool)) {
-            const panel = this.ui.buildGrid.closest('.panel');
-            if (panel) {
-              panel.style.outline = '2px solid #8eb5ea';
-              setTimeout(() => { panel.style.outline = ''; }, 900);
-            }
-            this.addLog(`${btn.textContent.trim()}: manage it in the Build / Hire panel.`, '');
-          } else {
-            this.addLog(`${btn.textContent.trim()} is not part of this prototype yet.`, 'warn');
-          }
-        });
+      // Plane panel: gate assignment / takeoff / close
+      this.ui.planePanel.addEventListener('pointerdown', (e) => {
+        const btn = e.target.closest('button[data-action]');
+        if (!btn) return;
+        if (btn.getAttribute('data-action') === 'close-panel') { this.selectPlane(null); return; }
+        const flight = this.flights.find(x => x.id === btn.getAttribute('data-id'));
+        if (!flight) return;
+        if (btn.getAttribute('data-action') === 'assign-gate') this.assignGate(flight, btn.getAttribute('data-gate'));
+        else if (btn.getAttribute('data-action') === 'takeoff') this.requestTakeoff(flight);
+      });
+
+      // Pause menu: build list + resume + speed
+      this.ui.pmBuild.addEventListener('pointerdown', (e) => {
+        const btn = e.target.closest('[data-build]');
+        if (!btn) return;
+        const item = this.buildItems.find(i => i.id === btn.getAttribute('data-build'));
+        if (item) this.buyUpgrade(item);
+      });
+      this.ui.btnPauseToggle.addEventListener('click', () => this.togglePauseMenu());
+      document.getElementById('btnResume').addEventListener('click', () => this.togglePauseMenu(false));
+      document.getElementById('btnSpeed1').addEventListener('click', () => { this.speed = 1; });
+      document.getElementById('btnSpeed2').addEventListener('click', () => { this.speed = 2; });
+      window.addEventListener('keydown', (e) => {
+        if (e.key !== 'p' && e.key !== 'P' && e.key !== 'Escape') return;
+        if (e.key === 'Escape' && this.dragLink) return; // don't open menu mid-drag
+        this.togglePauseMenu();
       });
     }
 
     // ---------------------- Drag guidance (plane follows the mouse) ----------------------
+    // Raycast pick: which plane mesh is under this pointer event?
+    pickPlaneAt(e) {
+      if (!this.renderer3d) return null;
+      const rect = this.canvas.getBoundingClientRect();
+      const ndc = new THREE.Vector2(
+        ((e.clientX - rect.left) / rect.width) * 2 - 1,
+        -((e.clientY - rect.top) / rect.height) * 2 + 1
+      );
+      this._raycaster.setFromCamera(ndc, this.cam3d);
+      const hits = this._raycaster.intersectObjects([...this._planeMeshes.values()], true);
+      for (const h of hits) {
+        let o = h.object;
+        while (o && !o.userData.flightId) o = o.parent;
+        if (o && o.userData.flightId) {
+          const f = this.flights.find(x => x.id === o.userData.flightId);
+          if (f) return f;
+        }
+      }
+      return null;
+    }
+
     hitPlaneAt(wx, wy) {
       let best = null;
       let bestD = Infinity;
@@ -1137,23 +1199,101 @@
       const entry = { id: uid(), message, tone, time: formatTime(this.gameTime) };
       this.logEntries.unshift(entry);
       if (this.logEntries.length > 40) this.logEntries.pop();
-      // Alert ticker in the bottom toolbar shows the latest event
-      if (this.ui.ticker) {
-        const icon = tone === 'bad' ? '⚠' : (tone === 'good' ? '✓' : '•');
-        this.ui.ticker.textContent = `${icon} ${entry.time} — ${message}`;
-      }
-      this.renderLog();
+      console.log(`[${entry.time}] ${message}`);
+      if (tone === 'bad' || tone === 'good') this.showToast(message, tone);
     }
 
-    renderLog() {
-      this.ui.log.innerHTML = this.logEntries.map(e =>
-        `<div class="log-entry ${e.tone}"><span class="muted">[${e.time}]</span> ${e.message}</div>`
-      ).join('');
+    showToast(message, tone = '') {
+      const el = document.createElement('div');
+      el.className = 'toast ' + tone;
+      el.textContent = message;
+      this.ui.toasts.appendChild(el);
+      while (this.ui.toasts.children.length > 3) this.ui.toasts.firstChild.remove();
+      setTimeout(() => el.remove(), 4200);
     }
 
     syncUI() {
-      this.ui.cash.textContent = formatMoney(this.cash);
-      // Hourly income from the trailing 60s cash history
+      this.syncNotifications();
+      this.syncPlanePanel();
+      this.syncPauseMenu();
+      if (this.buildItems) this.updateToolbar();
+    }
+
+    syncNotifications() {
+      const offers = this.flights.filter(f => f.state === FlightState.OFFER);
+      const sig = offers.map(o => o.id).join('|');
+      if (sig === this._notifSig) return;
+      this._notifSig = sig;
+      this.ui.notifications.innerHTML = offers.map(o => `
+        <div class="notif">
+          <div class="notif-title">✈ New flight ${o.flightNo}</div>
+          <div class="notif-sub">${o.passengerCount} pax · pays ${formatMoney(o.payout)}<br>Arrives ${formatTime(o.arrivalTime)} · due ${formatTime(o.departureDue)}</div>
+          <div class="actions">
+            <button class="small good" data-action="accept" data-id="${o.id}">Accept</button>
+            <button class="small" data-action="decline" data-id="${o.id}">Decline</button>
+          </div>
+        </div>`).join('');
+    }
+
+    syncPlanePanel() {
+      const panel = this.ui.planePanel;
+      const f = this.selectedFlightId ? this.flights.find(x => x.id === this.selectedFlightId) : null;
+      if (!f || f.state === FlightState.DEPARTED || f.state === FlightState.EXPIRED || f.state === FlightState.OFFER) {
+        panel.classList.add('hidden');
+        this.selectedFlightId = null;
+        return;
+      }
+      const pillClass = f.state === FlightState.AT_GATE ? (f.turnaroundDone ? 'green' : 'amber') : (f.state === FlightState.GO_AROUND ? 'red' : 'blue');
+      const t = f.turnaround;
+      const due = Math.round(f.departureDue - this.gameTime);
+      let bars = '';
+      if (f.state === FlightState.AT_GATE) {
+        bars = `<div class="pp-bars">
+          ${this._bar('Deboard/Refuel', t.deboardRefuel)}
+          ${this._bar('Luggage', t.luggage, `${t.luggageBags}/${f.passengerCount}`)}
+          ${this._bar('Boarding', t.boarding, `${t.boardedCount}/${f.passengerCount}`)}
+        </div>`;
+      }
+      let act = '';
+      if (f.state === FlightState.WAITING_GATE) {
+        const free = this.world.gates.filter(g => g.unlocked && !g.flightId);
+        act = free.length
+          ? free.map(g => `<button class="small good" data-action="assign-gate" data-id="${f.id}" data-gate="${g.id}">Gate ${g.id.slice(1)}</button>`).join(' ')
+          : '<span class="muted">No free gate right now.</span>';
+      } else if (f.state === FlightState.AT_GATE && f.turnaroundDone) {
+        act = `<button class="small warn" data-action="takeoff" data-id="${f.id}">Takeoff</button>`;
+      } else if (f.emergencySmoke) {
+        act = '<span style="color:#ffcc8a;">Engine smoke — fire crews responding.</span>';
+      } else if (f.state === FlightState.APPROACHING || f.state === FlightState.GO_AROUND) {
+        act = '<span class="muted">Lands automatically when the runway is clear.</span>';
+      }
+      panel.innerHTML = `
+        <div class="pp-head">
+          <span class="pp-id">✈ ${f.flightNo}</span>
+          <span><span class="pill ${pillClass}">${f.statusLabel}</span> <button class="pp-close" data-action="close-panel" title="Close">×</button></span>
+        </div>
+        <div class="pp-line">${f.passengerCount} pax · pays ${formatMoney(f.payout)}<br>Dep due ${formatTime(f.departureDue)} (${due >= 0 ? Math.ceil(due / 60) + 'm left' : Math.ceil(-due / 60) + 'm late'})</div>
+        ${bars}
+        <div class="actions">${act}</div>`;
+      panel.classList.remove('hidden');
+    }
+
+    _bar(label, value, extra = '') {
+      const pct = clamp(Math.round(value), 0, 100);
+      const color = pct >= 100 ? '#4ecb71' : (pct > 0 ? '#f2b24a' : '#6a7f99');
+      return `
+        <div>
+          <div style="display:flex; justify-content:space-between; font-size:10px; color:#c9d6e5; margin-bottom:2px;">
+            <span>${label}</span><span>${extra ? extra + ' · ' : ''}${pct}%</span>
+          </div>
+          <div style="height:6px; background:#0f1824; border-radius:999px; overflow:hidden; border:1px solid #344a66;">
+            <div style="height:100%; width:${pct}%; background:${color};"></div>
+          </div>
+        </div>`;
+    }
+
+    syncPauseMenu() {
+      if (!this._menuOpen) return;
       const hist = this._cashHist || [];
       let income = 0;
       if (hist.length >= 2) {
@@ -1161,220 +1301,52 @@
         const span = last.t - first.t;
         if (span >= 5) income = Math.round((last.c - first.c) / span * 3600);
       }
-      this.ui.hudIncome.textContent = (income >= 0 ? '+$' : '-$') + Math.abs(income).toLocaleString() + '/h';
-      this.ui.hudIncome.style.color = income >= 0 ? '#8be28f' : '#f39a9a';
-      this.ui.rep.textContent = Math.round(this.reputation) + '%';
-      const starCount = clamp(Math.round(this.reputation / 20), 0, 5);
-      this.ui.repStars.textContent = '★★★★★'.slice(0, starCount) || '☆';
-      this.ui.hudRating.textContent = 'Rating ' + (this.reputation / 100 * 5).toFixed(1);
-      this.ui.time.textContent = formatTime(this.gameTime);
-      const day = Math.floor(this.gameTime / 1440) + 1;
-      this.ui.hudShift.textContent = `Day ${day} · ☀ ${20 + (Math.floor(this.gameTime / 300) % 5)}°C`;
-      // Terminal passengers vs gate capacity; staff count
       const cap = this.world.gates.filter(g => g.unlocked).length * 50;
-      this.ui.hudPax.textContent = `${this.passengers.length} / ${cap}`;
-      this.ui.hudStaff.textContent = 'Staff: ' + (4 + this.world.staff.securityOfficers + this.world.staff.baggageHandlers);
-      this.ui.score.textContent = String(this.departedOnTimeCount);
-
-      const rw = this.world.runway;
-      const occupied = !!rw.occupiedBy;
-      this.ui.runway.textContent = occupied ? 'OCCUPIED' : 'FREE';
-      this.ui.runway.style.color = occupied ? '#f39a9a' : '#9be3a2';
-      this.ui.runwayDot.className = 'dot ' + (occupied ? 'busy' : '');
-      if (!occupied) {
-        this.ui.runwayTitle.textContent = 'Runway 09/27 is free';
-        this.ui.runwayDetail.textContent = 'Assign landings and takeoffs carefully. Only one aircraft may use the runway at a time.';
-      } else {
-        const f = this.flights.find(fl => fl.id === rw.occupiedBy);
-        const label = f ? f.flightNo : 'Aircraft';
-        const mode = rw.occupiedMode === 'landing' ? 'landing/rollout' :
-                     rw.occupiedMode === 'takeoff' ? 'takeoff roll' :
-                     rw.occupiedMode === 'emergency' ? 'emergency hold' : 'in use';
-        this.ui.runwayTitle.textContent = `Runway occupied by ${label}`;
-        this.ui.runwayDetail.textContent = `Current operation: ${mode}. Do not clear another aircraft.`;
-      }
-
-      this.renderFlightList();
-      this.renderBuildMenu();
+      const day = Math.floor(this.gameTime / 1440) + 1;
+      const rows = [
+        ['Cash', formatMoney(this.cash)],
+        ['Income', (income >= 0 ? '+' : '-') + '$' + Math.abs(income).toLocaleString() + '/h'],
+        ['Reputation', Math.round(this.reputation) + '% · Rating ' + (this.reputation / 100 * 5).toFixed(1)],
+        ['Clock', `Day ${day}, ${formatTime(this.gameTime)}`],
+        ['Departed on time', `${this.departedOnTimeCount} / ${this.totalDeparted}`],
+        ['Passengers', `${this.passengers.length} in terminal / ${cap} cap`],
+        ['Staff', `${4 + this.world.staff.securityOfficers + this.world.staff.baggageHandlers} (security ${this.world.staff.securityOfficers}, handlers ${this.world.staff.baggageHandlers})`],
+        ['Baggage trucks', `${this.trucks.length} total · ${this.trucks.filter(t => t.state === 'idle').length} idle`],
+        ['Runway', this.world.runway.occupiedBy ? 'Occupied' + (this.world.runway.emergency ? ' (emergency)' : '') : 'Free'],
+      ];
+      this.ui.pmStats.innerHTML = rows.map(([k, v]) => `<div class="pm-stat"><div class="ps-label">${k}</div><div class="ps-value">${v}</div></div>`).join('');
+      this.ui.pmBuild.innerHTML = this.buildItems ? this.buildItems.map(item => {
+        const cost = item.cost();
+        const canBuy = item.canBuy();
+        const affordable = this.cash >= cost;
+        const label = !canBuy ? 'Owned' : `Buy ${formatMoney(cost)}`;
+        return `<div class="build-item"><div><div class="name">${item.name}</div><div class="muted" style="margin-top:2px;">${item.ownedLabel()}</div></div>
+          <button class="small ${canBuy && affordable ? 'good' : ''}" data-build="${item.id}" ${(!canBuy || !affordable) ? 'disabled' : ''}>${label}</button></div>`;
+      }).join('') : '';
     }
 
-    renderFlightList() {
-      const active = this.flights
-        .filter(f => f.state !== FlightState.DEPARTED && f.state !== FlightState.EXPIRED)
-        .sort((a, b) => {
-          // Planes currently at the airport (on ground / using runway) float to top.
-          const score = (f) => {
-            if (f.state === FlightState.AT_GATE) return f.turnaroundDone ? 0 : 1; // ready first, then servicing
-            if (f.state === FlightState.TAXI_TO_RUNWAY) return 2;
-            if (f.state === FlightState.TAKEOFF) return 3;
-            if (f.state === FlightState.LANDING || f.state === FlightState.ROLLOUT) return 4;
-            if (f.state === FlightState.WAITING_GATE) return 5;
-            if (f.state === FlightState.TAXI_TO_GATE) return 6;
-            if (f.state === FlightState.APPROACHING || f.state === FlightState.GO_AROUND) return 7;
-            if (f.state === FlightState.OFFER) return 8;
-            return 9;
-          };
-          const d = score(a) - score(b);
-          if (d !== 0) return d;
-          // Secondary: earlier departure due first
-          return (a.departureDue || 0) - (b.departureDue || 0);
-        });
-
-      this.ui.flightCountBadge.textContent = `${active.length} active`;
-      if (active.length === 0) {
-        const emptySig = 'empty';
-        if (this._lastFlightListSig !== emptySig) {
-          this.ui.flightList.innerHTML = '<div class="muted" style="font-size:12px; padding:8px;">No active flights. New offers will appear soon.</div>';
-          this._lastFlightListSig = emptySig;
-        }
-        return;
-      }
-
-      // Structural signature excludes fast-changing progress numbers so we don't rebuild
-      // the list during turnaround (which can swallow pointer/click events).
-      const freeGateSig = this.world.gates.filter(g => g.unlocked && !g.flightId).map(g => g.id).join(',');
-      const structureSig = active.map(f => {
-        const rw = this.world.runway;
-        const gate = this.world.gates.find(g => g.id === f.gateId);
-        return [
-          f.id, f.state, f.gateId || '', f.turnaroundDone ? 'R' : 'N',
-          f.late ? 'L' : 'T', f._readyAnnounced ? 'A' : 'NA',
-          (f.state === FlightState.APPROACHING || f.state === FlightState.GO_AROUND) ? (rw.occupiedBy ? 'RW1' : 'RW0') : '',
-          (f.state === FlightState.TAXI_TO_RUNWAY) ? (rw.occupiedBy ? 'RW1' : 'RW0') : '',
-          (f.state === FlightState.WAITING_GATE) ? `FG:${freeGateSig}` : '',
-          gate ? gate.name : ''
-        ].join('|');
-      }).join('::');
-
-      if (this._lastFlightListSig !== structureSig) {
-        const scrollTop = this.ui.flightList.scrollTop;
-        this.ui.flightList.innerHTML = active.map(f => this.flightCardHTML(f)).join('');
-        this.ui.flightList.scrollTop = scrollTop;
-        this._lastFlightListSig = structureSig;
-      }
-
-      // Update live progress in place for planes at gate.
-      for (const f of active) {
-        if (f.state !== FlightState.AT_GATE) continue;
-        this.updateProgressDOM(`deboard-${f.id}`, f.turnaround.deboardRefuel, '');
-        this.updateProgressDOM(`luggage-${f.id}`, f.turnaround.luggage, '');
-        this.updateProgressDOM(`boarding-${f.id}`, f.turnaround.boarding, `${f.turnaround.boardedCount}/${f.passengerCount}`);
-      }
+    togglePauseMenu(force) {
+      const open = force !== undefined ? force : !this._menuOpen;
+      if (open === this._menuOpen) return;
+      this._menuOpen = open;
+      this.ui.pauseMenu.classList.toggle('hidden', !open);
+      this.paused = open;
+      this.ui.btnPauseToggle.textContent = open ? '▶' : '⏸';
+      if (open) this.syncPauseMenu();
     }
 
-    updateProgressDOM(key, value, extra) {
-      const bar = this.ui.flightList.querySelector(`[data-progress-bar="${key}"]`);
-      const label = this.ui.flightList.querySelector(`[data-progress-label="${key}"]`);
-      if (!bar || !label) return;
-      const pct = clamp(Math.round(value), 0, 100);
-      bar.style.width = pct + '%';
-      bar.style.background = pct >= 100 ? '#4ecb71' : (pct > 0 ? '#f2b24a' : '#6a7f99');
-      label.textContent = `${extra ? extra + ' · ' : ''}${pct}%`;
+    selectPlane(flightId) {
+      this.selectedFlightId = flightId;
+      this.syncPlanePanel();
     }
 
-    flightCardHTML(f) {
-      const t = f.turnaround;
-      const dueIn = Math.round(f.departureDue - this.gameTime);
-      const dueText = dueIn >= 0 ? `in ${Math.ceil(dueIn / 60)}m` : `${Math.ceil(Math.abs(dueIn) / 60)}m late`;
-      const dueClass = dueIn < 0 ? 'red' : (dueIn < 120 ? 'amber' : 'green');
-      let pillClass = 'blue';
-      if (f.state === FlightState.AT_GATE && f.turnaroundDone) pillClass = 'green';
-      else if (f.state === FlightState.AT_GATE) pillClass = 'amber';
-      else if (f.state === FlightState.GO_AROUND || f.late) pillClass = 'red';
-      else if (f.state === FlightState.OFFER) pillClass = 'blue';
-
-      let details = '';
-      let actions = '';
-
-      if (f.state === FlightState.OFFER) {
-        details = `<div class="muted">Arrives ${formatTime(f.arrivalTime)} · Dep due ${formatTime(f.departureDue)} · ${f.passengerCount} pax · ${formatMoney(f.payout)}</div>`;
-        actions = `<div class="actions">
-          <button class="small good" data-action="accept" data-id="${f.id}">Accept</button>
-          <button class="small" data-action="decline" data-id="${f.id}">Decline</button>
-        </div>`;
-      } else if (f.state === FlightState.APPROACHING || f.state === FlightState.GO_AROUND) {
-        const runwayFree = !this.world.runway.occupiedBy;
-        details = `<div class="muted">${f.passengerCount} pax · Dep due ${formatTime(f.departureDue)} · ${formatMoney(f.payout)}</div>
-                   <div class="muted">${f.state === FlightState.GO_AROUND ? 'Circling after conflict/go-around. Will land automatically when runway is clear.' : (runwayFree ? 'On final approach. Landing automatically...' : 'Holding pattern. Will land automatically when runway is clear.')}</div>`;
-      } else if (f.state === FlightState.WAITING_GATE) {
-        details = `<div class="muted">Clear of runway, parked on the holding pad (off the taxiway). ${f.passengerCount} pax · Dep due ${formatTime(f.departureDue)}</div>`;
-        const freeGates = this.world.gates.filter(g => g.unlocked && !g.flightId);
-        if (freeGates.length === 0) {
-          actions = `<div class="muted" style="margin-top:6px;">No free gate. Unlock/build a gate or wait for one to open.</div>`;
-        } else {
-          actions = `<div class="actions">${freeGates.map(g => `<button class="small good" data-action="assign-gate" data-id="${f.id}" data-gate="${g.id}">Assign ${g.name}</button>`).join('')}</div>`;
-        }
-      } else if (f.state === FlightState.AT_GATE) {
-        const gate = this.world.gates.find(g => g.id === f.gateId);
-        details = `
-          <div class="muted">${gate ? gate.name : 'Gate'} · ${f.passengerCount} pax · Due <span class="pill ${dueClass}" style="margin-left:4px;">${dueText}</span></div>
-          <div style="margin-top:6px; display:grid; gap:4px;">
-            ${this.progressRow('Deboard/Refuel', t.deboardRefuel, '', `deboard-${f.id}`)}
-            ${this.progressRow('Luggage', t.luggage, '', `luggage-${f.id}`)}
-            ${this.progressRow('Boarding', t.boarding, `${t.boardedCount}/${f.passengerCount}`, `boarding-${f.id}`)}
-          </div>`;
-        if (f.turnaroundDone) {
-          actions = `<div class="actions">
-            <button class="small good" data-action="takeoff" data-id="${f.id}">Takeoff</button>
-          </div>`;
-        } else {
-          actions = `<div class="muted" style="margin-top:6px;">Turnaround in progress...</div>`;
-        }
-      } else if (f.state === FlightState.TAXI_TO_RUNWAY) {
-        const runwayFree = !this.world.runway.occupiedBy;
-        details = `<div class="muted">Taxiing/holding short of runway. Due ${formatTime(f.departureDue)}.</div>`;
-        actions = runwayFree
-          ? `<div class="actions"><button class="small warn" data-action="takeoff" data-id="${f.id}">Clear Takeoff</button></div>`
-          : `<div class="muted" style="margin-top:6px;">Runway occupied — takeoff clearance unavailable.</div>`;
-      } else if (f.state === FlightState.LANDING || f.state === FlightState.ROLLOUT || f.state === FlightState.TAKEOFF) {
-        details = `<div class="muted">Runway operation in progress (${Math.round(f.progress * 100)}%).</div>`;
-        if (f.emergencySmoke && this.world.runway.emergency && this.world.runway.emergency.flightId === f.id) {
-          const em = this.world.runway.emergency;
-          const pct = Math.round((1 - em.timer / em.total) * 100);
-          details += `<div style="margin-top:6px; color:#ffcc8a;">Engine smoke! Emergency response ${pct}%</div>`;
-          if (this.world.fireStation.hasTruck) {
-            details += `<div class="muted">Fire truck is responding.</div>`;
-          } else {
-            details += `<div class="muted">No fire truck! Clearance is slow. Buy one in Build/Hire.</div>`;
-          }
-        }
-      } else if (f.state === FlightState.TAXI_TO_GATE) {
-        details = `<div class="muted">Taxiing to ${f.gateId || 'gate'}.</div>`;
-      }
-
-      return `
-        <div class="flight-card">
-          <div class="row">
-            <div class="flight-id">${f.flightNo}</div>
-            <span class="pill ${pillClass}">${f.statusLabel}</span>
-          </div>
-          ${details}
-          ${actions}
-        </div>`;
-    }
-
-    progressRow(label, value, extra = '', key = '') {
-      const pct = clamp(Math.round(value), 0, 100);
-      const color = pct >= 100 ? '#4ecb71' : (pct > 0 ? '#f2b24a' : '#6a7f99');
-      const keyAttr = key ? ` data-progress-key="${key}"` : '';
-      const labelAttr = key ? ` data-progress-label="${key}"` : '';
-      return `
-        <div${keyAttr}>
-          <div style="display:flex; justify-content:space-between; font-size:11px; color:#c9d6e5; margin-bottom:2px;">
-            <span>${label}</span><span${labelAttr}>${extra ? extra + ' · ' : ''}${pct}%</span>
-          </div>
-          <div style="height:7px; background:#0f1824; border-radius:999px; overflow:hidden; border:1px solid #344a66;">
-            <div data-progress-bar="${key}" style="height:100%; width:${pct}%; background:${color}; transition:width 0.15s linear;"></div>
-          </div>
-        </div>`;
-    }
-
-    // ---------------------- Build menu ----------------------
+    // ---------------------- Build menu ----------------------    // ---------------------- Build menu ----------------------
     buildMenu() {
       this.buildItems = [
         {
           id: 'security',
-          name: 'Hire Security Officer',
+          icon: '👮',
+          name: 'Security Officer',
           desc: 'Speeds up the security queue so passengers reach gates faster.',
           cost: () => 350 + (this.world.staff.securityOfficers - 1) * 150,
           canBuy: () => this.world.staff.securityOfficers < 5,
@@ -1383,7 +1355,8 @@
         },
         {
           id: 'baggage',
-          name: 'Hire Baggage Handler',
+          icon: '🧰',
+          name: 'Baggage Handler',
           desc: 'Speeds up luggage loading for all gates.',
           cost: () => 300 + (this.world.staff.baggageHandlers - 1) * 150,
           canBuy: () => this.world.staff.baggageHandlers < 5,
@@ -1392,7 +1365,8 @@
         },
         {
           id: 'shop2',
-          name: 'Build Shop 2',
+          icon: '🏪',
+          name: 'Shop 2',
           desc: 'Extra shop gives passengers more chances to spend for bonus cash.',
           cost: () => this.world.shops[1].buildCost,
           canBuy: () => !this.world.shops[1].unlocked,
@@ -1401,7 +1375,8 @@
         },
         {
           id: 'gate3',
-          name: 'Unlock Gate 3',
+          icon: '🛬',
+          name: 'Gate 3',
           desc: 'Adds a third gate so you can handle more flights at once.',
           cost: () => this.world.gates[2].buildCost,
           canBuy: () => !this.world.gates[2].unlocked,
@@ -1410,7 +1385,8 @@
         },
         {
           id: 'firetruck',
-          name: 'Buy Fire Truck',
+          icon: '🚒',
+          name: 'Fire Truck',
           desc: 'Required to clear random engine smoke emergencies quickly.',
           cost: () => this.world.fireStation.buildCost,
           canBuy: () => !this.world.fireStation.hasTruck,
@@ -1418,32 +1394,35 @@
           buy: () => { this.world.fireStation.hasTruck = true; this.addLog('Fire truck purchased. Runway emergencies will be cleared faster.', 'good'); }
         }
       ];
-      this.renderBuildMenu();
-      this.ui.buildGrid.addEventListener('click', (e) => {
-        const btn = e.target.closest('[data-build]');
-        if (!btn) return;
+      this.renderToolbar();
+    }
+
+    // One-time bottom-toolbar button structure; states update in syncUI
+    renderToolbar() {
+      this.ui.toolbar.innerHTML = this.buildItems.map(item => `
+        <button class="tbtn" data-build="${item.id}" title="${item.desc}">
+          <span class="t-icon">${item.icon}</span>
+          <span class="t-name">${item.name}</span>
+          <span class="t-cost"></span>
+        </button>`).join('');
+      this.ui.toolbar.addEventListener('pointerdown', (e) => {
+        const btn = e.target.closest('button[data-build]');
+        if (!btn || btn.disabled) return;
         const item = this.buildItems.find(i => i.id === btn.getAttribute('data-build'));
         if (item) this.buyUpgrade(item);
       });
+      this.updateToolbar();
     }
 
-    renderBuildMenu() {
-      if (!this.buildItems) return;
-      this.ui.buildGrid.innerHTML = this.buildItems.map(item => {
+    updateToolbar() {
+      for (const item of this.buildItems) {
+        const btn = this.ui.toolbar.querySelector(`[data-build="${item.id}"]`);
+        if (!btn) continue;
         const cost = item.cost();
-        const canBuy = item.canBuy();
-        const affordable = this.cash >= cost;
-        const label = !canBuy ? 'Owned' : `Buy ${formatMoney(cost)}`;
-        return `
-          <div class="build-item">
-            <div>
-              <div class="name">${item.name}</div>
-              <div class="desc">${item.desc}</div>
-              <div class="muted" style="margin-top:4px;">${item.ownedLabel()}</div>
-            </div>
-            <button class="small ${canBuy && affordable ? 'good' : ''}" data-build="${item.id}" ${(!canBuy || !affordable) ? 'disabled' : ''}>${label}</button>
-          </div>`;
-      }).join('');
+        const owned = !item.canBuy();
+        btn.disabled = owned || this.cash < cost;
+        btn.querySelector('.t-cost').textContent = owned ? 'Owned' : '$' + cost.toLocaleString();
+      }
     }
 
     buyUpgrade(item) {
@@ -3304,6 +3283,7 @@
         let g = this._planeMeshes.get(f.id);
         if (!g) {
           g = this._buildPlaneMesh(this.flightColor(f), f.flightNo);
+          g.userData.flightId = f.id;
           this._planeMeshes.set(f.id, g);
           s.add(g);
         }
