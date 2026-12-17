@@ -451,9 +451,9 @@
  * Architecture:
  * - CONFIG/UTILS: constants and helpers
  * - World state: airport layout, gates, runway, shops, staff
- * - Entities: Flight, Passenger, BaggageCart
+ * - Entities: Flight, Passenger, Bag, BagTruck
  * - Game: simulation, scheduling, rules, UI wiring
- * - Renderer: canvas drawing
+ * - Renderer: Three.js 3D scene
  *
  * The simulation uses a simple state machine per flight and waypoint movement.
  * Runway occupancy is a single source of truth to enforce the conflict rule.
@@ -480,11 +480,14 @@
     baseLuggageTime: 20,
     baseSecurityRate: 1 / 3.2, // passengers per second per officer
     passengerWalkSpeed: 28,
-    cartSpeed: 70,
+    checkinServiceTime: 2.2,
+    bagBeltTime: 6,
+    truckCapacity: 10,
+    truckUnloadInterval: 0.7,
+    truckSpeed: 60,
     shopSpendChance: 0.35,
     shopSpendMin: 8,
     shopSpendMax: 22,
-    shopSkipWaitThreshold: 18, // seconds in security queue/process before passengers skip shop
     conflictRepPenalty: 8,
     conflictCashPenalty: 250,
     lateRepPenalty: 6,
@@ -580,6 +583,7 @@
       terminal: { x: 180, y: 470, w: 760, h: 190 },
       entrance: { x: 560, y: 640 },
       security: { x: 320, y: 525, w: 140, h: 75, queueSpots: 8 },
+      checkin: { x: 415, y: 596, w: 140, h: 26, desks: 2 },
       shops: [
         { id: 'S1', name: 'Shop 1', x: 560, y: 525, w: 100, h: 75, unlocked: true },
         { id: 'S2', name: 'Shop 2', x: 700, y: 525, w: 100, h: 75, unlocked: false, buildCost: 700 }
@@ -617,11 +621,10 @@
       this.turnaround = {
         deboardRefuel: 0,
         luggage: 0,
+        luggageBags: 0,
         boarding: 0,
         boardedCount: 0,
-        spawnedPassengers: 0,
-        luggageTripsDone: 0,
-        luggageTripsNeeded: 0
+        spawnedPassengers: 0
       };
       this.emergencySmoke = false;
       this.alertFlash = 0;
@@ -657,13 +660,16 @@
       this.id = uid();
       this.flightId = flight.id;
       this.gateId = flight.gateId;
-      this.state = 'toSecurity'; // toSecurity, queueSecurity, screening, toShop, shopping, toGate, boarded
-      this.pos = { x: world.entrance.x + rand(-30, 30), y: world.entrance.y + rand(-10, 10) };
+      this.state = 'toCheckin'; // toCheckin, queueCheckin, atCheckin, toSecurity, queueSecurity, screening, toShop, shopping, toGate, boarded
+      this.pos = { x: world.entrance.x + rand(-30, 30), y: world.entrance.y - rand(6, 18) };
       this.target = null;
       this.speed = CONFIG.passengerWalkSpeed * rand(0.85, 1.15);
       this.wantsShop = Math.random() < CONFIG.shopSpendChance;
       this.shopDone = false;
       this.queueIndex = 0;
+      this.ciQueueIndex = 0;
+      this.deskIndex = 0;
+      this.checkinTimer = 0;
       this.screeningTimer = 0;
       this.shoppingTimer = 0;
       this.radius = 3;
@@ -671,17 +677,29 @@
     }
   }
 
-  class BaggageCart {
-    constructor(flight, world, gate) {
+  // One checked bag travelling the conveyor to the baggage truck.
+  class Bag {
+    constructor(flightId) {
       this.id = uid();
-      this.flightId = flight.id;
-      this.gateId = gate.id;
-      this.pos = { x: world.terminal.x + 120, y: world.terminal.y + 40 }; // baggage depot
-      this.state = 'toPlane'; // toPlane, loading, toDepot, done
-      this.speed = CONFIG.cartSpeed;
-      this.loadTimer = 0;
-      this.capacity = 18; // passengers worth of bags per trip
-      this.remaining = flight.passengerCount;
+      this.flightId = flightId;
+      this.state = 'onBelt'; // onBelt, atBeltEnd
+      this.beltT = 0; // 0..1 along the conveyor
+    }
+  }
+
+  // Baggage truck: loads checked bags at the depot, drives to the assigned
+  // gate once full, unloads them onto the aircraft one at a time, returns.
+  class BagTruck {
+    constructor(index, dock) {
+      this.id = uid();
+      this.index = index;
+      this.dock = dock;
+      this.pos = { x: dock.x, y: dock.y };
+      this.state = 'idle'; // idle, loading, toPlane, unloading, returning
+      this.flightId = null;
+      this.bags = []; // ids of bags aboard (stack size)
+      this.path = [];
+      this.unloadTimer = 0;
     }
   }
 
@@ -703,7 +721,11 @@
       this.accumulator = 0;
       this.flights = [];
       this.passengers = [];
-      this.carts = [];
+      this.bags = [];
+      this.trucks = [];
+      for (let i = 0; i < 3; i++) {
+        this.trucks.push(new BagTruck(i, { x: 330 + i * 36, y: 548 }));
+      }
       this.logEntries = [];
       this.nextOfferIn = 4;
       this.flightCounter = 100;
@@ -807,7 +829,8 @@
         this._orbitDrag = {
           mode: (e.button === 2 || e.shiftKey) ? 'pan' : 'orbit',
           x: e.clientX,
-          y: e.clientY
+          y: e.clientY,
+          gp: (e.button === 2 || e.shiftKey) ? groundPoint(e) : null
         };
       });
 
@@ -834,12 +857,14 @@
         this._orbitDrag.x = e.clientX;
         this._orbitDrag.y = e.clientY;
         if (this._orbitDrag.mode === 'pan') {
-          const o = this.orbit;
-          const right = new THREE.Vector3(Math.cos(o.yaw), 0, -Math.sin(o.yaw));
-          const fwd = new THREE.Vector3(Math.sin(o.yaw), 0, Math.cos(o.yaw));
-          const k = o.dist * 0.0016;
-          o.target.addScaledVector(right, -dx * k);
-          o.target.addScaledVector(fwd, dy * k);
+          // Grab-the-ground panning: the world point under the cursor stays
+          // under the cursor, so panning feels correct at any camera angle.
+          const gpNow = groundPoint(e);
+          if (gpNow && this._orbitDrag.gp) {
+            this.orbit.target.x -= gpNow.x - this._orbitDrag.gp.x;
+            this.orbit.target.z -= gpNow.y - this._orbitDrag.gp.y;
+          }
+          this._orbitDrag.gp = gpNow;
         } else {
           this.orbit.yaw -= dx * 0.005;
           this.orbit.pitch = clamp(this.orbit.pitch + dy * 0.004, 0.15, 1.45);
@@ -1489,9 +1514,8 @@
       if (!flight.gateId) return;
       const gate = this.world.gates.find(g => g.id === flight.gateId);
       if (gate && gate.flightId === flight.id) gate.flightId = null;
-      // Remove passengers/carts for this flight that are no longer needed at the gate.
+      // Passengers of a departing flight are no longer needed.
       this.passengers = this.passengers.filter(p => p.flightId !== flight.id);
-      this.carts = this.carts.filter(c => c.flightId !== flight.id);
     }
 
     // ---------------------- Path helpers ----------------------
@@ -1550,28 +1574,20 @@
       flight.state = FlightState.AT_GATE;
       flight.stateTime = 0;
       flight.turnaround.deboardRefuel = 0;
-      flight.turnaround.luggage = 0;
-      // Keep boarding/spawn progress if passengers already checked in after landing.
+      // Keep luggage/boarding progress — bags may already be at the gate and
+      // passengers may have cleared security while the plane waited for a gate.
+      flight.turnaround.luggage = flight.turnaround.luggage || 0;
+      flight.turnaround.luggageBags = flight.turnaround.luggageBags || 0;
       flight.turnaround.boarding = flight.turnaround.boarding || 0;
       flight.turnaround.boardedCount = flight.turnaround.boardedCount || 0;
       flight.turnaround.spawnedPassengers = flight.turnaround.spawnedPassengers || 0;
-      flight.turnaround.luggageTripsDone = 0;
-      flight.turnaround.luggageTripsNeeded = Math.ceil(flight.passengerCount / 18);
 
       // Ensure any pre-spawned passengers know the assigned gate.
       for (const p of this.passengers) {
         if (p.flightId === flight.id) p.gateId = flight.gateId;
       }
 
-      // Spawn baggage cart
-      const gate = this.world.gates.find(g => g.id === flight.gateId);
-      if (gate) {
-        const cart = new BaggageCart(flight, this.world, gate);
-        cart.capacity = 18;
-        this.carts.push(cart);
-      }
-
-      this.addLog(`${flight.flightNo} arrived at ${flight.gateId}. Turnaround started.`, '');
+      this.addLog(`${flight.flightNo} arrived at ${flight.gateId}. Boarding and baggage handling start.`, '');
     }
 
     spawnDepartingPassengers(flight, dt, rate = 2.5) {
@@ -1582,7 +1598,7 @@
         flight._spawnAcc -= 1;
         const p = new Passenger(flight, this.world);
         p.pos.x = this.world.entrance.x + rand(-40, 40);
-        p.pos.y = this.world.entrance.y + rand(-8, 18);
+        p.pos.y = this.world.entrance.y - rand(6, 22); // spawn just inside the doors
         this.passengers.push(p);
         t.spawnedPassengers++;
       }
@@ -1617,19 +1633,24 @@
       }
     }
 
-    // ---------------------- Passenger & cart simulation ----------------------
+    // ---------------------- Passenger & baggage simulation ----------------------
     updatePassengers(dt) {
       const sec = this.world.security;
       const secQueueX = sec.x + 10;
-      const secQueueY = sec.y + sec.h + 10;
+      const secQueueY = sec.y - 14; // queue forms inside the building, north of the checkpoint
       const secScreenX = sec.x + sec.w / 2;
       const secScreenY = sec.y + sec.h / 2;
+      const ci = this.world.checkin;
+      const ciQueueX = ci.x + 8;
+      const ciQueueY = ci.y + ci.h + 10;
 
-      // Build queue for security
-      const queue = this.passengers.filter(p => p.state === 'queueSecurity' || p.state === 'toSecurity');
-      // Assign queue positions
-      const queueMembers = this.passengers.filter(p => p.state === 'queueSecurity');
-      queueMembers.forEach((p, i) => { p.queueIndex = i; });
+      // Security queue positions
+      const secQueueMembers = this.passengers.filter(p => p.state === 'queueSecurity');
+      secQueueMembers.forEach((p, i) => { p.queueIndex = i; });
+      // Check-in queue positions
+      const ciQueueMembers = this.passengers.filter(p => p.state === 'queueCheckin');
+      ciQueueMembers.forEach((p, i) => { p.ciQueueIndex = i; });
+      const atCheckin = this.passengers.filter(p => p.state === 'atCheckin');
 
       // Process screening slots
       const screening = this.passengers.filter(p => p.state === 'screening');
@@ -1641,30 +1662,61 @@
         if (!flight || flight.state === FlightState.DEPARTED || flight.state === FlightState.EXPIRED) {
           continue;
         }
-        // Passengers can check in and clear security as soon as their plane has landed (even before gate assignment).
-        // They only board once the flight is at an assigned gate.
+        // Passengers check in as soon as their plane has landed (even before gate
+        // assignment), then clear security and wait for boarding.
+        const planeDocked = flight.state === FlightState.AT_GATE;
         const gate = this.world.gates.find(g => g.id === (flight.gateId || p.gateId));
         const gateTarget = gate ? { x: gate.x + gate.w / 2 + rand(-10, 10), y: gate.y + gate.h - 5 } : null;
 
         switch (p.state) {
+          case 'toCheckin': {
+            const idx = ciQueueMembers.indexOf(p);
+            const spot = { x: ciQueueX + (idx % 6) * 14, y: ciQueueY + Math.floor((idx % 24) / 6) * 7 };
+            if (moveToward(p.pos, spot, p.speed, dt, p)) {
+              p.state = 'queueCheckin';
+            }
+            break;
+          }
+          case 'queueCheckin': {
+            const idx = ciQueueMembers.indexOf(p);
+            // Front of the queue steps up to a free desk.
+            if (idx !== -1 && idx < ci.desks && atCheckin.length < ci.desks) {
+              const front = ciQueueMembers.slice(0, ci.desks);
+              if (front.includes(p)) {
+                p.state = 'atCheckin';
+                p.deskIndex = idx;
+                p.checkinTimer = CONFIG.checkinServiceTime;
+              }
+            }
+            break;
+          }
+          case 'atCheckin': {
+            const deskX = ci.x + 34 + p.deskIndex * 62;
+            moveToward(p.pos, { x: deskX, y: ci.y + ci.h + 6 }, p.speed, dt, p);
+            p.checkinTimer -= dt;
+            if (p.checkinTimer <= 0) {
+              // Their bag goes onto the conveyor behind the desk.
+              this.bags.push(new Bag(flight.id));
+              p.state = 'toSecurity';
+            }
+            break;
+          }
           case 'toSecurity': {
-            const target = { x: secQueueX + (queueMembers.indexOf(p) % 6) * 10, y: secQueueY };
+            const target = { x: secQueueX + 20, y: secQueueY + 18 };
             if (moveToward(p.pos, target, p.speed, dt, p)) {
               p.state = 'queueSecurity';
-              p.waitedSecurity = 0;
             }
             break;
           }
           case 'queueSecurity': {
-            p.waitedSecurity = (p.waitedSecurity || 0) + dt;
             // Move to queue spot
-            const idx = queueMembers.indexOf(p);
+            const idx = secQueueMembers.indexOf(p);
             const spot = { x: secQueueX + (idx % 8) * 12, y: secQueueY + Math.floor(idx / 8) * 10 };
             moveToward(p.pos, spot, p.speed, dt, p);
             // Front of queue can enter screening
             if (idx !== -1 && idx < availableSlots + screening.length) {
               // determine if this passenger is among the front N not yet screening
-              const front = queueMembers.slice(0, this.world.staff.securityOfficers);
+              const front = secQueueMembers.slice(0, this.world.staff.securityOfficers);
               if (front.includes(p) && screening.length < this.world.staff.securityOfficers) {
                 p.state = 'screening';
                 p.screeningTimer = 1 / (CONFIG.baseSecurityRate); // seconds per passenger per officer
@@ -1673,13 +1725,13 @@
             break;
           }
           case 'screening': {
-            p.waitedSecurity = (p.waitedSecurity || 0) + dt;
             moveToward(p.pos, { x: secScreenX + rand(-2,2), y: secScreenY }, p.speed, dt, p);
             p.screeningTimer -= dt;
             if (p.screeningTimer <= 0) {
-              // If security took too long, passenger skips shop (lost retail revenue).
-              const canShop = p.wantsShop && !p.shopDone && (p.waitedSecurity || 0) <= CONFIG.shopSkipWaitThreshold;
-              if (canShop) {
+              // Through security before their plane is ready for boarding?
+              // Then they have time to visit a shop. Once the plane is docked
+              // they head straight to the gate.
+              if (p.wantsShop && !p.shopDone && !planeDocked) {
                 const openShop = this.pickOpenShop();
                 if (openShop) {
                   p.state = 'toShop';
@@ -1689,9 +1741,6 @@
                   p.state = 'toGate';
                 }
               } else {
-                if (p.wantsShop && !p.shopDone && (p.waitedSecurity || 0) > CONFIG.shopSkipWaitThreshold) {
-                  p.skippedShop = true;
-                }
                 p.state = 'toGate';
               }
             }
@@ -1722,9 +1771,9 @@
             break;
           }
           case 'toGate': {
-            // Wait in a post-security lounge area until a gate is assigned.
+            // Wait in a post-security lounge inside the terminal until a gate is assigned.
             if (!gateTarget) {
-              const lounge = { x: this.world.terminal.x + 520 + ((parseInt(p.id, 36) % 12) * 8), y: this.world.terminal.y + 130 + ((parseInt(p.id, 36) % 5) * 6) };
+              const lounge = { x: this.world.terminal.x + 520 + ((parseInt(p.id, 36) % 12) * 8), y: this.world.terminal.y + 100 + ((parseInt(p.id, 36) % 5) * 6) };
               moveToward(p.pos, lounge, p.speed, dt, p);
               break;
             }
@@ -1756,54 +1805,110 @@
       return best;
     }
 
-    updateCarts(dt) {
-      const depot = { x: this.world.terminal.x + 120, y: this.world.terminal.y + 35 };
-      for (const cart of this.carts) {
-        const flight = this.flights.find(f => f.id === cart.flightId);
-        if (!flight || flight.state === FlightState.DEPARTED || flight.state === FlightState.EXPIRED) {
-          cart.state = 'done';
-          continue;
-        }
-        const gate = this.world.gates.find(g => g.id === cart.gateId);
-        if (!gate) { cart.state = 'done'; continue; }
-        const planeSide = { x: gate.x + gate.w / 2 + 28, y: gate.y + 20 };
+    // ---------------------- Conveyor, bags & baggage trucks ----------------------
+    updateBagsAndTrucks(dt) {
+      const t = this.world.terminal;
+      const beltStartX = t.x + 34;
+      const beltLen = 84;
 
-        const speed = cart.speed * (1 + (this.world.staff.baggageHandlers - 1) * 0.35);
-
-        if (cart.state === 'toPlane') {
-          if (moveToward(cart.pos, planeSide, speed, dt, cart)) {
-            cart.state = 'loading';
-            cart.loadTimer = 1.2; // time to load bags at plane
-          }
-        } else if (cart.state === 'loading') {
-          cart.loadTimer -= dt;
-          if (cart.loadTimer <= 0) {
-            // Deliver a chunk
-            const chunk = Math.min(cart.capacity, cart.remaining);
-            cart.remaining -= chunk;
-            flight.turnaround.luggageTripsDone += 1;
-            const totalTrips = Math.max(1, Math.ceil(flight.passengerCount / cart.capacity));
-            // Progress based on passengers served
-            const delivered = flight.passengerCount - cart.remaining;
-            flight.turnaround.luggage = clamp((delivered / flight.passengerCount) * 100, 0, 100);
-            if (cart.remaining <= 0) {
-              flight.turnaround.luggage = 100;
-              cart.state = 'toDepot';
-            } else {
-              cart.state = 'toDepot';
-            }
-          }
-        } else if (cart.state === 'toDepot') {
-          if (moveToward(cart.pos, depot, speed, dt, cart)) {
-            if (cart.remaining <= 0) {
-              cart.state = 'done';
-            } else {
-              cart.state = 'toPlane';
-            }
+      // 1) Bags ride the conveyor behind check-in.
+      for (const bag of this.bags) {
+        if (bag.state === 'onBelt') {
+          bag.beltT += dt / CONFIG.bagBeltTime;
+          if (bag.beltT >= 1) {
+            bag.beltT = 1;
+            bag.state = 'atBeltEnd';
           }
         }
       }
-      this.carts = this.carts.filter(c => c.state !== 'done');
+
+      // 2) Bags reaching the belt end load onto a truck that is being loaded
+      // for their flight.
+      for (const bag of [...this.bags]) {
+        if (bag.state !== 'atBeltEnd') continue;
+        const truck = this.trucks.find(tr => tr.state === 'loading' && tr.flightId === bag.flightId && tr.bags.length < CONFIG.truckCapacity);
+        if (truck) {
+          truck.bags.push(bag.id);
+          this.bags.splice(this.bags.indexOf(bag), 1);
+        }
+      }
+
+      // 3) Assign idle trucks to flights with bags waiting at the depot.
+      for (const truck of this.trucks) {
+        if (truck.state !== 'idle') continue;
+        const waitingFlight = this.flights.find(f => this.bags.some(b => b.flightId === f.id));
+        if (waitingFlight) {
+          truck.state = 'loading';
+          truck.flightId = waitingFlight.id;
+          truck.pos = { x: truck.dock.x, y: truck.dock.y };
+        }
+      }
+
+      // 4) A loading truck departs when full, or when its flight has no more
+      // bags coming. It holds at the dock until its flight has a gate.
+      for (const truck of this.trucks) {
+        if (truck.state !== 'loading') continue;
+        const flight = this.flights.find(f => f.id === truck.flightId);
+        const moreComing = flight && this.bags.some(b => b.flightId === truck.flightId);
+        if (truck.bags.length === 0 && !moreComing) {
+          truck.state = 'idle';
+          truck.flightId = null;
+          continue;
+        }
+        if (truck.bags.length >= CONFIG.truckCapacity || (truck.bags.length > 0 && !moreComing)) {
+          if (!flight) {
+            truck.bags = [];
+            truck.state = 'idle';
+            truck.flightId = null;
+            continue;
+          }
+          const gate = this.world.gates.find(g => g.id === flight.gateId);
+          if (!gate) continue; // wait docked: flight still waiting for a gate
+          const standX = gate.x + gate.w + 26;
+          const standY = gate.y + 35;
+          truck.path = [
+            { x: truck.pos.x, y: 380 },
+            { x: standX, y: 380 },
+            { x: standX, y: standY }
+          ];
+          truck.state = 'toPlane';
+        }
+      }
+
+      // 5) Drive, unload one bag at a time, then return to the dock.
+      for (const truck of this.trucks) {
+        if (truck.state === 'toPlane' || truck.state === 'returning') {
+          if (truck.path.length > 0) {
+            const next = truck.path[0];
+            if (moveToward(truck.pos, next, CONFIG.truckSpeed, dt, truck)) truck.path.shift();
+          } else if (truck.state === 'toPlane') {
+            truck.state = 'unloading';
+            truck.unloadTimer = CONFIG.truckUnloadInterval;
+          } else {
+            truck.state = 'idle';
+            truck.flightId = null;
+          }
+        } else if (truck.state === 'unloading') {
+          const flight = this.flights.find(f => f.id === truck.flightId);
+          truck.unloadTimer -= dt;
+          if (truck.unloadTimer <= 0 && truck.bags.length > 0) {
+            truck.unloadTimer = CONFIG.truckUnloadInterval;
+            truck.bags.pop();
+            if (flight) {
+              flight.turnaround.luggageBags = Math.min(flight.passengerCount, flight.turnaround.luggageBags + 1);
+              flight.turnaround.luggage = clamp((flight.turnaround.luggageBags / flight.passengerCount) * 100, 0, 100);
+            }
+          }
+          if (truck.bags.length === 0) {
+            truck.path = [
+              { x: truck.pos.x, y: 380 },
+              { x: truck.dock.x, y: 380 },
+              { x: truck.dock.x, y: truck.dock.y }
+            ];
+            truck.state = 'returning';
+          }
+        }
+      }
     }
 
     // ---------------------- Flight state machine ----------------------
@@ -2058,7 +2163,6 @@
               }
               // Cleanup
               this.passengers = this.passengers.filter(p => p.flightId !== f.id);
-              this.carts = this.carts.filter(c => c.flightId !== f.id);
             }
             break;
           }
@@ -2146,7 +2250,7 @@
 
       this.updateFlights(dt);
       this.updatePassengers(dt);
-      this.updateCarts(dt);
+      this.updateBagsAndTrucks(dt);
 
       // Keep reputation/cash sane
       this.reputation = clamp(this.reputation, 0, 100);
@@ -2240,7 +2344,8 @@
 
       this._planeMeshes = new Map();
       this._paxMeshes = new Map();
-      this._cartMeshes = new Map();
+      this._truckMeshes = new Map();
+      this._bagMeshes = new Map();
       this._dragLine = null;
       this._hlMesh = null;
       this._hlBase = 0xffffff;
@@ -2330,8 +2435,9 @@
         }
       }
 
-      // Apron slab under the gates and the holding area (one flush surface)
-      box(550, 1.2, 125, 555, 0.6, 382.5, M(0xc9ced6), false, true);
+      // Apron slab under the gates and the holding area (one flush surface,
+      // extended south so baggage trucks can drive from the terminal onto it)
+      box(550, 1.2, 146, 555, 0.6, 397, M(0xc9ced6), false, true);
 
       // Holding pad: outline strips only (no slab, so it can't clip the apron)
       const pad = w.taxiway.holdingPad;
@@ -2345,7 +2451,7 @@
       // Terminal (open-top so the interior is visible from above)
       const t = w.terminal;
       box(t.w, 1.2, t.h, t.x + t.w / 2, 0.6, t.y + t.h / 2, M(0xf1e9d7), false, true);
-      box(t.w, 26, 3, t.x + t.w / 2, 13, t.y + 1.5, M(0xf1e9d7));                    // north wall
+      // North face left open: passengers walk out here to board their aircraft.
       box(t.w, 22, 3, t.x + t.w / 2, 11, t.y + t.h - 1.5, M(0xbcd9f2));              // south glass
       box(3, 26, t.h, t.x + 1.5, 13, t.y + t.h / 2, M(0xf1e9d7));                    // west wall
       box(3, 26, t.h, t.x + t.w - 1.5, 13, t.y + t.h / 2, M(0xf1e9d7));              // east wall
@@ -2385,6 +2491,16 @@
       const entLabel = this._makeLabelSprite('ENTRANCE', { font: 'bold 20px sans-serif' });
       entLabel.position.set(e.x, 6, e.y + 16);
       s.add(entLabel);
+
+      // Check-in desks along the south concourse
+      const ci = w.checkin;
+      for (let i = 0; i < ci.desks; i++) {
+        box(44, 9, 18, ci.x + 34 + i * 62, 5.7, ci.y + 13, M(0xd7cdb8), true, false);
+        box(30, 2, 12, ci.x + 34 + i * 62, 10.9, ci.y + 10, M(0x8fb7d9), false, false);
+      }
+      const ciLabel = this._makeLabelSprite('CHECK-IN', { font: 'bold 22px sans-serif' });
+      ciLabel.position.set(ci.x + 90, 9, ci.y + 46);
+      s.add(ciLabel);
 
       // Shops
       for (const shop of w.shops) {
@@ -2747,26 +2863,59 @@
         }
       }
 
-      // Baggage carts
-      for (const c of this.carts) {
-        let g = this._cartMeshes.get(c.id);
+      // Baggage trucks (with visible bag stacks)
+      for (const tr of this.trucks) {
+        let g = this._truckMeshes.get(tr.id);
         if (!g) {
           g = new T.Group();
-          const body = new T.Mesh(new T.BoxGeometry(14, 6, 10), new T.MeshLambertMaterial({ color: 0x6c8db8 }));
-          body.position.y = 3;
+          const body = new T.Mesh(new T.BoxGeometry(20, 7, 11), new T.MeshLambertMaterial({ color: 0xf5f2e8 }));
+          body.position.set(0, 4.5, 0);
           body.castShadow = true;
-          const lid = new T.Mesh(new T.BoxGeometry(10, 2, 8), new T.MeshLambertMaterial({ color: 0xf5f2e8 }));
-          lid.position.y = 7;
-          g.add(body, lid);
-          this._cartMeshes.set(c.id, g);
+          const cab = new T.Mesh(new T.BoxGeometry(7, 6, 10), new T.MeshLambertMaterial({ color: 0x4a90d9 }));
+          cab.position.set(11, 4, 0);
+          cab.castShadow = true;
+          g.add(body, cab);
+          g.userData.stack = [];
+          for (let i = 0; i < CONFIG.truckCapacity; i++) {
+            const bagMesh = new T.Mesh(new T.BoxGeometry(4, 3, 4), new T.MeshLambertMaterial({ color: 0xa07840 }));
+            bagMesh.position.set(-7 + (i % 5) * 4.4, 9.5 + Math.floor(i / 5) * 3.4, (i % 2) * 2 - 1);
+            bagMesh.visible = false;
+            g.userData.stack.push(bagMesh);
+            g.add(bagMesh);
+          }
+          this._truckMeshes.set(tr.id, g);
           s.add(g);
         }
-        g.position.set(c.pos.x, 1.2, c.pos.y);
+        g.position.set(tr.pos.x, 1.2, tr.pos.y);
+        if (tr.path.length > 0) {
+          const n = tr.path[0];
+          g.rotation.y = -Math.atan2(n.y - tr.pos.y, n.x - tr.pos.x);
+        }
+        g.userData.stack.forEach((b, i) => { b.visible = i < tr.bags.length; });
       }
-      for (const [id, g] of [...this._cartMeshes]) {
-        if (!this.carts.some(c => c.id === id)) {
+      for (const [id, g] of [...this._truckMeshes]) {
+        if (!this.trucks.some(tr => tr.id === id)) {
           s.remove(g);
-          this._cartMeshes.delete(id);
+          this._truckMeshes.delete(id);
+        }
+      }
+
+      // Checked bags on the conveyor
+      const term = this.world.terminal;
+      for (const bag of this.bags) {
+        let m = this._bagMeshes.get(bag.id);
+        if (!m) {
+          m = new T.Mesh(new T.BoxGeometry(3, 2.5, 2.5), new T.MeshLambertMaterial({ color: 0xa07840 }));
+          m.castShadow = true;
+          this._bagMeshes.set(bag.id, m);
+          s.add(m);
+        }
+        m.position.set(term.x + 34 + bag.beltT * 84, 4.4, term.y + 70);
+      }
+      for (const [id, m] of [...this._bagMeshes]) {
+        if (!this.bags.some(b => b.id === id)) {
+          s.remove(m);
+          this._bagMeshes.delete(id);
         }
       }
 
