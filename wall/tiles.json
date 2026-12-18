@@ -62,6 +62,10 @@
    "title": "Mini Airport Manager"
   },
   {
+   "game": "snowman-yard",
+   "title": "Snowman Yard"
+  },
+  {
    "game": "glowbound",
    "title": "Glowbound"
   },
@@ -127,7 +131,7 @@
    "app": "weekly-shop",
    "title": "Weekly Shop",
    "line": "plan meals, calories and a Sainsbury's list",
-   "img": "images/posters/neon-roll.jpg"
+   "img": "images/posters/weekly-shop.jpg"
   }
  ],
  "side": {
