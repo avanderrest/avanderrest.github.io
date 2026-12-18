@@ -14,6 +14,10 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const KID_R = 12;
 
 const S = window.__snow.S;
+// a leftover save from a previous run pollutes this one: deal a fresh yard before
+// measuring anything
+window.__snow.newYard(20261215);
+await wait(250);
 const kid0 = { x: S.kid.x, y: S.kid.y };
 
 // W walks her, and she stops when the key stops: nothing walks her on her own

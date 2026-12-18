@@ -26,6 +26,8 @@
   <main>
     <section class="stage">
       <canvas id="yard" aria-label="A snowy yard with three snowballs and a build mat"></canvas>
+      <canvas id="hud" aria-hidden="true"></canvas>
+      <button class="stack-prompt" id="stackPrompt" hidden>press Enter to stack</button>
       <div class="toast" id="toast" hidden></div>
     </section>
   </main>
@@ -38,7 +40,7 @@
         <li><b>Drag the snow</b> and <b>the little one</b> walks there. Walking into a ball shoves it along — a big base is slow going, a small head nips along. The ball grows while it is <b>pushed over fresh snow</b> (until you switch growing off with <b>Space</b>), fastest in the pale deep drifts, and the ground shows where it has been; crossing your own tracks gains nothing, so swing wide.</li>
         <li>Walking past the yard's <b>dressing</b> gathers it into the basket: the bobble hat, a scarf, a carrot, twigs and little lumps of coal.</li>
         <li><b>Push two snowballs together</b> and the game asks you to <b>press Enter</b> (or tap the prompt) — the smaller goes on top of the larger, and the snowman stands right where you built it.</li>
-        <li><b>Dress it with the tray</b> at the foot of the yard: the hat, the scarf, a carrot nose and twig arms go on if the basket can pay, and come off again if you change your mind (nothing is lost). Each coal button costs a lump of coal; press again at three to brush them all off. The postcard says what is wanted.</li>
+        <li><b>Dress it with the tray</b> at the foot of the yard: the hat, the scarf, a carrot nose and twig arms go on if the basket can pay, and come off again if you change your mind (nothing is lost). Each coal button <b>and</b> the coal eyes cost a lump of coal; press again to take them back. The postcard says what is wanted.</li>
         <li><b>Judge the snowman</b> once all three balls are stacked. Sizes and dressing are each worth a point — 8 in all, and up to three stars.</li>
         <li>The little one lifts the ball <b>closest to her</b> when two are touching — push the one you mean into place, then press Enter. Wrong ball on top? <b>Take a ball back</b> lifts the top one off. The pile always sets itself biggest on the bottom, smallest on top.</li>
         <li><b>WASD or the arrow keys</b> walk the little one — she moves while you hold them and stops when you stop. Walking into a snowball pushes it. <b>Space</b> switches growing <b>on and off</b> while a ball is at her feet — turn it off when a ball is big enough, then roll it about without making it bigger. With no ball near her, <b>Space</b> packs one out of the snow at her feet and she stays put. <b>Enter</b> puts a ball on top when two are near each other.</li>
@@ -49,6 +51,7 @@
     </div>
   </div>
 
+  <script src="https://unpkg.com/three@0.152.2/build/three.min.js"></script>
   <script type="module" src="view.js"></script>
 </body>
 

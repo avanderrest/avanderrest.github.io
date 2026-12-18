@@ -48,8 +48,9 @@ const MOW = 0.6;                           // the swath a ball mows, as a share 
 const DEEP_BLOBS = 12, BARE_BLOBS = 4;     // the yard's drifts and bare patches, from the seed
 const WANTED_BUTTONS = [0, 2, 2, 3, 3, 0]; // what postcards ask for (a lone button is odd)
 
-// what each dressing takes out of the basket: arms are two twigs, a button one coal
-export const DRESS_COST = { hat: { hat: 1 }, scarf: { scarf: 1 }, carrot: { carrot: 1 }, arms: { twig: 2 }, buttons: { coal: 1 } };
+// what each dressing takes out of the basket: arms are two twigs, a button or a pair
+// of eyes one coal
+export const DRESS_COST = { hat: { hat: 1 }, scarf: { scarf: 1 }, carrot: { carrot: 1 }, arms: { twig: 2 }, buttons: { coal: 1 }, eyes: { coal: 1 } };
 export const DRESS_KINDS = ['hat', 'scarf', 'buttons', 'carrot', 'arms'];
 export const TRAIT_LABELS = {
   hat: (on) => (on ? 'a bobble hat' : 'no hat'),
@@ -166,7 +167,7 @@ export function createYard({ saved, seed, on = () => {} } = {}) {
     S.card = buildPostcard(S.seed);
     S.items = buildItems(S.seed, S.card.want, y.starts);
     S.basket = { hat: 0, scarf: 0, carrot: 0, twig: 0, coal: 0 };
-    S.dress = { hat: false, scarf: false, buttons: 0, carrot: false, arms: false };
+    S.dress = { hat: false, scarf: false, buttons: 0, carrot: false, arms: false, eyes: false };
     S.growing = true;                 // Space switches the snow's grip on and off
     S.judged = null;
     S.best = { rounds: 0, stars: 0 };
@@ -205,6 +206,7 @@ export function createYard({ saved, seed, on = () => {} } = {}) {
       buttons: Number.isInteger(v.dress?.buttons) && v.dress.buttons >= 0 && v.dress.buttons <= 3 ? v.dress.buttons : 0,
       carrot: !!(v.dress && v.dress.carrot),
       arms: !!(v.dress && v.dress.arms),
+      eyes: !!(v.dress && v.dress.eyes),
     };
     S.judged = v.judged && Number.isFinite(v.judged.points) ? { ...v.judged } : null;
     S.growing = v.growing !== false;   // a save from before the toggle was always growing
@@ -281,7 +283,8 @@ export function createYard({ saved, seed, on = () => {} } = {}) {
     }
     // only add to an existing pile when it is not already a finished snowman
     if (top && !S.slots.every((s) => s != null)) {
-      // a loose ball laid against any tier of the pile goes on top of it
+      // a loose ball laid against any tier of the pile goes on top of it — with a
+      // generous touch, so the second of a pair still counts after the first went up
       const base = S.slots[0];
       for (const b of loose) {
         let touching = false;
@@ -289,7 +292,7 @@ export function createYard({ saved, seed, on = () => {} } = {}) {
           const t = S.slots[k];
           if (!t) continue;
           const td = Math.hypot(b.x - base.x, b.y - stackTop(k));
-          if (td <= t.r + b.r + 24) { touching = true; break; }
+          if (td <= t.r + b.r + 44) { touching = true; break; }
         }
         if (!touching) continue;
         if (!kidNear((b.x + base.x) / 2, (b.y + base.y) / 2)) continue;
@@ -366,7 +369,7 @@ export function createYard({ saved, seed, on = () => {} } = {}) {
     if (S.slots.every((s) => s != null)) return best;
     if (top) for (const b of loose) {
       if (b.r < MIN_STACK) continue;
-      if (Math.hypot(b.x - top.x, b.y - top.y) > top.r + b.r + 24) continue;
+      if (Math.hypot(b.x - top.x, b.y - top.y) > top.r + b.r + 44) continue;
       const x = (b.x + top.x) / 2, y = (b.y + top.y) / 2;
       const kd = Math.hypot(x - S.kid.x, y - S.kid.y);
       if (near(x, y) && kd < bd) { bd = kd; best = { x, y, ids: [b.id, top.id] }; }
@@ -476,7 +479,7 @@ export function createYard({ saved, seed, on = () => {} } = {}) {
       emit('save');
       return S.dress.buttons;
     }
-    const item = { hat: 'hat', scarf: 'scarf', carrot: 'carrot', arms: 'twig' }[kind];
+    const item = { hat: 'hat', scarf: 'scarf', carrot: 'carrot', arms: 'twig', eyes: 'coal' }[kind];
     if (!item) return null;
     if (S.dress[kind]) {                    // take it off: the bits go back in the basket
       S.basket[item] += item === 'twig' ? 2 : 1;
@@ -487,6 +490,10 @@ export function createYard({ saved, seed, on = () => {} } = {}) {
     }
     const need = DRESS_COST[kind][item];
     if (S.basket[item] < need) {
+      if (kind === 'eyes') {
+        once('no-eyes', 2, 'No coal in the basket yet — little dark lumps are out in the yard.');
+        return null;
+      }
       once('no-' + kind, 2, `No ${ITEM_NAMES[item]}${need > 1 ? 's' : ''} in the basket yet — they are out in the yard somewhere.`);
       return null;
     }

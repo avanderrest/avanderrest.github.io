@@ -45,14 +45,20 @@ postcard. Everything saves as you go.
   loose balls; the new ball lands just at her feet (26 px along her facing) so the very
   next stride can push it in any direction. Her position never changes.
 - **Nothing stacks by itself.** Enter/L lifts only when two loose balls are touching
-  (centres within r₁+r₂+24) or a loose ball lies against the standing pile, and the kid is
+  (centres within r₁+r₂+32) or a loose ball lies against the standing pile (a generous
+  r+tier+44, so the second of a pair still counts after the first went up), and the kid is
   within 320 px. When several pairs qualify it lifts the pair nearest the kid. The
   smaller of a pair goes on top, and the standing pile sorts itself biggest-at-bottom on
   every lift, so a small head is welcome and no ball is refused for being too big. **Take a
   ball back** lifts the top one off in place; a take-back and re-lift changes no sizes.
 - **The dressing is found, not given.** Hat, scarf, carrot, twigs and coal lie out in the
-  yard (same seed, same scatter), collected at 34 px. Arms cost two twigs, each coal
-  button one lump; taking a dressing off pays it back; buttons at three brush off at once.
+  yard (same seed, same scatter), collected at 34 px — built larger than life and each
+  wearing a slowly spinning gold glint that twinkles, so they can be spotted in all that
+  white. Arms cost two twigs, each coal
+  button one lump, and a pair of coal eyes one lump too — the eyes are dressed on with
+  the tray, never automatic, and any of them comes off for a refund. Buttons at three
+  brush off at once. Eyes are decoration; the postcard's eight points count the five
+  wanted dressings only.
 - **The postcard is the goal, in plain numbers**: bottom 43–59, middle 28–42, head 20–30
   radius, plus five dressings. A band or a match is one point; no partial credit.
 - **Seeds and saves**: the yard, postcard, scatter and snowfall come from `#seed=`
@@ -62,16 +68,24 @@ postcard. Everything saves as you go.
 
 ## Art bible
 
-Canvas 2D: one static base layer per yard (snow wash, drift blotches, cells from the
-sim's `base`, grain, fence, vignette), then per frame tracks, dressing lying in the snow,
-shaded balls, the snowman standing where it was built in fake side view (overlap 0.78r
-per tier; face, coal buttons, scarf band and tail, hat, twig arms), the ball just lifted
-arcing up from where it lay, and the kid in her snowsuit and bobble hat, bobbing as she
-walks. Judge / New yard / Take a ball back sit top-right on the canvas; the tray and the
-stack prompt are canvas buttons too — **there is no side panel, postcard box or mat**.
-Palette: dusk `#22304e`, snow `#e4eaf3`, paper `#fff8ec`, ink `#33415e`, carrot `#d96a4b`.
-Patrick Hand throughout. Snowfall is view-only, skipped under reduced motion; the game
-itself is turn-free, so nothing else moves without the player.
+Three.js diorama: the yard sits on an endless snowfield — a huge plane that follows the
+view's centre so the snow runs out past the fog in every direction — with a white Fog
+(#e9eef7) ramping up past mid-yard and scaling to the camera's distance, so the edges
+dissolve into mist and the world never shows an edge. The painted base (snow wash, drift
+blotches, cells from the sim's `base`, grain) is the yard's texture on a ground
+plane; the mowed tracks repaint onto it whenever the count changes. Balls are spheres with a baked top-lit gradient that read against
+the snow whatever the lights do, rotating about the axis across their motion as they roll;
+the kid is a small figure in her snowsuit and bobble hat that faces where she walks and
+bobs as she moves; the snowman stands where it was built, tiers overlapped 0.78r, with
+face, coal buttons, scarf band and tail, hat and twig arms as meshes; the ball just lifted
+arcs up from where it lay. Dressing lies in the snow as little models. Contact shadows are
+painted discs; snowfall is a screen-space Points cloud. Judge / New yard / Take a ball
+back sit top-right on a 2D HUD canvas over the 3D view; the tray rides the foot and the
+stack prompt is an HTML pill projected onto the pair — **there is no side panel, postcard
+box or mat**. Palette: dusk `#22304e` in the HUD ink, snow `#e4eaf3`, paper `#fff8ec`,
+ink `#33415e`, carrot `#d96a4b`. Patrick Hand
+throughout. Snowfall is view-only, skipped under reduced motion; the game itself is
+turn-free, so nothing else moves without the player.
 
 ## Sound
 
@@ -86,9 +100,13 @@ chime on judging that grows a note per star.
   `newYard`, `step`, `buildSave`, plus `stackable`/`stackTop`/`ballAtFeet`. Exports W/H,
   CELL, GW/GH, BALL_MIN/BALL_MAX, MIN_STACK, KID_PACE, KID_R, LIFT_REACH, PICK_REACH,
   KID_HOME, TIERS, BANDS and the dressing tables.
-- `view.js`: canvas (base layer, tracks, items, balls, snowman, kid, snowfall), canvas
-  HUD/tray/prompt hit-testing, pointer and keyboard input (short re-aimed strides, stop on
-  release), sound, the save timer and `window.__snow`.
+- `view.js`: the Three.js diorama (renderer, ground texture from the painted base, fence,
+  balls that roll, the kid, the snowman, dressing models, snowfall), the 2D HUD canvas
+  over it (tray/actions hit-testing), the projected stack prompt, pointer input via a
+  ground-plane ray and keyboard input (short re-aimed strides, stop on release), sound,
+  the save timer and `window.__snow`. Middle mouse pans the camera and right mouse swings
+  it round the yard; the fit always pulls back just enough to keep the whole yard framed.
+  `window.__snow.three` exposes the renderer/scene/camera for tests and the console.
 - `index.html`, `style.css`: the page and the help card; no side panel.
 - Tests: `test/snowman-yard/bot.node.js` (gathers the scatter and sizes all three balls
   through the real verbs over many seeds), `save.node.js` (same seed same yard, restore
