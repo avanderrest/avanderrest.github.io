@@ -74,17 +74,22 @@
     .toolbar .tbtn:disabled { opacity: 0.45; }
     .toolbar .tbtn:disabled .t-cost { color: var(--muted); }
 
-    /* New-flight notifications (top right) */
+    /* New-flight notifications (top right, below the pause button; they stack
+       downward and never cover the build buttons at the bottom) */
     #notifications {
       position: absolute;
-      top: 12px;
+      top: 60px;
       right: 12px;
+      bottom: 120px; /* hard stop above the toolbar */
       display: flex;
       flex-direction: column;
       gap: 8px;
       width: 240px;
+      overflow: hidden;
       z-index: 20;
+      pointer-events: none;
     }
+    #notifications .notif { pointer-events: auto; }
     .notif {
       background: rgba(30, 40, 55, 0.92);
       border: 1px solid #3f5678;
@@ -691,8 +696,8 @@
       ],
       terminal: { x: 180, y: 470, w: 760, h: 190 },
       entrance: { x: 560, y: 640 },
-      security: { x: 320, y: 525, w: 140, h: 75, queueSpots: 8 },
-      checkin: { x: 415, y: 596, w: 140, h: 26, desks: 2 },
+      security: { x: 312, y: 545, w: 248, h: 34 },
+      checkin: { x: 415, y: 604, w: 140, h: 26, desks: 2 },
       shops: [
         { id: 'S1', name: 'Shop 1', x: 560, y: 525, w: 100, h: 75, unlocked: true },
         { id: 'S2', name: 'Shop 2', x: 700, y: 525, w: 100, h: 75, unlocked: false, buildCost: 700 }
@@ -856,6 +861,8 @@
       };
       this.selectedFlightId = null;
       this._menuOpen = false;
+      this._secTicket = 0;
+      this._ciTicket = 0;
 
       this.bindControls();
       this.initThree();
@@ -923,9 +930,7 @@
         if (this.dragLink) {
           const gp = groundPoint(e);
           if (!gp) return;
-          // Plane follows the cursor across the ground plane (speed of the mouse).
-          const plane = this.flights.find(x => x.id === this.dragLink.flightId);
-          if (plane) { plane.pos.x = gp.x; plane.pos.y = gp.y; }
+          // The plane stays parked: dragging draws the route line it will follow.
           const pts = this.dragLink.points;
           const last = pts[pts.length - 1];
           if (Math.hypot(gp.x - last.x, gp.y - last.y) >= 12 && pts.length < 160) {
@@ -943,17 +948,19 @@
         this._orbitDrag.y = e.clientY;
         if (this._orbitDrag.mode === 'pan') {
           // Grab-the-ground panning: the world point under the cursor stays
-          // under the cursor. The camera is refreshed immediately after each
-          // step so consecutive pointer events never raycast with a stale
-          // camera (that feedback loop caused pan jitter).
+          // under the cursor. The anchor is re-raycast with the updated camera
+          // after each step — using the pre-move raycast as the next anchor
+          // desynced the baseline and made the pan stutter.
           const gpNow = groundPoint(e);
           if (gpNow && this._orbitDrag.gp) {
             this.orbit.target.x -= gpNow.x - this._orbitDrag.gp.x;
             this.orbit.target.z -= gpNow.y - this._orbitDrag.gp.y;
             this._updateCamera3D();
             this.cam3d.updateMatrixWorld();
+            this._orbitDrag.gp = groundPoint(e);
+          } else {
+            this._orbitDrag.gp = gpNow;
           }
-          this._orbitDrag.gp = gpNow;
         } else {
           this.orbit.yaw -= dx * 0.005;
           this.orbit.pitch = clamp(this.orbit.pitch + dy * 0.004, 0.15, 1.45);
@@ -1104,20 +1111,7 @@
       if (!f) return;
       const target = this.resolveDropTarget(drag.flightId, wx, wy);
       if (!target || !this.dropTargetAllowed(f, target)) {
-        // Invalid drop: the plane returns to where it belongs.
-        if (f.state === FlightState.WAITING_GATE) {
-          f.path = []; // auto-taxi back to its holding-pad slot
-          this.addLog(`${f.flightNo} returning to the holding pad (invalid drop target).`, 'warn');
-        } else if (f.state === FlightState.AT_GATE && f.gateId) {
-          const gate = this.world.gates.find(g => g.id === f.gateId);
-          if (gate) {
-            const gc = this.gateCenter(gate);
-            f.pos = { x: gc.x, y: gc.y - 10 };
-          }
-        } else if (f.state === FlightState.TAXI_TO_RUNWAY) {
-          const hold = this.world.taxiway.holdShort;
-          f.pos = { x: hold.x, y: hold.y };
-        }
+        // Invalid drop: the plane never moved, nothing to undo.
         this.addLog('Drop ignored: drag a plane onto a free gate or the runway.', '');
         this.syncUI();
         return;
@@ -1134,6 +1128,11 @@
 
       // Runway drop.
       const rw = this.world.runway;
+      if (rw.emergency) {
+        this.addLog(`Runway closed — emergency response in progress. Drop ignored.`, 'warn');
+        this.syncUI();
+        return;
+      }
       if (f.state === FlightState.AT_GATE) {
         if (rw.occupiedBy) {
           // Assigning takeoff while occupied = incursion (same rule as the button).
@@ -1501,6 +1500,11 @@
       if (!(flight.state === FlightState.AT_GATE && flight.turnaroundDone) && flight.state !== FlightState.TAXI_TO_RUNWAY) return;
       const rw = this.world.runway;
 
+      // A runway emergency halts all departures until it is resolved.
+      if (rw.emergency) {
+        this.addLog(`Runway closed — emergency response in progress. ${flight.flightNo} holds.`, 'warn');
+        return;
+      }
       // If not yet at runway hold, start taxi to runway first.
       if (flight.state === FlightState.AT_GATE) {
         // Release gate immediately when leaving gate area
@@ -1701,21 +1705,37 @@
     }
 
     // ---------------------- Passenger & baggage simulation ----------------------
+    // Queue lines are proper FIFO snakes: stable tickets, the front of the line
+    // steps up, and everyone behind shuffles forward one spot.
+    _checkinLineSpot(i) {
+      const ci = this.world.checkin;
+      const row = Math.floor(i / 20);
+      const c = i - row * 20;
+      const x = row % 2 === 0 ? ci.x + ci.w - 8 - c * 8 : ci.x + ci.w - 8 - 152 + c * 8;
+      return { x, y: ci.y + ci.h + 10 + row * 9 };
+    }
+
+    _securityLineSpot(i) {
+      const s = this.world.security;
+      const row = Math.floor(i / 20);
+      const c = i - row * 20;
+      const x = row % 2 === 0 ? s.x + 20 - c * 8 : s.x - 132 + c * 8;
+      return { x, y: s.y - 2 - row * 9 };
+    }
+
     updatePassengers(dt) {
       const sec = this.world.security;
-      const secQueueX = sec.x + 10;
-      const secQueueY = sec.y - 14; // queue forms inside the building, north of the checkpoint
       const secScreenX = sec.x + sec.w / 2;
       const secScreenY = sec.y + sec.h / 2;
       const ci = this.world.checkin;
-      const ciQueueX = ci.x + 8;
-      const ciQueueY = ci.y + ci.h + 10;
 
-      // Security queue positions
-      const secQueueMembers = this.passengers.filter(p => p.state === 'queueSecurity');
+      // Security queue: FIFO order by ticket
+      const secQueueMembers = this.passengers.filter(p => p.state === 'queueSecurity')
+        .sort((a, b) => (a.secTicket || 0) - (b.secTicket || 0));
       secQueueMembers.forEach((p, i) => { p.queueIndex = i; });
-      // Check-in queue positions
-      const ciQueueMembers = this.passengers.filter(p => p.state === 'queueCheckin');
+      // Check-in queue: FIFO order by ticket
+      const ciQueueMembers = this.passengers.filter(p => p.state === 'queueCheckin')
+        .sort((a, b) => (a.ciTicket || 0) - (b.ciTicket || 0));
       ciQueueMembers.forEach((p, i) => { p.ciQueueIndex = i; });
       const atCheckin = this.passengers.filter(p => p.state === 'atCheckin');
 
@@ -1737,16 +1757,18 @@
 
         switch (p.state) {
           case 'toCheckin': {
-            const idx = ciQueueMembers.indexOf(p);
-            const spot = { x: ciQueueX + (idx % 6) * 14, y: ciQueueY + Math.floor((idx % 24) / 6) * 7 };
+            // Head for the back of the check-in line.
+            const spot = this._checkinLineSpot(ciQueueMembers.length);
             if (moveToward(p.pos, spot, p.speed, dt, p)) {
+              p.ciTicket = ++this._ciTicket;
               p.state = 'queueCheckin';
             }
             break;
           }
           case 'queueCheckin': {
             const idx = ciQueueMembers.indexOf(p);
-            // Front of the queue steps up to a free desk.
+            moveToward(p.pos, this._checkinLineSpot(idx), p.speed, dt, p);
+            // Front of the line steps up to a free desk.
             if (idx !== -1 && idx < ci.desks && atCheckin.length < ci.desks) {
               const front = ciQueueMembers.slice(0, ci.desks);
               if (front.includes(p)) {
@@ -1769,30 +1791,32 @@
             break;
           }
           case 'toSecurity': {
-            const target = { x: secQueueX + 20, y: secQueueY + 18 };
-            if (moveToward(p.pos, target, p.speed, dt, p)) {
+            // Head for the back of the security line.
+            const spot = this._securityLineSpot(secQueueMembers.length);
+            if (moveToward(p.pos, spot, p.speed, dt, p)) {
+              p.secTicket = ++this._secTicket;
               p.state = 'queueSecurity';
             }
             break;
           }
           case 'queueSecurity': {
-            // Move to queue spot
+            // Shuffle forward along the switchback line.
             const idx = secQueueMembers.indexOf(p);
-            const spot = { x: secQueueX + (idx % 8) * 12, y: secQueueY + Math.floor(idx / 8) * 10 };
-            moveToward(p.pos, spot, p.speed, dt, p);
+            moveToward(p.pos, this._securityLineSpot(idx), p.speed, dt, p);
             // Front of queue can enter screening
             if (idx !== -1 && idx < availableSlots + screening.length) {
-              // determine if this passenger is among the front N not yet screening
               const front = secQueueMembers.slice(0, this.world.staff.securityOfficers);
               if (front.includes(p) && screening.length < this.world.staff.securityOfficers) {
                 p.state = 'screening';
+                p.laneIdx = screening.length;
                 p.screeningTimer = 1 / (CONFIG.baseSecurityRate); // seconds per passenger per officer
               }
             }
             break;
           }
           case 'screening': {
-            moveToward(p.pos, { x: secScreenX + rand(-2,2), y: secScreenY }, p.speed, dt, p);
+            // Walk to their assigned lane and stay there while screening.
+            moveToward(p.pos, { x: sec.x + 22 + p.laneIdx * 24, y: sec.y + 48 }, p.speed, dt, p);
             p.screeningTimer -= dt;
             if (p.screeningTimer <= 0) {
               // Through security before their plane is ready for boarding?
@@ -2134,6 +2158,14 @@
           }
 
           case FlightState.TAXI_TO_RUNWAY: {
+            // A runway emergency halts everything: taxis, lineups and pushbacks wait.
+            if (rw.emergency) {
+              if (!f._emHoldAnnounced) {
+                f._emHoldAnnounced = true;
+                this.addLog(`${f.flightNo} holding — runway closed for emergency response.`, 'warn');
+              }
+              break;
+            }
             if (f.path.length > 0) {
               const next = f.path[0];
               if (moveToward(f.pos, next, CONFIG.taxiSpeed, dt, f)) {
@@ -2286,6 +2318,8 @@
           rw.occupiedMode = null;
         }
         rw.emergency = null;
+        // Reset per-flight hold notices so the next emergency announces again.
+        for (const fl of this.flights) fl._emHoldAnnounced = false;
         this.addLog('Emergency cleared. Runway reopened.', 'good');
       }
     }
@@ -2306,11 +2340,22 @@
       // Runway emergency response clock (independent of the affected plane's state)
       this.updateRunwayEmergency(dt);
 
-      // Spawn offers
+      // Spawn offers — but only while the airport has capacity.
+      // Capacity: unlocked gates × 2. At capacity, no new offers appear until a
+      // plane departs and frees a slot.
       this.nextOfferIn -= dt;
       if (this.nextOfferIn <= 0) {
-        this.spawnOffer();
-        this.nextOfferIn = rand(CONFIG.offerIntervalMin, CONFIG.offerIntervalMax);
+        const cap = this.world.gates.filter(g => g.unlocked).length * 2;
+        const active = this.flights.filter(f =>
+          f.state !== FlightState.OFFER && f.state !== FlightState.DEPARTED && f.state !== FlightState.EXPIRED
+        ).length;
+        if (active < cap) {
+          this.spawnOffer();
+          this.nextOfferIn = rand(CONFIG.offerIntervalMin, CONFIG.offerIntervalMax);
+        } else {
+          // At capacity: check again shortly.
+          this.nextOfferIn = 4;
+        }
       }
 
       // Auto-move accepted flights to approaching when arrival time reached
