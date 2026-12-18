@@ -68,8 +68,8 @@ const held = Math.abs(nb.r - rFixed) < 0.05;
 // walk back to the ball so Space toggles rather than packs a new one
 const back = Math.hypot(S.kid.x - nb.x, S.kid.y - nb.y) || 1;
 window.__snow.kidWalk(
-  clamp(nb.x + ((S.kid.x - nb.x) / back) * (nb.r + KID_R + 8), 24, 1776),
-  clamp(nb.y + ((S.kid.y - nb.y) / back) * (nb.r + KID_R + 8), 24, 1276));
+  clamp(nb.x + ((S.kid.x - nb.x) / back) * (nb.r + KID_R + 2), 24, 1776),
+  clamp(nb.y + ((S.kid.y - nb.y) / back) * (nb.r + KID_R + 2), 24, 1276));
 for (let g = 0; g < 30 && !window.__snow.ballAtFeet(); g++) await wait(150);
 key('Space', ' '); await wait(150);
 const growOn = S.growing;

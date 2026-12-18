@@ -387,14 +387,14 @@ export function createYard({ saved, seed, on = () => {} } = {}) {
     return S.growing;
   }
 
-  // the loose ball she is standing over, if any — Space toggles its growing rather
-  // than packing a new one while there is a ball at her feet
+  // the loose ball she is standing over — right at her feet, touching — is the one
+  // Space toggles growing on. A ball merely nearby does not stop her packing a new one
   function ballAtFeet() {
     let best = null, bd = 1e9;
     for (const b of S.balls) {
       if (b.stacked != null) continue;
       const d = Math.hypot(b.x - S.kid.x, b.y - S.kid.y);
-      if (d <= b.r + KID_R + 30 && d < bd) { bd = d; best = b; }
+      if (d <= b.r + KID_R + 6 && d < bd) { bd = d; best = b; }
     }
     return best;
   }
@@ -500,6 +500,47 @@ export function createYard({ saved, seed, on = () => {} } = {}) {
     S.basket[item] -= need;
     S.dress[kind] = true;
     emit('dress', { kind, value: true });
+    emit('save');
+    return true;
+  }
+
+  // the one coal button does both coal jobs in a fixed order: a button on the body,
+  // three of those, then the eyes on the face — and one more press brushes everything
+  // coal back into the basket. Coal is never spent on a snowman that has no spot for it.
+  function dressCoal() {
+    if (S.dress.eyes && S.dress.buttons >= 3) {
+      S.basket.coal += S.dress.buttons + 1;
+      S.dress.buttons = 0;
+      S.dress.eyes = false;
+      emit('dress', { kind: 'coal', value: 0 });
+      once('coalsweep', 2, 'All the coal is back in the basket.');
+      emit('save');
+      return 0;
+    }
+    if (!S.slots[1]) {
+      once('needbody', 2, 'The coal goes on the snowman — stack a middle ball first.');
+      return null;
+    }
+    const wantEyes = S.dress.buttons >= 3;
+    if (wantEyes && !S.slots[2]) {
+      once('needhead', 2, 'The eyes go on the head — stack all three balls first.');
+      return null;
+    }
+    if (S.basket.coal < 1) {
+      once('no-coal', 2, 'No coal in the basket yet — little dark lumps are out in the yard.');
+      return null;
+    }
+    S.basket.coal--;
+    if (!wantEyes) {
+      S.dress.buttons++;
+      emit('say', { txt: `A coal button — ${S.dress.buttons} of 3.` });
+      emit('dress', { kind: 'buttons', value: S.dress.buttons });
+      emit('save');
+      return S.dress.buttons;
+    }
+    S.dress.eyes = true;
+    emit('say', { txt: 'Coal eyes, on the face.' });
+    emit('dress', { kind: 'eyes', value: true });
     emit('save');
     return true;
   }
@@ -718,7 +759,7 @@ export function createYard({ saved, seed, on = () => {} } = {}) {
 
   return {
     S,
-    step, kidWalk, kidPush, make, lift, takeBack, dress, judge, newYard, buildSave,
+    step, kidWalk, kidPush, make, lift, takeBack, dress, dressCoal, judge, newYard, buildSave,
     toggleGrow, ballAtFeet,
     stackable, depthAt, stackTop,
     text,

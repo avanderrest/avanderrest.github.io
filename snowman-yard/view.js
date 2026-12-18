@@ -281,7 +281,6 @@ function initThree() {
     twigCyl: new T.CylinderGeometry(0.7, 1, 1, 6).rotateZ(Math.PI / 2),  // lies along +x
     torus: new T.TorusGeometry(1, 0.16, 10, 32).rotateX(Math.PI / 2),    // collar round Y
     box: new T.BoxGeometry(1, 1, 1),
-    glint: new T.OctahedronGeometry(1, 0),
   };
   const lam = (color) => new T.MeshLambertMaterial({ color });
   // the snow look: a baked top-lit gradient, so balls read against the snow whatever the
@@ -311,7 +310,6 @@ function initThree() {
     shadow: new T.MeshBasicMaterial({ color: '#324564', transparent: true, opacity: 0.34, depthWrite: false }),
     ringStrong: new T.MeshBasicMaterial({ color: '#5070a0', transparent: true, opacity: 0.45, depthWrite: false, side: T.DoubleSide }),
     ringSoft: new T.MeshBasicMaterial({ color: '#5070a0', transparent: true, opacity: 0.22, depthWrite: false, side: T.DoubleSide }),
-    glint: new T.MeshBasicMaterial({ color: '#f0b429', transparent: true, opacity: 0.5, depthWrite: false }),
   };
 
   dyn = new T.Group();
@@ -330,6 +328,7 @@ function initThree() {
     pan,
     tgt,
     sinElev: Math.sin(elev),
+    az,                // the camera's resting heading, for camera-relative keys
     dist: 2400,
     zoom: 1,           // scroll wheel: 1 fits the whole yard, smaller is zoomed in
     orbit: 0,          // right-drag: azimuth round the yard, radians
@@ -457,19 +456,12 @@ function syncBalls() {
   }
 }
 
-// how high each item's glint hovers (the hat is the tallest thing out there)
-const GLINT_Y = { hat: 28, scarf: 15, carrot: 13, twig: 13, coal: 14 };
-
 function buildItem(it) {
   const T = three.T, t = three;
   const g = new T.Group();
   const sh = new T.Mesh(t.geos.disc, t.mats.shadow);
   sh.scale.set(16, 1, 8); sh.position.y = 0.7;
   g.add(sh);
-  // a twinkling glint so the dressing is findable in all that white
-  const glint = new T.Mesh(t.geos.glint, t.mats.glint.clone());
-  glint.position.y = GLINT_Y[it.kind] || 16;
-  g.add(glint);
   if (it.kind === 'hat') {
     // a proper bobble hat lying in the snow: brim, dome and bobble — built at about
     // twice the old size, since the 3D fit shows the yard at half the 2D scale
@@ -490,16 +482,21 @@ function buildItem(it) {
     tail.scale.set(4.5, 3, 10); tail.position.set(9, 2.5, 7); tail.rotation.y = 0.4;
     g.add(tail);
   } else if (it.kind === 'carrot') {
+    // a fat carrot lying on its side, angled across the view so its shape reads, with
+    // its green stems at the blunt end
+    const body = new T.Group();
     const c = new T.Mesh(t.geos.cone, t.mats.carrot);
-    c.scale.set(22, 4.6, 4.6); c.position.y = 3.5;
-    g.add(c);
+    c.scale.set(22, 5, 5); c.position.y = 5.2;
+    body.add(c);
     for (const side of [-1, 1]) {
       const stem = new T.Mesh(t.geos.twigCyl, t.mats.stem);
-      stem.scale.set(7, 1, 1);
-      stem.position.set(-15, 7, side * 2.5);
+      stem.scale.set(8, 1, 1);
+      stem.position.set(-12, 8.5, side * 2.5);
       stem.rotation.z = Math.PI / 2 + side * 0.4;
-      g.add(stem);
+      body.add(stem);
     }
+    body.rotation.y = 0.7;
+    g.add(body);
   } else if (it.kind === 'twig') {
     const w = new T.Mesh(t.geos.twigCyl, t.mats.twig);
     w.scale.set(26, 1, 1); w.rotation.y = 0.35; w.position.y = 2.2;
@@ -512,24 +509,15 @@ function buildItem(it) {
     c.scale.set(6.5, 5, 6.5); c.position.y = 4.5; c.rotation.y = 0.7;
     g.add(c);
   }
-  return { group: g, glint };
+  return { group: g };
 }
 
 function syncItems() {
-  const now = performance.now() / 1000;
   for (const it of S.items) {
     let m = itemMeshes.get(it.id);
     if (!m) { m = buildItem(it); itemMeshes.set(it.id, m); dyn.add(m.group); }
     m.group.visible = !it.taken;
-    if (!it.taken) {
-      m.group.position.set(it.x, 0, it.y);
-      // the glint twinkles on its own rhythm, spinning slowly
-      const ph = it.id * 1.7;
-      m.glint.rotation.y = now * 1.6 + ph;
-      const pulse = 0.5 + 0.5 * Math.sin(now * 2.4 + ph);
-      m.glint.scale.set(2.2 + pulse * 1.3, 3.4 + pulse * 2.0, 2.2 + pulse * 1.3);
-      m.glint.material.opacity = reduce.matches ? 0.45 : 0.25 + 0.55 * pulse;
-    }
+    if (!it.taken) m.group.position.set(it.x, 0, it.y);
   }
 }
 
@@ -753,13 +741,13 @@ function drawHUD() {
     ? `${S.judged.points} of ${S.judged.max} — ${S.judged.stars} star${S.judged.stars === 1 ? '' : 's'}`
     : `Best: ${S.best.stars} star${S.best.stars === 1 ? '' : 's'} over ${S.best.rounds}`, bx + 4, py0 + 142);
 
-  // the dressing tray, along the foot: the basket's counts ride on the labels
+  // the dressing tray, along the foot: the basket's counts ride on the labels. The one
+  // coal button covers both coal jobs — buttons on the body, then the eyes on the face
   const tray = [
     [`Growing: ${S.growing ? 'on' : 'off'}`, () => yard.toggleGrow()],
     [`Hat ×${S.basket.hat}${S.dress.hat ? ' ✓' : ''}`, () => yard.dress('hat')],
     [`Scarf ×${S.basket.scarf}${S.dress.scarf ? ' ✓' : ''}`, () => yard.dress('scarf')],
-    [`Coal ×${S.basket.coal}${S.dress.buttons ? ' ✓' : ''}`, () => yard.dress('buttons')],
-    [`Eyes ×${S.basket.coal}${S.dress.eyes ? ' ✓' : ''}`, () => yard.dress('eyes')],
+    [`Coal ×${S.basket.coal}${(S.dress.buttons || S.dress.eyes) ? ' ✓' : ''}`, () => yard.dressCoal()],
     [`Carrot ×${S.basket.carrot}${S.dress.carrot ? ' ✓' : ''}`, () => yard.dress('carrot')],
     [`Twigs ×${S.basket.twig}${S.dress.arms ? ' ✓' : ''}`, () => yard.dress('arms')],
   ];
@@ -882,8 +870,8 @@ $('#stackPrompt').addEventListener('click', () => yard.lift());
 for (const b of document.querySelectorAll('button')) {
   b.addEventListener('click', () => b.blur());
 }
-// Space switches snowball growing when there is a ball at her feet; with none there,
-// it packs one — and she stays put either way
+// Space switches snowball growing only when a ball is right at her feet; a ball merely
+// nearby doesn't stop her packing a fresh one — and she stays put either way
 function spaceAction() {
   if (yard.ballAtFeet()) yard.toggleGrow();
   else yard.make();
@@ -937,16 +925,22 @@ function pushBallToward(ball, tx, ty) {
 // ---------- the loop and the handle ----------
 // The keyboard is her legs: WASD or the arrows walk her a short stride while held (she
 // stops the moment they stop), and when a ball stands dead ahead of the stride the walk
-// becomes a push, so the keys roll a ball along. The pointer outranks them while a drag
-// is down, and nothing here ever sends her off on her own.
+// becomes a push, so the keys roll a ball along. The keys mean what they look like on
+// screen — turned into world directions by the camera's heading — so steering stays sane
+// however far the camera has been swung round. The pointer outranks them while a drag is
+// down, and nothing here ever sends her off on her own.
 function steerKid() {
   if (held) return;
-  let dx = 0, dy = 0;
-  if (steer.has('ArrowLeft') || steer.has('KeyA')) dx -= 1;
-  if (steer.has('ArrowRight') || steer.has('KeyD')) dx += 1;
-  if (steer.has('ArrowUp') || steer.has('KeyW')) dy -= 1;
-  if (steer.has('ArrowDown') || steer.has('KeyS')) dy += 1;
-  if (!(dx || dy)) return;
+  let kx = 0, ky = 0;   // screen space: right, down
+  if (steer.has('ArrowLeft') || steer.has('KeyA')) kx -= 1;
+  if (steer.has('ArrowRight') || steer.has('KeyD')) kx += 1;
+  if (steer.has('ArrowUp') || steer.has('KeyW')) ky -= 1;
+  if (steer.has('ArrowDown') || steer.has('KeyS')) ky += 1;
+  if (!(kx || ky)) return;
+  // screen right/down onto the ground, by the camera's heading
+  const th = three ? three.az + three.orbit : 0;
+  const dx = kx * Math.cos(th) + ky * Math.sin(th);
+  const dy = -kx * Math.sin(th) + ky * Math.cos(th);
   const n = Math.hypot(dx, dy);
   const ux = dx / n, uy = dy / n;
 
@@ -1006,7 +1000,7 @@ document.addEventListener('visibilitychange', () => {
 expose('__snow', {
   get S() { return S; },
   kidWalk: yard.kidWalk, kidPush: yard.kidPush, lift: yard.lift,
-  dress: yard.dress, judge: yard.judge, takeBack: yard.takeBack,
+  dress: yard.dress, dressCoal: yard.dressCoal, judge: yard.judge, takeBack: yard.takeBack,
   newYard: yard.newYard, buildSave: yard.buildSave, step: yard.step,
   toggleGrow: yard.toggleGrow, ballAtFeet: yard.ballAtFeet,
   text: yard.text,

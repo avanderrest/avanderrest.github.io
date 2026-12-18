@@ -52,13 +52,12 @@ postcard. Everything saves as you go.
   every lift, so a small head is welcome and no ball is refused for being too big. **Take a
   ball back** lifts the top one off in place; a take-back and re-lift changes no sizes.
 - **The dressing is found, not given.** Hat, scarf, carrot, twigs and coal lie out in the
-  yard (same seed, same scatter), collected at 34 px — built larger than life and each
-  wearing a slowly spinning gold glint that twinkles, so they can be spotted in all that
-  white. Arms cost two twigs, each coal
-  button one lump, and a pair of coal eyes one lump too — the eyes are dressed on with
-  the tray, never automatic, and any of them comes off for a refund. Buttons at three
-  brush off at once. Eyes are decoration; the postcard's eight points count the five
-  wanted dressings only.
+  yard (same seed, same scatter), collected at 34 px — built larger than life so they can
+  be spotted in all that white. Arms cost two twigs. The one **coal button does both coal
+  jobs in order** — three buttons on the body, then the eyes on the face, never before
+  their tier is stacked — and a last press sweeps it all back into the basket; every
+  dressing comes off for a refund. Eyes are decoration; the postcard's eight points count
+  the five wanted dressings only.
 - **The postcard is the goal, in plain numbers**: bottom 43–59, middle 28–42, head 20–30
   radius, plus five dressings. A band or a match is one point; no partial credit.
 - **Seeds and saves**: the yard, postcard, scatter and snowfall come from `#seed=`
