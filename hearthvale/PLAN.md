@@ -25,11 +25,12 @@ the channel at dawn with the catch rattling in the bow, and every bed you laid o
 - **The map from the old Reedwater**, the heart of the gameplay from the old Hearthvale:
   **mark out, they build**.
 - **A builder's eye, no Isla** — a free camera over the whole lake; nobody is walked about.
-- **Starts empty**: no people and no homes until one is placed. While nobody lives in the
-  village, what you place goes up at once (someone has to be there to raise the rest); once the
-  first folk are placed, rooms are built for them, Hearthvale's way. And the first settler may
-  come **before any bed** — camping by the green, glum about it, but building — so a village
-  whose first room is not a bedroom can never be stuck.
+- **Starts empty**: no people and no homes until one is placed. **Until someone sleeps under
+  a roof**, what you place goes up at once (a kitchen-first village still gets its bedroom
+  free; the founding rooms must not depend on stores nobody can refill yet); once a bedroom
+  stands, rooms are built for its sleepers, Hearthvale's way. And the first settler may come
+  **before any bed** — camping by the green, glum about it, but building — so the village can
+  never be stuck, however oddly its founder orders the rooms.
 - **People placed from beds**, Hearthvale's rule: every bed is room for one more person, whom
   you place yourself, with a trade if a workplace has a place free.
 - **No money, a shared barn**; renown is dropped — rooms are all open, work earns goods.
@@ -122,9 +123,10 @@ the channel at dawn with the catch rattling in the bow, and every bed you laid o
 - **Storage caps growth**: grain stops at the green's 50 until a barn stands, and the bot had
   to hoist the barn up its build order. A player will feel this as "build a barn first" — fine,
   but watch.
-- **Stone runs out silently**: when the rocks within the mason's reach are gone the miner idles
-  "short" and sites just wait; marking a farther rock is the workaround. Maybe a wider reach or
-  a notice line.
+- **Stone runs out silently** — *it did, and the playthrough caught it*: a marked rock is now
+  worked wherever it stands (marking is the player asking for that one by name, and the crew
+  rows out); unmarked ones stay within the mason's reach. The play case marks its way through
+  the famine, as a player would.
 - **Logs evaporate at full stores** — the woodcutter keeps felling; no work-stop when storage
   is full.
 - The woods are dense: any plot wants deliberate clearing (the bot cleared ~90 build cells
@@ -150,5 +152,7 @@ the channel at dawn with the catch rattling in the bow, and every bed you laid o
   `window.__hearthvale` (also `window.__game`).
 - three.js comes from the shared `../vendor/three/`.
 - Tests (`test/hearthvale/`): `bot.node.js` (three weeks on three seeds, building across the
-  water), `rules.node.js` (rooms, arches, doorways, the reach test rowing), `save.node.js`
-  (a round trip, a seed is a place), and `scene.js` in the page.
+  water), `rules.node.js` (rooms, arches, doorways, the reach test rowing, the empty start),
+  `save.node.js` (a round trip, a seed is a place), `play.js` (the whole catalogue played on
+  the page: every room built, every trade staffed, every good made, as a player would), and
+  `scene.js` in the page.

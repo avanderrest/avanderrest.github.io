@@ -541,16 +541,18 @@ export function createHearthvale({ saved = null, rnd = Math.random, on = () => {
       reindex(); S.layoutV++; S.natureV++; emit('layout'); emit('sfx', 'place');
       return { ok: true, piece: p };
     }
-    // nobody lives here yet, so what you place goes up at once: someone has to be
-    // here to raise the rest. Once the first folk are placed, rooms are built for them.
-    const first = V.length === 0 && !P.some((q) => ROOMS[q.t] && q.built);
+    // until someone sleeps under a roof, what you place goes up at once: someone has to be
+    // here to raise the rest, and the founding rooms must not depend on stores nobody can
+    // refill yet. Once a bedroom stands, rooms are built for its sleepers.
+    const housed = P.some((q) => q.built && ROOMS[q.t] && fixtures(q).some((f) => f.use === 'sleep'));
+    const first = !V.some((v) => v.bed) && !housed;
     const p = newPiece(t, x, z, { r: r & 3, built: first, left: first ? 0 : s.work });
     clearUnder(f.cells);
     P.push(p);
     if (ROOMS[t]) { const d = f.door; edges.set(edgeKey(d.x, d.z, d.side), 'arch'); }
     reindex(); S.layoutV++; S.natureV++;
     emit('layout'); emit('sfx', first ? 'built' : 'place');
-    if (first) { emit('toast', 'With nobody here yet, this goes up at once. Place people from the People tab.'); assignBeds(); }
+    if (first) { emit('toast', 'Until someone sleeps under a roof, what you place goes up at once.'); assignBeds(); }
     emit('save');
     return { ok: true, piece: p };
   }
@@ -1085,23 +1087,30 @@ export function createHearthvale({ saved = null, rnd = Math.random, on = () => {
     return useSpot(f);
   }
   // The nearest tree or rock of a kind that anyone can get beside (rowing counts), marks first.
+  // Marked ones are worked wherever they stand — the player asked for those by name — so they
+  // are scanned out of the marks themselves, not out of a box round the lodge.
   function findNature(v, wp, kind, reachR) {
     const o = { x: wp.x * CELL + 2, z: wp.z * CELL + 2 };   // the workplace cell's fine centre
     const claimed = new Set(V.filter((q) => q !== v && q.task && q.task.cell).map((q) => fi(q.task.cell.x, q.task.cell.z)));
+    const beside = (x, z) => [0, 1, 2, 3].some((s) => {
+      const nx = x + DIRS[s][0], nz = z + DIRS[s][1];
+      return fin(nx, nz) && reachable(nx, nz) && !roomAt(nx >> 2, nz >> 2);
+    });
     let best = null, bd = Infinity;
-    for (let z = Math.max(0, o.z - reachR - 24); z <= Math.min(FH - 1, o.z + reachR + 24); z++) for (let x = Math.max(0, o.x - reachR - 24); x <= Math.min(FW - 1, o.x + reachR + 24); x++) {
-      const i = fi(x, z);
+    for (const i of marks) {
       if (nature[i] !== kind || claimed.has(i)) continue;
-      // only ones you can get beside, not the middle of a wood
-      if (![0, 1, 2, 3].some((s) => {
-        const nx = x + DIRS[s][0], nz = z + DIRS[s][1];
-        return fin(nx, nz) && reachable(nx, nz) && !roomAt(nx >> 2, nz >> 2);
-      })) continue;
-      const d = Math.hypot(x - o.x, z - o.z);
-      const m = marks.has(i);
-      if (d > reachR && !(m && d <= reachR + 24)) continue;
-      const score = d - (m ? 1000 : 0);
+      const x = i % FW, z = (i / FW) | 0;
+      if (!beside(x, z)) continue;
+      const score = Math.hypot(x - o.x, z - o.z) - 1000;
       if (score < bd) { bd = score; best = { x, z }; }
+    }
+    for (let z = Math.max(0, o.z - reachR); z <= Math.min(FH - 1, o.z + reachR); z++) for (let x = Math.max(0, o.x - reachR); x <= Math.min(FW - 1, o.x + reachR); x++) {
+      const i = fi(x, z);
+      if (nature[i] !== kind || claimed.has(i) || marks.has(i)) continue;
+      if (!beside(x, z)) continue;
+      const d = Math.hypot(x - o.x, z - o.z);
+      if (d > reachR) continue;
+      if (d < bd) { bd = d; best = { x, z }; }
     }
     return best;
   }

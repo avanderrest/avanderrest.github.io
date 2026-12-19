@@ -51,25 +51,32 @@ export default function () {
     return null;
   };
 
-  // ---------- a settler may come before any bed: a village whose first room is not a
-  // bedroom must still be able to get someone to build the rest ----------
+  // ---------- a settler may come before any bed, and however the founding rooms are
+  // ordered, the village gets housed: a kitchen-first village stands its kitchen at once,
+  // the settler camps, and the bedroom — the room that ends the founding — stands too ----------
   {
     const e = createHearthvale({});
     e.seedDice(4);
     e.newGame(90210);
+    const kit = e.place('kitchen', e.GREEN.x + 2, e.GREEN.z, 0);
+    if (!kit.ok) problems.push('the founding kitchen was refused: ' + kit.why);
+    else if (!kit.piece.built) problems.push('the founding kitchen did not stand at once');
     const settler = e.placePerson(null);
     if (!settler.ok) problems.push('the first settler could not come before any bed: ' + settler.why);
     else {
       if (settler.v.bed) problems.push('the first settler took a bed that did not exist');
-      const f = e.fits('bedroom', e.GREEN.x + 2, e.GREEN.z, 0);
-      const site = f.ok && !f.loose ? e.place('bedroom', e.GREEN.x + 2, e.GREEN.z, 0).piece : null;
-      if (!site) problems.push('the settler\'s bedroom site was refused: ' + (f.why || 'no spot'));
-      else {
-        let built = false;
-        for (let i = 0; i < 24 * 120 && !built; i++) { e.step(0.25); built = site.built; }
-        if (!built) problems.push(`the settler never built the bedroom in a day (task ${settler.v.task && settler.v.task.k})`);
-        else say.push('a settler came before any bed and raised the bedroom the same day');
+      let bed = null;
+      for (let ring = 1; ring <= 6 && !bed; ring++) for (let dz = -ring; dz <= ring && !bed; dz++) for (let dx = -ring; dx <= ring && !bed; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dz)) !== ring) continue;
+        for (let r = 0; r < 4 && !bed; r++) {
+          const f = e.fits('bedroom', e.GREEN.x + dx, e.GREEN.z + dz, r);
+          if (f.ok && !f.loose) bed = e.place('bedroom', e.GREEN.x + dx, e.GREEN.z + dz, r).piece;
+        }
       }
+      if (!bed) problems.push('the kitchen-first village could not place its bedroom');
+      else if (!bed.built) problems.push('the bedroom did not stand at once while nobody was housed');
+      else if (!settler.v.bed) problems.push('the camping settler was not given the first bed');
+      else say.push('a kitchen-first village: kitchen and bedroom stood at once, and the camping settler took the first bed');
     }
   }
 
