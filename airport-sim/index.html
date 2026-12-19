@@ -1472,7 +1472,9 @@
       const flightNo = airline + String(this.flightCounter);
       const pax = randInt(18, 60);
       const arrival = this.gameTime + randInt(20, 45);
-      const turnaroundBuffer = randInt(90, 140);
+      // Turnaround buffer scales with load: bigger flights get realistic
+      // windows (90s base + ~2.5s per passenger for the security grind).
+      const turnaroundBuffer = randInt(90, 140) + Math.round(pax * 2.5);
       const payout = 250 + pax * 8 + randInt(0, 120);
       const flight = new Flight({
         flightNo,
