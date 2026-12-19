@@ -675,23 +675,23 @@
       runway: {
         id: 'R1',
         name: 'Runway 09/27',
-        x: 180, y: 90, w: 760, h: 70,
+        x: 180, y: 30, w: 760, h: 70,
         occupiedBy: null,
         occupiedMode: null, // 'landing' | 'takeoff' | 'emergency'
         emergency: null, // { flightId, timer, total }
       },
       taxiway: {
         // Taxiway connectors at both runway ends + apron route
-        runwayExitRight: { x: 820, y: 160 },
-        runwayExitLeft: { x: 260, y: 160 },
-        midRight: { x: 820, y: 300 },
-        midLeft: { x: 260, y: 300 },
-        mid: { x: 820, y: 300 }, // legacy alias used by some paths
-        apronLeft: { x: 260, y: 300 },
-        apronRight: { x: 860, y: 300 },
-        holdShort: { x: 760, y: 170 }, // near runway threshold side for lineup
+        runwayExitRight: { x: 820, y: 100 },
+        runwayExitLeft: { x: 260, y: 100 },
+        midRight: { x: 820, y: 240 },
+        midLeft: { x: 260, y: 240 },
+        mid: { x: 820, y: 240 }, // legacy alias used by some paths
+        apronLeft: { x: 260, y: 240 },
+        apronRight: { x: 860, y: 240 },
+        holdShort: { x: 800, y: 285 }, // holding point on the apron, short of the runway
         // Off-taxiway holding pad where planes park when no gate is assigned yet.
-        holdingPad: { x: 330, y: 342, spacing: 72, max: 6 }
+        holdingPad: { x: 330, y: 300, spacing: 80, max: 6 }
       },
       gates: [
         { id: 'G1', name: 'Gate 1', x: 300, y: 360, w: 110, h: 70, unlocked: true, flightId: null },
@@ -1945,7 +1945,9 @@
             }
             if (moveToward(p.pos, gateTarget, p.speed, dt, p)) {
               p.state = 'boarded';
-              if (flight && flight.state === FlightState.AT_GATE) {
+              // Count the boarding no matter whether the plane has finished
+              // taxiing in — early arrivals must not be lost from the tally.
+              if (flight) {
                 flight.turnaround.boardedCount = Math.min(flight.passengerCount, flight.turnaround.boardedCount + 1);
               }
             }
@@ -2513,14 +2515,14 @@
         t.path = [
           { x: t.pos.x, y: 460 }, // out through the bay door
           { x: 1064, y: 460 },
-          { x: 1064, y: 300 }
+          { x: 1064, y: 240 }
         ];
-      } else if (t.pos.y > 320) {
-        t.path = [{ x: 1064, y: 300 }]; // already on the bay lane / spine
+      } else if (t.pos.x > 1040) {
+        t.path = [{ x: 1064, y: 240 }]; // already on the bay lane / spine
       } else {
-        t.path = [{ x: t.pos.x, y: 300 }]; // already up north: regain the taxiway
+        t.path = [{ x: t.pos.x, y: 250 }]; // already on the taxiway
       }
-      t.path.push({ x: tx, y: 310 });
+      t.path.push({ x: tx, y: 250 });
       this.addLog('Fire truck rolling to the runway.', 'warn');
     }
 
@@ -2545,7 +2547,7 @@
             t.state = 'returning';
             const home = this.world.fireStation;
             t.path = [
-              { x: 1064, y: 310 },
+              { x: 1064, y: 250 },
               { x: 1064, y: 460 },
               { x: home.x + home.w / 2, y: 460 },
               { x: home.x + home.w / 2, y: home.y + home.h / 2 }
@@ -2812,22 +2814,20 @@
       const tw = w.taxiway;
       const asphalt = M(0x7f8792);
       const cline = M(0xffd44d);
-      box(30, 1.2, 140, tw.runwayExitRight.x, 0.7, 230, asphalt, false, true);
-      box(600, 1.2, 30, (tw.apronLeft.x + tw.apronRight.x) / 2, 0.65, tw.apronLeft.y, asphalt, false, true);
-      box(30, 1.2, 140, tw.runwayExitLeft.x, 0.7, 230, asphalt, false, true);
-      box(20, 1.2, 70, tw.holdShort.x, 0.7, 265, asphalt, false, true);
-      box(560, 0.3, 2.5, 560, 1.25, tw.apronLeft.y, cline, false, false);
-      box(2.5, 0.3, 110, tw.runwayExitRight.x, 1.25, 225, cline, false, false);
-      box(2.5, 0.3, 110, tw.runwayExitLeft.x, 1.25, 225, cline, false, false);
-      box(2.5, 0.3, 60, tw.holdShort.x, 1.25, 265, cline, false, false);
-      for (let x = tw.apronLeft.x + 20; x < tw.apronRight.x - 10; x += 46) {
-        for (const z of [tw.apronLeft.y - 18, tw.apronLeft.y + 18]) {
+      box(30, 1.2, 124, tw.runwayExitRight.x, 0.7, 162, asphalt, false, true);
+      box(841, 1.2, 30, 630.5, 0.65, tw.apronLeft.y, asphalt, false, true);
+      box(30, 1.2, 124, tw.runwayExitLeft.x, 0.7, 162, asphalt, false, true);
+      box(828, 0.3, 2.5, 636, 1.25, tw.apronLeft.y, cline, false, false);
+      box(2.5, 0.3, 120, tw.runwayExitRight.x, 1.25, 162, cline, false, false);
+      box(2.5, 0.3, 120, tw.runwayExitLeft.x, 1.25, 162, cline, false, false);
+      for (let x = 230; x < 1050; x += 46) {
+        for (const z of [tw.apronLeft.y - 14, tw.apronLeft.y + 14]) {
           const l = new T.Mesh(new T.SphereGeometry(1.5, 6, 6), lightMat);
           l.position.set(x, 1.6, z);
           s.add(l);
         }
       }
-      for (let z = 176; z < 296; z += 40) {
+      for (let z = 116; z < 220; z += 36) {
         for (const x of [tw.runwayExitRight.x - 18, tw.runwayExitRight.x + 18, tw.runwayExitLeft.x - 18, tw.runwayExitLeft.x + 18]) {
           const l = new T.Mesh(new T.SphereGeometry(1.5, 6, 6), lightMat);
           l.position.set(x, 1.6, z);
@@ -2835,9 +2835,9 @@
         }
       }
 
-      // Apron slab under the gates and the holding area (one flush surface,
-      // extended west for the baggage-truck docks and east to the claim dock)
-      box(670, 1.2, 146, 545, 0.6, 397, M(0xc9ced6), false, true);
+      // Apron slab under the gates, the holding pad and the truck docks —
+      // extended north to cover the plane waiting area
+      box(670, 1.2, 212, 545, 0.6, 364, M(0xc9ced6), false, true);
 
       // Holding pad: outline strips only (no slab, so it can't clip the apron)
       const pad = w.taxiway.holdingPad;
@@ -3199,9 +3199,9 @@
       // into the station's east bay — routed so nothing runs through a building
       const roadMat = M(0x8d959e);
       const fs2x = w.fireStation.x + w.fireStation.w / 2; // station centreline
-      box(26, 1.2, 170, 1064, 0.75, 385, roadMat, false, true);   // spine: taxiway connector down to the apron link
-      box(230, 1.2, 26, 945, 0.75, 455, roadMat, false, true);    // apron link (clear of the terminal edge)
-      for (let rz = 320; rz < 460; rz += 36) {
+      box(26, 1.2, 245, 1064, 0.75, 347.5, roadMat, false, true);   // spine: taxiway corner down to the apron link
+      box(220, 1.2, 26, 940, 0.75, 455, roadMat, false, true);    // apron link (clear of the terminal edge)
+      for (let rz = 260; rz < 460; rz += 36) {
         box(12, 0.3, 1.5, 1064, 1.32, rz, M(0xf5f2e8), false, false);
       }
       for (let rx = 850; rx < 1050; rx += 36) {
@@ -3213,10 +3213,6 @@
       box(26, 1.2, 100, fs2x, 0.75, 507, roadMat, false, true);
       for (let fz = 474; fz < 548; fz += 26) {
         box(10, 0.3, 1.5, fs2x, 1.32, fz, M(0xf5f2e8), false, false);
-      }
-      box(210, 1.2, 30, 962, 0.75, 300, roadMat, false, true);
-      for (let fx = 885; fx < 1050; fx += 40) {
-        box(1.5, 0.3, 10, fx, 1.32, 300, M(0xf5f2e8), false, false);
       }
 
       // Fire / rescue hall: two roll-up bays, side office annex,
@@ -3312,9 +3308,9 @@
       // Decorative foliage: mixed pine/deciduous trees, bushes and hedges
       const foliage = [
         [30, 60, 'pine'], [70, 120, 'tree'], [28, 210, 'pine'], [66, 300, 'tree'], [24, 420, 'pine'],
-        [980, 60, 'pine'], [1060, 120, 'tree'], [1068, 320, 'pine'], [1062, 470, 'tree'], [1060, 620, 'pine'],
-        [950, 40, 'tree'], [880, 655, 'bush'], [620, 655, 'bush'], [340, 60, 'tree'],
-        [760, 100, 'pine'], [880, 250, 'tree'], [40, 90, 'tree'], [110, 250, 'pine']
+        [980, 60, 'pine'], [1060, 120, 'tree'], [1120, 320, 'pine'], [1120, 470, 'tree'], [1060, 620, 'pine'],
+        [1120, 60, 'tree'], [880, 655, 'bush'], [620, 655, 'bush'], [150, 40, 'tree'],
+        [700, 180, 'pine'], [920, 300, 'tree'], [40, 90, 'tree'], [110, 250, 'pine']
       ];
       for (const [tx, ty, kind] of foliage) {
         const sc = 0.8 + (Math.abs(tx * 31 + ty * 17) % 5) * 0.12;
