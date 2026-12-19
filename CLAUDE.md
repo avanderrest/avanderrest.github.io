@@ -85,7 +85,7 @@ no image files, unless noted):
   `assets/`. No story text and no language model (both in git history).
 - `machine-imaginaire/` — generative pictures; `tile.js` draws its live card on the front page.
 - `marble-run/` — `levels.js`, `solve.js` (beam search that proves every level; Node only).
-- `reedwater/` — `content.js` (items, recipes, builds, needs, creatures), `models.js`.
+- `reedwater/` — `world.js` (the seeded land and lake), `pieces.js` (the catalogue), `models.js`.
 - `the-garden-shed/` — `models.js`; her painted flowers (`assets/flowers/`) and people
   (`assets/people/`) are on the packets and in the dialogue.
 - `the-wizards-muddle/` — `content.js` (things and riddles), `bodies.js`, `kit.js` + `models.js` +

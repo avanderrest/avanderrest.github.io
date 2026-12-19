@@ -1,66 +1,98 @@
-/* The page draws the lake and Isla, and building shows up on it.
+/* The page draws what the sim holds, and the villagers row on screen.
 
-   Through the debug handle: a new game on a fixed seed, then the camp and house are built the
-   way the build panel does it (place, then work), with materials handed over so it is quick.
-   Checks the layers exist and change, that tapping Isla's tent offers sleep, that a tap on the
-   water offers fishing, that hikers are drawn, and that the cabin's windows glow at night. */
-const L = window.__reed, w = L.w;
+   Through the debug handle: a new lake on a fixed seed, the layers built (ground, water,
+   rooms, roofs, people), a bedroom laid out through the handle and raised by the villagers,
+   a boathouse and a fisher whose skiff crosses the lake, and the day and night light: the
+   sky darkens and windows glow after dark. */
+const H = window.__reed, w = H.w;
 const problems = [];
-w.newGame(4242);
-L.rebuild(true);
-L.frame(0.016);
-const count = (g) => { let n = 0; g.traverse((o) => { if (o.isMesh) n += o.geometry.attributes.position.count; }); return n; };
-const treesV = count(L.layers.trees), plantsV = count(L.layers.plants);
-if (treesV < 20000) problems.push(`only ${treesV} tree vertices`);
-if (plantsV < 2000) problems.push(`only ${plantsV} plant vertices`);
+H.newGame(4242);
+H.frame(); H.frame();   // the first frames build the layers
 
-// hand Isla what the camp and the house need, and build them
-for (const [k, n] of Object.entries({ wood: 80, stone: 40, stick: 20, nails: 60, glass: 8, tarp: 2 })) w.give(k, n);
-w.S.money = 1000;
-const placed = [];
-const at = (b, dx, dz) => { const r = w.place(b, w.S.camp.x + dx, w.S.camp.z + dz, 0); if (!r.ok) problems.push(`${b}: ${r.why}`); else placed.push(r.thing); return r.thing; };
-at('campfire', 4, 2);
-at('seat', 4, 5);
-at('workbench', -4, 4);
-const stallSpot = (() => { for (let s = -20; s < 30; s++) { const p = w.pathAt(w.pathS(w.S.camp.x, w.S.camp.z + 28) + s); for (const off of [-2.6, 2.6]) { const x = p.x + Math.cos(p.dir) * off, z = p.z - Math.sin(p.dir) * off; if (w.fits('stall', x, z).ok) return { x, z }; } } return null; })();
-const stall = stallSpot && w.place('stall', stallSpot.x, stallSpot.z, 0).thing;
-if (!stall) problems.push('no spot for the stall');
-const finishAll = () => { for (const o of w.builds()) if (!o.done) { o.left = 0.01; } for (let i = 0; i < 40; i++) { for (const o of w.builds()) if (!o.done && !w.P.cur && !w.P.queue.length) w.act('build', o.id); w.step(0.25); } };
-for (const b of ['frame']) w.place(b, 0, 0);
-finishAll(); finishAll();
-w.place('cabin', 0, 0); finishAll(); finishAll();
-w.place('porch', 0, 0); w.place('loft', 0, 0); finishAll(); finishAll(); finishAll();
-L.frame(0.016);
-const built = w.builds().filter((o) => o.done).map((o) => o.b);
-for (const b of ['campfire', 'stall', 'frame', 'cabin', 'porch', 'loft']) if (!built.includes(b)) problems.push(`${b} did not get built (${built.join(',')})`);
-const houseV = count(L.layers.house);
-if (houseV < 3000) problems.push(`house has only ${houseV} vertices`);
-const lights = (L.layers.house.userData.lights || []).length;
-if (lights < 5) problems.push(`${lights} windows`);
+// the layers stand: ground, water, rooms with roofs, and a mesh per villager
+const layers = H.layers;
+for (const l of ['ground', 'water', 'rooms', 'roofs']) {
+  if (!layers[l] || !layers[l].children.length) problems.push(`no ${l} layer on screen`);
+}
+if (H.people.size !== w.V.length) problems.push(`${H.people.size} people drawn for ${w.V.length} villagers`);
 
-// tapping: the tent offers sleep; the water offers fishing
-const tent = w.things.find((o) => o.k === 'tent');
-const sleepOpt = w.options(tent.id).map((q) => q.verb);
-if (!sleepOpt.includes('sleep')) problems.push('the tent does not offer sleep: ' + sleepOpt.join(','));
-const r = L.camera;
-let wetTap = null;
-const canvas = document.getElementById('screen'), rect = canvas.getBoundingClientRect();
-for (let y = 20; y < rect.height && !wetTap; y += 20) for (let x = 20; x < rect.width && !wetTap; x += 20) { const p = L.pickAt(x, y); if (!p.best && p.point && p.point.wet) wetTap = { x, y }; }
-if (wetTap) { L.tap(wetTap.x, wetTap.y); const m = document.getElementById('dl-menu'); if (m.hidden || !/Fish/.test(m.textContent)) problems.push('a tap on the water did not offer fishing: ' + m.textContent); m.hidden = true; }
-else problems.push('no water on screen to tap');
+// a bedroom through the handle, near the green, and the villagers raise it
+H.setTool({ kind: 'piece', t: 'bedroom' });
+if (!H.tool || H.tool.t !== 'bedroom') problems.push('the bedroom tool did not set');
+let spot = null;
+for (let ring = 1; ring <= 8 && !spot; ring++) for (let dz = -ring; dz <= ring && !spot; dz++) for (let dx = -ring; dx <= ring && !spot; dx++) {
+  if (Math.max(Math.abs(dx), Math.abs(dz)) !== ring) continue;
+  for (let r = 0; r < 4; r++) {
+    const f = w.fits('bedroom', w.GREEN.x + dx, w.GREEN.z + dz, r);
+    if (f.ok && !f.loose) spot = { x: w.GREEN.x + dx, z: w.GREEN.z + dz, r };
+  }
+}
+if (!spot) problems.push('no spot for a bedroom near the green');
+else {
+  const bed = w.place('bedroom', spot.x, spot.z, spot.r).piece;
+  H.fast(12);
+  H.frame(); H.frame();
+  if (!bed.built) problems.push('the new bedroom was not built after 12 hours');
+  const roofs = layers.roofs.children.length;
+  if (roofs < 2) problems.push(`${roofs} roofs for two bedrooms`);
+  const bricks = layers.rooms.userData.bricks.mesh.count;
+  if (bricks < 40) problems.push(`${bricks} bricks on screen`);
+}
 
-// hikers come by and are drawn; at night the windows glow
-w.S.t = Math.floor(w.S.t / 24) * 24 + 10;
-for (let i = 0; i < 4; i++) w.spawnHiker();
-L.frame(0.016);
-const drawn = L.hikers.size;
-if (drawn < 4) problems.push(`${drawn} hikers drawn for ${w.hikers.length}`);
-w.S.t = Math.floor(w.S.t / 24) * 24 + 22;
-L.frame(0.016);
-const lit = (L.layers.house.userData.lights || []).filter((m) => m.material.emissiveIntensity > 0).length;
-if (!lit) problems.push('no window glows at night');
-w.S.t = Math.floor(w.S.t / 24) * 24 + 17;
-w.P.x = w.S.camp.x + 1; w.P.z = w.S.camp.z + 4;
-L.frame(0.016);
+// a boathouse, then a fisher: their skiff crosses the lake
+spot = null;
+for (let ring = 1; ring <= 10 && !spot; ring++) for (let dz = -ring; dz <= ring && !spot; dz++) for (let dx = -ring; dx <= ring && !spot; dx++) {
+  if (Math.max(Math.abs(dx), Math.abs(dz)) !== ring) continue;
+  for (let r = 0; r < 4; r++) {
+    const f = w.fits('boathouse', w.GREEN.x + dx, w.GREEN.z + dz, r);
+    if (f.ok && !f.loose) spot = { x: w.GREEN.x + dx, z: w.GREEN.z + dz, r };
+  }
+}
+if (!spot) problems.push('no spot for a boathouse near the green');
+else {
+  const boat = w.place('boathouse', spot.x, spot.z, spot.r).piece;
+  H.fast(12);
+  H.frame();
+  if (!boat.built) problems.push('the boathouse was not built after 12 hours');
+  const fisher = w.placePerson('fisher');
+  if (!fisher.ok) problems.push('no fisher could be placed: ' + fisher.why);
+  else {
+    // into the work day, then watch for the skiff: the sim afloat, a skiff drawn under them
+    w.S.hour = 9;
+    let seen = false, afloat = null;
+    for (let i = 0; i < 40 && !seen; i++) {
+      H.fast(0.5);
+      H.frame();
+      afloat = w.V.find((v) => v.afloat);
+      if (afloat && H.skiffs.size) seen = true;
+    }
+    if (!seen) problems.push(`no skiff ever appeared (fisher's task: ${fisher.v.task && fisher.v.task.k}, afloat ${!!fisher.v.afloat}, skiffs ${H.skiffs.size})`);
+    else {
+      const sk = H.skiffs.get(afloat.id);
+      if (!sk) problems.push('the skiff map has no entry for the afloat villager');
+      else if (Math.hypot(sk.m.position.x - afloat.x, sk.m.position.z - afloat.z) > 2) {
+        problems.push('the skiff is not under its rower');
+      }
+    }
+  }
+}
+
+// day and night: the sky darkens and the windows glow after dark
+H.roofs(true);
+w.S.hour = 12;
+H.frame();
+const daySky = H.scene.background.getHexString();
+const dayGlow = layers.rooms.userData.glass.material.emissiveIntensity;
+w.S.hour = 23;
+H.frame();
+const nightSky = H.scene.background.getHexString();
+const nightGlow = layers.rooms.userData.glass.material.emissiveIntensity;
+w.S.hour = 9;
+if (daySky === nightSky) problems.push(`the sky is ${daySky} at noon and at night`);
+if (nightGlow < 0.3) problems.push(`the windows glow ${nightGlow.toFixed(2)} at night`);
+if (dayGlow > 0.05) problems.push(`the windows glow ${dayGlow.toFixed(2)} at noon`);
+H.frame();
+
 return JSON.stringify({ pass: !problems.length, detail: (problems.length ? problems.join(' | ') + ' -- ' : '') +
-  `${treesV} tree and ${plantsV} plant vertices; built ${built.join(', ')}; house ${houseV} vertices with ${lights} windows (${lit} lit at night); ${drawn} hikers drawn` });
+  `${layers.rooms.userData.bricks.mesh.count} bricks, ${layers.roofs.children.length} roofs, ${H.people.size} people; ` +
+  `sky ${daySky} -> ${nightSky}, glow ${dayGlow.toFixed(2)} -> ${nightGlow.toFixed(2)}; skiff seen and under its rower` });

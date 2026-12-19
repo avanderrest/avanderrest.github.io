@@ -1,138 +1,138 @@
 # Reedwater: plan
 
-Driftwood Lake and Willow Mere in one game, built 2026-12-04 from Amber's answers: Driftwood's
-life on the shore (needs, foraging, the honesty stall, a home built tent to cabin, room by room)
-by a lake as big as Willow Mere's, rowed the Willow Mere way, one oar at a time, with its litter
-and its lost and tangled creatures. Willow Mere stays as it is; Driftwood Lake was replaced by
-Reedwater outright the same day (her call): its folder, tests, poster and front-page card are gone
-(it is in git history, commit c202fdd), and its saves are not carried across (a different world).
-
-The one person is **Isla**, a young wild swimmer who left the city: a big oatmeal jumper, a rust
-bobble hat, long auburn hair, green wellies, a sketchbook. (Her name and the game's name were my
-calls.)
+Reedwater rebuilt 2026-12-19 from Amber's answers: **the map is Reedwater's and the gameplay is
+Hearthvale's.** The old Reedwater — Isla, her needs, the honesty stall, the litter and its
+salvage, the young and the tangled birds — is in git history (last at commit 3387803); its
+saves are not carried across. Hearthvale stays on the wall as it is.
 
 ## The one loop
 
-**Live on the south shore and build a home; then build a boat, row out, and look after the
-lake.** Money still comes from the honesty stall by the path. The lake gives back salvage (glass,
-nails, rope, planks) for tidying it, and it gives feelings for helping its creatures, nothing
-more: Amber chose "just cosy, no reward" for the kindnesses.
+**Mark out rooms round a big lake; watch the village's people row the materials over and raise
+them; place someone in every bed; keep them fed and cheerful.** No money and no renown: work
+earns goods for the shared barn. The cart stands on the green; every barn holds more. Fields
+and pens you paint; the fisher rows out and the catch feeds the meals.
 
-Good feels like: a pink dawn, rowing home slow with three ducklings in the wake and a hedgehog
-sitting up in the bow, two tins and a bottle rattling in the hold for the workbench.
+Good feels like: a bedroom on the far shore and another on an island, a fisher's skiff crossing
+the channel at dawn with the catch rattling in the bow, and every bed you laid out slept in.
 
-## Amber's calls (2026-12-04)
+## Amber's calls (2026-12-19)
 
-- **A life sim on a big lake**, not a houseboat game and not a rowing game with a camp on the side.
-- **A new third game**: Driftwood Lake and Willow Mere left alone. Later the same day: **replace
-  Driftwood Lake with Reedwater**.
-- **A new character: a young wild swimmer.**
-- **Litter becomes materials**; helping animals is **just cosy, no reward**.
-- **The boat is built later** (shore first, as in Driftwood Lake).
-- **Tap-to-act on land** (the tap menu and queue; WASD walks); **rowing is direct**.
-- Keep **day/night and weather**, **several shore spots only the boat reaches**, and **fishing from
-  the boat**. The needs stay.
+- Replaces the old Reedwater; Hearthvale untouched.
+- **The map from Reedwater**, the heart of the gameplay from Hearthvale: **mark out, they build**.
+- **A builder's eye, no Isla** — a free camera over the whole lake; nobody is walked about.
+- **People placed from beds**, Hearthvale's rule: every bed is room for one more person, whom
+  you place yourself, with a trade if a workplace has a place free.
+- **No money, a shared barn**; renown is dropped — rooms are all open, work earns goods.
+- **Villagers row themselves**; the only lake life kept is **fishing, and fishing feeds the
+  village**. No litter, no creatures, no needs of a one-person life.
 
 ## Rules that are deliberate
 
-- **The land** is 160 x 146 one-unit cells from the seed alone. The lake is Willow Mere's kind of
-  shape (a wobbly ellipse, its radius wandering on harmonics 2-6) with bays round the north and the
-  ends, two islands, and a channel that runs off the map at both ends, so the land is cut in two.
-  `region` says which bit of land a cell is on: 1 the home shore (flooded from the camp), 2 the far
-  shore, 3 an island. The camp, the house plot, the signal rock and the path are all on the home
-  shore, so everything before the boat is reachable on foot.
-- **The far shore** has the old boathouse (rummage once a day for scrap, rope, bottles, sometimes
-  nails or a pane), an orchard gone wild, and a cove where flotsam washes up. Landing anywhere on
-  it, and at each of those for the first time, is a toast, a moodlet and a journal tick.
-- **Rowing is Willow Mere's**, in units (Willow Mere's px / 20): a stroke is 1.05 s, 0.42 s of pull
-  shaped like half a sine; held, an oar keeps stroking; pressed again in the last 0.3 s before the
-  catch it pulls 1.2x. Light forward drag (the glide), heavy sideways drag (the keel). A/← pulls the
-  right-hand oar and brings her round to the left; W both; with W and A held the inside oar rests;
-  S backs water. Banks and the dock bump, never stop. Flat out she does about 6 units a second
-  (Isla walks at 4.4); one oar turns her about a radian in a second and a half.
-- **In the boat** only what can be done sitting in it works (fish, eat, sketch, tie a bouquet, pick
-  a lily alongside); anything else says "Step ashore first". Stepping ashore needs a cell she can
-  stand on within 2 of the bow; the boat stays moored where she left it, and boarding reaches as far
-  (4 from her middle). The hull is checked at four points along the keel (radius 0.95), so the drawn boat
-  (3.6 long) never noses into the bank.
-- **Litter** drifts (Willow Mere's wind and eddies; an eddy at each end of the channel turns it
-  back). The boat sweeps up what passes under her into a hold of 8 (a tyre or a crate counts 2);
-  it comes out as salvage when she steps ashore or comes slowly past the end of the dock. Litter
-  within about 4 of a bank she can **swim out for** before there is a boat. Each dawn 2-4 new
-  pieces wash in, up to 20 afloat. Salvage at the workbench: 2 scrap make 8 nails, 4 bottles a
-  pane of glass, 6 reeds 2 rope; a bottle and a tin make a bottle lantern to sell.
-- **The young** are collected, not handed over (Willow Mere's rule): one follows only a boat that
-  waits beside it (within 4, under 1.5 u/s) for 1.2 s; rowing straight at them faster than 2.9
-  startles them; a follower paddles at most 4.1, and left more than 6 behind for 2.5 s it is lost
-  again where it stopped. Within 8 of its mother it swims the rest of the way. A brood home stays
-  two days, then grows up; a new lost brood turns up some mornings.
-- **Friends adrift** (a hedgehog on a log, a field mouse on a crate, a rabbit on a branch) hop
-  aboard a boat that comes alongside gently, sit in the bow, and hop off near their home on the
-  bank, which shows a little glowing ✦ while they are aboard. **Tangled birds** (coot, goose,
-  heron) by the reeds: stop beside one and hold E (or the button) for 2.4 s. Progress stays when
-  you let go.
-- **Fishing from the boat**: the open lake (perch, roach, trout, pike), deep water over 7 from any
-  bank (more pike, some golden carp), round the islands (the best carp). The shore and the dock are
-  as in Driftwood Lake.
-- **Sketching** is Isla's fun (Driftwood's ukulele): sitting with the sketchbook, a moodlet, no
-  sellable picture, on purpose: Amber disliked Sims money loops like painting on repeat.
-- Everything else (needs, mood and Inspired, sleep, the stall and its hikers, the laptop on the big
-  rock, the mailbox, crops, hens, the house parts) is Driftwood Lake's, unchanged except the
-  hammock (rope, not a tarp) and a tyre swing (a tyre, rope and wood).
-
-## What the bot found (test/reedwater/bot.node.js)
-
-Three seeds, three weeks each, rowing only through `row()` (steered by the sim's `pilot` along
-`boatRoute`): the frame on day 3, the cabin day 7-8, the island day 11-12, the far shore and the
-boathouse found; 41-45 bits of litter, 6-9 young home, 4-6 animals ferried, 3-4 birds freed in
-11-13 outings (18-22 minutes of rowing); $370-400 at the stall; mood averages 75, nobody struggles,
-passes out or gets stuck. The rooms do not all get finished in three weeks (Driftwood's bot did):
-outings take game time (a real minute is two and a half game hours) and the stall earns about half
-what Driftwood's does. That is probably right for a game with a second thing to do, but a player
-who lives on the water will be poorer; worth watching.
+- **The land** is 160 x 146 fine cells of one unit, from the seed alone (the old Reedwater's
+  generation: a wobbly ellipse on harmonics 2-6, a channel running off the map at both ends,
+  bays round the north and the ends, two islands; `region` 1 home shore, 2 far shore, 3 and 4
+  the islands). Building runs on a grid of **4 x 4 fine cells** (40 x 36 build cells of 4
+  units, matching Hearthvale's cell); a build cell takes a room only when all sixteen of its
+  fine cells are land.
+- **Rooms** snap to build cells (1x1, 2x1 or 2x2, R to turn) with one doorway in the front of
+  the first cell. Walls stand on cell edges between a room and anything that is not the same
+  room; **Arch** opens one, **Window** glazes one. Rooms of the *home* kind joined by arches
+  are one **household**; a wall between two kinds takes the sturdier look. Fixtures stand
+  clear of the walking lines and of the middle of each end wall.
+- **Nothing may cut a doorway off**, and the reach test now rows: the reach flood runs over
+  walkable *and* rowable cells, so a doorway is reachable when a route may cross the lake.
+  Pathing itself runs on the **fine grid** (160 x 146, one-unit cells) — the woods stand trunk
+  by trunk and would wall whole build cells off — with a build cell's edge walls checked only
+  where a step crosses cell boundaries. Foresters never plant where a grown tree would cut
+  anywhere off (same flood).
+- **Crossing**: anyone can row, at about 6 units a second against a 4.4 walk — the lake is a
+  road, not a wall. A route that runs over water is walked to the bank, rowed across and walked
+  on; a skiff is drawn under whoever is afloat. Banks and the channel's eddies are scenery, not
+  rules. A tree or rock stands in the way of a build cell until it is marked and cleared (the
+  woodcutter rows out to fell one on an island).
+- **Storage is per good**: the cart holds 50 of each, every barn 100 more. The cart stands on
+  the green with the first stores, and the first bedroom stands beside it, built, so there is
+  somebody to build the rest.
+- **Building**: a placed room is a site. Anyone without a trade builds all day; everyone else
+  builds for the hour after lunch. Builders fetch up to 6 of what the site still needs, then
+  work off its builder-hours, walking and rowing the whole route. A site that is removed gives
+  back what was carried to it; a finished one half its cost.
+- **People**: one to a bed, placed from the People tab at the cart. A trade needs a free place
+  at a finished workplace; a person can change trade or move out from their card.
+- **The day**: up at 6, work 7:30 to 12, lunch, (build hour to 14), work to 18, supper, the
+  evening at the tavern, library, parlour, a bench or the green, bed at 22. The small hours
+  run 8x once everyone is abed. 30 real seconds to an hour.
+- **Work** comes in stints (1 to 2 hours): plots and crafts fill the workplace's out-tray and
+  the worker carries it to the nearest store at 6; crafts fetch their inputs first; the
+  woodcutter fells the nearest reachable tree and carries 3 logs; the miner takes 2 stone a
+  stint from a rock of 8; **the fisher** rows out from the boathouse and fishes the open water —
+  deep water over 7 from any bank is the best catch — then carries the catch to the nearest
+  store.
+- **Food**: two meals a day (lunch, supper), the best food first: stew, bread, eggs and milk,
+  **fish**, grain. Fish as well as bread or stew is "ate well"; a meal at a home's dining table
+  cheers. Hungry after 20 hours without.
+- **Mood** is Hearthvale's: 50 plus its reasons — hunger -15, no bed -10, no water -6, comfort
+  +1.5 a kind of furniture, a maid-tidy home +4, a parlour +3, friends +2 each to 6, the tavern
+  +4, a book +3, guards +2 each to 6, a trade +3 — and mood sets work speed (0.75x to 1.25x).
+  **Friends** stay as numbers per pair: a chat +8 once a day, housemates +3 a morning,
+  workmates +2; 30 is a friend.
+- **Touch and pen** as Hearthvale's pass: one finger pans, two fingers pinch to zoom, twist to
+  turn and slide to tilt; first tap shows where a thing would go, second tap places; **Turn**
+  floats above the strip. No walking stick — nobody is walked.
 
 ## Art bible
 
-- Driftwood Lake's: a perspective follow camera from above and behind (40 degree lens, drag to
-  orbit, pinch or wheel to zoom), chunky low-poly, flat-shaded, everything baked per layer except
-  what moves or glows (`userData.live`). The lake runs on past both ends of the map into the haze;
-  the land beyond the map is four slabs that leave the channel open, with a ring of dark wood.
-- **The lake's life** is drawn per frame from the sim (`syncLake` in `view.js`, models in
-  `models.js`): litter is the only bright, saturated colour on the water (Willow Mere's rule);
-  waterbirds face +z and are turned from the sim's angle; trust and untangling show as a ring that
-  fills, turned to the camera.
-- **The boat** is Driftwood's, at 1.25x. Each oar follows its own stroke (forward to the catch,
-  back through the pull, feathered on the recovery), and Isla sits facing the stern with each arm
-  on its oar.
-- **Palette**: Driftwood's warm greens and teal water; the page paper a little greener; Isla in
-  oatmeal, rust and bottle green.
-- **Poster**: a pink dawn, the title in lake blue between bulrushes (`tools/posters/`).
+- **The map** is Reedwater's: chunky low-poly, flat-shaded, baked per layer except what moves
+  or glows; warm greens and teal water; the lake runs on past both ends into the haze, the land
+  beyond it four slabs that leave the channel open.
+- **Buildings and people** are Hearthvale's: 8 rows to a 3-unit storey, cream plaster homes
+  with dark timber posts, honey-brown planks on workplaces, castle grey; gable roofs red on
+  homes, thatch on workplaces; the peg people, 1.75 tall, a tunic colour and a mark per trade.
+- **Palette**: Reedwater's warm greens and teal water under Hearthvale's plaster `#efe4c8`,
+  planks `#c8a46e`, roof `#b4533a`, thatch `#e0c06a`; sky `#bfe0ef` (night `#1c2440`), lamp
+  light `#ffcf6e`. The skiff is Reedwater's boat, plain, without Isla's oars-andsitter dress.
+- **Light**: Reedwater's sun and day/night over Hearthvale's lamps — warm at dusk, windows and
+  lamps glow after dark, five point lights follow the lamps nearest the camera.
+- **Poster**: Reedwater's pink dawn between the bulrushes stays.
 
-## Open questions
+## Open questions / findings
 
-- Swimming is only for washing, fun and litter by the bank; a real swim across to an island
-  (cold, tiring, no pack) would suit her.
-- The far shore cannot be built on (no rule against it, but the build menu places near Isla and
-  everything wants the camp). A second camp there might be lovely.
-- Fish from the boat is a menu or a button, not a cast you aim.
-- Seasons, the lake freezing, hikers who come back: as in Driftwood Lake.
+- From Hearthvale, carried over as watch-points: the first week is slow and the second fast;
+  the bot lays rows of identical bedrooms; grain piles up without a granary cap; fixed room
+  furniture cannot move yet. With renown gone, growth is uncapped — the bot's answer (a field
+  per four people, a bedroom only when every bed is taken) is a reasonable player instinct too.
+- The bot did reach across the water: a bedroom on the far shore and a 1x1 kitchen on an island
+  on all three seeds (the island's old tree had to be marked and felled first). A hand-laid
+  village there is still the real test.
+- **Storage caps growth**: grain stops at the cart's 50 until a barn stands, and the bot had
+  to hoist the barn up its build order. A player will feel this as "build a barn first" — fine,
+  but watch.
+- **Stone runs out silently**: when the rocks within the mason's reach are gone the miner idles
+  "short" and sites just wait; marking a farther rock is the workaround. Maybe a wider reach or
+  a notice line.
+- **Logs evaporate at full stores** — the woodcutter keeps felling; no work-stop when storage
+  is full.
+- The woods are dense: any plot wants deliberate clearing (the bot cleared ~90 build cells
+  round the green over three weeks). Watch the feel in play.
+- The fisher sits afloat the whole stint while fishing — most of the village's rowing is theirs.
+  A second skiff moored at an idle boathouse might be lovely.
+- A boathouse with no fisher stands idle; fine.
 
 ## Code layout
 
-- `content.js`: Driftwood's data plus salvage items and crafts, the rope and the tyre swing, the
-  litter, the young, friends and tangled birds, the far-shore spots, and the journal goals.
-- `sim.js`: `createReedwater({ rnd, on })`: the land and the lake from the seed (`genTerrain`,
-  `lakeGeo`), nature (`genNature`), the verb table and queue, rowing (`row`, `stepBoat`, `pilot`,
-  `boatRoute`, `landing`, `ashore`), the lake's life (`genLake`, `lakeDawn`, `lakeStep`), the
-  stall and hikers, the laptop, dawn, save and restore. No page access.
-- `models.js`: every mesh, and `bake()`; Isla is `person({ isla: true })`.
-- `view.js`: the scene, camera, picking and tap menu, panels, placing builds, light and weather,
-  rowing input (keys, the on-screen oars, a held pointer), the boat bar, sound, saving
-  (`reedwater-save-v1`), and `window.__reed` (also `__game`).
-- three.js comes from the shared `../vendor/three/` (one copy for the whole site).
-- Tests (`test/reedwater/`): `bot.node.js` (three weeks on three seeds, land and lake),
-  `save.node.js` (a round trip, a seed is a place, a save made afloat comes back afloat and rows
-  as the original), `scene.js` (the layers, the house, hikers, the windows at night), `rowing.js`
-  (W, A and a held mouse row her through the page, the creatures are drawn, E lands her and the
-  hold comes out as salvage), `oars.js` (the touch oars row, turn and back her and nothing sits
-  under them).
+- `world.js`: the seeded land and lake from the seed alone — fine cells, build cells, regions,
+  the green, the nature (initial trees and rocks). No page access.
+- `pieces.js`: the catalogue (rooms, plots, singles, jobs, goods, furniture, looks), footprints
+  and turning, room-local to world, edge keys — Hearthvale's, plus the **boathouse**, the
+  **fisher** trade and the **fish** good. No page access.
+- `sim.js`: `createReedwater({ saved, rnd, on })`: pieces and edges on the build grid, reach
+  and pathing on the fine grid (walking and rowing), building, people and their day, mood, food
+  and fishing, `newGame(seed)`, `serialize()` / `restore()`. No page access.
+- `models.js`: every mesh from boxes and cylinders — the map, water and skiffs from Reedwater,
+  walls in instanced batches, buildings and peg people from Hearthvale.
+- `view.js`: the free builder camera, the build strip, cards, day and night, saving
+  (`reedwater-save-v2`), the debug handle `window.__reed` (also `window.__game`).
+- three.js comes from the shared `../vendor/three/`.
+- Tests (`test/reedwater/`): `bot.node.js` (three weeks on three seeds, building across the
+  water), `rules.node.js` (rooms, arches, doorways, the reach test rowing), `save.node.js`
+  (a round trip, a seed is a place), and `scene.js` in the page.

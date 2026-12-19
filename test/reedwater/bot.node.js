@@ -1,436 +1,356 @@
-/* A bot lives at Reedwater for three weeks through the real verbs, on three seeds.
+/* A bot plays Reedwater for three weeks through the real verbs, on three seeds.
 
-   On land it plays the way a player might: keeps Isla's needs up first (sleep at night, eat,
-   swim, chat to hikers or call home, sketch, sit down), then works through the builds in
-   order (campfire, stall, workbench, garden beds, the cabin frame, a coop, the cabin, the dock
-   and boat, then the rooms), gathering or ordering whatever the next one is short of, and
-   swimming out for litter by the bank. Spare time goes on fishing, cooking and making things,
-   and keeping the honesty stall stocked.
+   The gameplay is Hearthvale's, on Reedwater's lake: it lays rooms round the green the way a
+   player would — the boathouse first so the fisher starts, fields and pens to feed, a
+   woodcutter and a mason, a well, bedrooms only as the beds fill — and it does the two things
+   the plan says a bot will never choose on its own: it lays a bedroom on the far shore, and,
+   once the island's old tree is felled, a room on an island. Trees and rocks in the way are
+   marked for clearing; someone rows out and deals with them.
 
-   Once there is a boat it goes out most days and rows it through row({ L, R, back }) alone,
-   as a player does, steering by the sim's pilot along a route over the water: sweeping up
-   litter, leading lost young home slowly enough that they keep up, ferrying animals home off
-   their logs, freeing tangled birds, landing on the island and the far shore, and rowing back
-   to the dock before dark.
+   It keeps the village fed before it grows: people only arrive while the barn holds food, a
+   field goes in for every four or so, and a bedroom only goes up when there is food to spare
+   and every bed is taken. Each hour it looks at the village and does one or two things.
 
-   The case checks the whole arc comes off: the cabin stands, the stall earns, Isla is not left
-   struggling, the boat reaches the island and the far shore, the lake gets tidied and its
-   creatures helped, and nothing got stuck. live(seed, days) is exported so save.node.js can
-   grow a homestead the same way. */
-import { createReedwater } from '../../reedwater/sim.js';
-import { BUILDS, CROPS, RECIPES, CRAFTS, ITEMS, SHOP_BY, valueOf, hasTag, item, base, HOLD_CAP } from '../../reedwater/content.js';
+   The case checks the village grows, eats, builds and is not glum; that a far-shore room was
+   finished and the builders really crossed water (afloat time and water legs); that the
+   fisher's catch reached the stores; and that nobody got stuck with no way to where they were
+   going.
 
-const PLAN = ['campfire', 'stall', 'workbench', 'bed', 'seat', 'bed', 'frame', 'coop', 'cabin', 'dock', 'boat', 'porch', 'kitchen', 'bathroom', 'bedroom', 'loft', 'hammock'];
+   plan(w, log, marked) and grow(seed, days) are exported so save.node.js can grow a village
+   the same way. */
+import { createReedwater, SEC_PER_HOUR, N } from '../../reedwater/sim.js';
+import { ROOMS, PLOTS, FOODS, FURN_KEYS, FURN, footprint } from '../../reedwater/pieces.js';
+import { FW } from '../../reedwater/world.js';
 
-const d2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
-const regionOf = (w, p) => w.region[w.idx(Math.floor(p.x), Math.floor(p.z))];
-// the nearest thing on the same bit of land as Isla (the far shore needs the boat)
-function nearest(w, test, from = w.P) {
-  let best = null, bd = Infinity;
-  const here = regionOf(w, w.P);
-  for (const o of w.things) if (test(o) && regionOf(w, o) === here) { const d = d2(o, from); if (d < bd) { bd = d; best = o; } }
-  return best;
-}
-function spot(w, b) {
-  const spec = BUILDS[b];
-  if (spec.at === 'plot' || spec.at === 'dock') return w.fits(b, 0, 0).ok ? { x: 0, z: 0 } : null;
-  const c = w.S.camp;
-  if (spec.at === 'shore') {
-    const cands = [];
-    for (let z = 3; z < w.H - 3; z++) for (let x = 3; x < w.W - 3; x++) if (w.ground[w.idx(x, z)] === 0 && w.landDist[w.idx(x, z)] <= 1 && w.region[w.idx(x, z)] === 1) cands.push({ x: x + 0.5, z: z + 0.5, d: Math.hypot(x - c.x, z - c.z) });
-    cands.sort((a, q) => a.d - q.d);
-    for (const q of cands.slice(0, 200)) if (w.fits('dock', q.x, q.z).ok) return q;
-    return null;
+// Trades in the order a sensible village fills them: wood first (everything needs logs), then
+// food off the lake and the land, then the rest.
+const JOB_ORDER = ['woodcutter', 'fisher', 'farmer', 'miner', 'innkeeper', 'baker', 'henwife', 'dairy',
+  'shepherd', 'maid', 'forester', 'smith', 'weaver', 'chef', 'barber', 'merchant', 'librarian', 'guard', 'royal'];
+
+// Is build cell (x, z) worth a fits() call? Free of pieces, on land, and clear of trees and
+// rocks — everything fits() would refuse, checked off the cheap arrays.
+function cellClear(w, x, z) {
+  if (w.pieceAt(x, z) || !w.world.cellLand(x, z)) return false;
+  const bx = x * 4, bz = z * 4;
+  for (let dz = 0; dz < 4; dz++) for (let dx = 0; dx < 4; dx++) {
+    const n = w.nature[(bz + dz) * FW + bx + dx];
+    if (n === N.TREE || n === N.ROCK) return false;
   }
-  if (spec.at === 'path') {
-    const s0 = w.pathS(c.x, c.z + 28);
-    for (let ds = 0; ds < 30; ds += 1) for (const sg of [1, -1]) {
-      const p = w.pathAt(s0 + ds * sg);
-      for (const off of [-2.6, 2.6]) {
-        const x = p.x + Math.cos(p.dir) * off, z = p.z - Math.sin(p.dir) * off;
-        const f = w.fits(b, x, z, 0);
-        if (f.ok) return { x, z };
+  return true;
+}
+
+// A spot for room t near the green (or a plot of `size`): it fits, its doorway opens onto
+// ground the village can reach (rowing counts), and it keeps a ring of clear ground round it
+// so nothing later walls a doorway in. Build cells standing trees or rocks are collected in
+// `blocked` (the woodcutter and miner can clear them); the scan stops early once the wood
+// around is clearly too thick to search past.
+export function spotFor(w, t, size = 0, blocked = [], ringTo = 12) {
+  const G = w.GREEN;
+  let thick = 0;
+  for (let ring = 1; ring <= ringTo; ring++) {
+    for (let dz = -ring; dz <= ring; dz++) for (let dx = -ring; dx <= ring; dx++) {
+      if (Math.max(Math.abs(dx), Math.abs(dz)) !== ring) continue;
+      const x = G.x + dx, z = G.z + dz;
+      if (w.pieceAt(x, z) || !w.world.cellLand(x, z)) continue;
+      if (!cellClear(w, x, z)) { blocked.push({ x, z }); if (++thick > 400) return null; continue; }
+      if (size) {
+        const f = w.plotFits(t, x, z, x + size - 1, z + size - 1);
+        if (!f.ok) continue;
+        if (f.loose) continue;
+        return { x, z, x1: x + size - 1, z1: z + size - 1 };
+      }
+      // cheap first: is the ring round it clear of pieces? (fits floods the whole map)
+      const pre = footprint(t, x, z, 0);
+      if (pre.some((c) => [-1, 0, 1].some((ez) => [-1, 0, 1].some((ex) => {
+        const p = w.pieceAt(c.x + ex, c.z + ez);
+        return p && p.t !== 'path';
+      })))) continue;
+      for (let r = 0; r < 4; r++) {
+        const f = w.fits(t, x, z, r);
+        if (!f.ok || f.loose) continue;
+        let clear = true;
+        for (const c of f.cells) for (let ez = -1; ez <= 1 && clear; ez++) for (let ex = -1; ex <= 1 && clear; ex++) {
+          const p = w.pieceAt(c.x + ex, c.z + ez);
+          if (p && !f.cells.some((q) => q.x === c.x + ex && q.z === c.z + ez) && p.t !== 'path') clear = false;
+        }
+        if (!clear) continue;
+        return { x, z, r };
       }
     }
-    return null;
-  }
-  for (let r = 3; r < 20; r++) for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
-    if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
-    const x = c.x + dx + 0.5, z = c.z + dz + 0.5;
-    const f = w.fits(b, x, z, 0);
-    if (!f.ok) continue;
-    // keep a ring clear round it so nothing walls anything in
-    let clear = true;
-    for (const q of f.cells) for (let ez = -1; ez <= 1; ez++) for (let ex = -1; ex <= 1; ex++) {
-      const i = w.idx(q.x + ex, q.z + ez);
-      if (w.solid[i] || w.pathMask[i] || w.inPlot(q.x + ex, q.z + ez)) clear = false;
-    }
-    if (clear) return { x, z };
   }
   return null;
 }
 
-let boatDay = 0;
-export function brain(w, log) {
-  const S = w.S, P = w.P, n = S.needs, hr = w.hour();
-  const tent = w.things.find((o) => o.k === 'tent');
-  const house = w.builds('cabin').find((o) => o.done);
-  const signal = w.things.find((o) => o.k === 'signal');
-  const stall = w.stallOf();
-  const fire = w.builds('campfire').find((o) => o.done);
-  const bench = w.builds('workbench').find((o) => o.done);
-  const go = (verb, o, arg, extra) => { const r = w.act(verb, o ? o.id : null, arg, extra); if (log) log.push(`${w.day()} ${hr.toFixed(1)} ${verb} ${o ? o.k + (o.b || o.sp || '') : ''} ${arg || ''} ${r.ok ? '' : r.why}`); return r.ok; };
-
-  // ashore on the island or the far shore: pick what is there, then back to the boat
-  const reg = regionOf(w, P);
-  if (reg !== 1 && w.has('boat')) {
-    const late = hr >= 18.5 || n.energy < 25 || n.hunger < 30;
-    if (!late && reg === 3) { const o = nearest(w, (q) => q.k === 'wild' && q.ready && ['orchid', 'raspberry', 'flower'].includes(q.sp)); if (o) return go('pick', o); }
-    if (!late && reg === 2) {
-      const ruin = nearest(w, (q) => q.k === 'ruin');
-      if (ruin && S.rummaged !== w.day()) return go('rummage', ruin);
-      const ap = nearest(w, (q) => q.k === 'tree' && q.sp === 'apple' && q.fruit && d2(q, P) < 20);
-      if (ap) return go('pick', ap);
-      const fl = nearest(w, (q) => q.k === 'pickup' && d2(q, P) < 14);
-      if (fl) return go('gather', fl);
-    }
-    return go('row', w.builds('boat')[0]);
+// Mark what stands in the way of the next build, nearest first, at most a woodcutter's worth:
+// a marked tree or rock is felled or broken first, so the marks stay where the village wants
+// to build and the reach the workers actually have.
+function clearWay(w, blocked, marked, log) {
+  if (marked.size >= 90) return;
+  for (const c of blocked) {
+    const key = c.x + ',' + c.z;
+    if (marked.has(key) || w.pieceAt(c.x, c.z)) continue;
+    const m = w.mark(c.x, c.z);
+    if (m.ok) { marked.add(key); log.push(`d${w.S.day} mark ${key}`); return; }
   }
-
-  // ---- needs first ----
-  if (hr >= 21.5 || hr < 5.5 || n.energy < 16) {
-    if (house) return go('sleep', house);
-    return go('sleep', tent);
-  }
-  const foods = Object.keys(S.inv).filter((k) => item(k) && item(k).food);
-  if (n.hunger < 45) {
-    // eat the most filling cooked thing, else cook, else snack
-    const cooked = foods.filter((k) => hasTag(k, 'cooked')).sort((a, b) => item(b).food.hunger - item(a).food.hunger);
-    if (cooked.length) return go('eat', null, cooked[0]);
-    if (fire) for (const r of ['fishStew', 'garlicPotatoes', 'omelette', 'grilledFish', 'vegStew', 'roastMushrooms', 'salad']) if (w.needsFor(RECIPES[r].in)) return go('cook', house && w.has('kitchen') ? house : fire, r);
-    if (foods.length) { foods.sort((a, b) => item(b).food.hunger - item(a).food.hunger); return go('eat', null, foods[0]); }
-    const berry = nearest(w, (o) => (o.k === 'wild' && o.ready && ['blackberry', 'raspberry', 'hazel'].includes(o.sp)) || (o.k === 'tree' && o.sp === 'apple' && o.fruit));
-    if (berry) return go('pick', berry);
-  }
-  if (n.hygiene < 30) {
-    if (w.has('bathroom')) return go('shower', house);
-    return go('swim', null, null, { x: P.x, z: P.z });
-  }
-  if (n.social < 35) {
-    const h = w.hikers.filter((q) => !q.chatted && Math.hypot(q.x - P.x, q.z - P.z) < 30)[0];
-    if (h) return go('chat', h);
-    if (S.called !== w.day() && hr >= 8 && hr < 21) return go('call', w.has('loft') ? house : signal);
-  }
-  if (n.fun < 28) return go('play');
-  if (n.comfort < 28) {
-    const seat = (w.has('porch') && house) || w.builds('seat').find((o) => o.done) || fire;
-    if (seat) return go(seat === house ? 'relax' : 'sit', seat);
-  }
-
-  // ---- errands ----
-  if (S.mail.length) return go('mail', w.things.find((o) => o.k === 'mailbox'));
-  if (stall && (stall.cash >= 20 || stall.notes.length >= 2) && Math.hypot(stall.x - P.x, stall.z - P.z) < 30) return go('collect', stall);
-  // stock the stall when there is something worth selling and room for it
-  const sellable = Object.keys(S.inv).filter((k) => (hasTag(k, 'cooked') || hasTag(k, 'crafted')) && !(item(k).food && n.hunger < 60 && S.inv[k] < 2));
-  if (stall && sellable.length && Object.values(stall.stock).reduce((a, b) => a + b, 0) < 18) {
-    if (Math.hypot(stall.x - P.x, stall.z - P.z) < 3) { for (const k of sellable) w.stock(k, S.inv[k]); }
-    else return go('use', stall);
-  }
-  // hens and beds
-  for (const c of w.builds('coop').filter((o) => o.done)) {
-    if (c.eggs >= 2) return go('eggs', c);
-    if (c.hens && c.feed < c.hens * 2 && w.have('feed')) return go('feed', c);
-    if (c.hens && S.petted !== w.day()) return go('pet', c);
-  }
-  for (const b of w.builds('bed').filter((o) => o.done)) {
-    if (b.ready) return go('harvest', b);
-    if (b.crop && !b.watered) return go('water', b);
-    if (!b.crop) { const c = Object.keys(CROPS).find((k) => w.have(k + 'Seed')); if (c) return go('plant', b, c); }
-  }
-
-  // ---- out on the lake, once a day when there is a boat ----
-  if (w.has('boat') && hr >= 8.5 && hr < 15 && n.energy > 45 && n.hunger > 50 && n.social > 30 && boatDay !== w.day()) { boatDay = w.day(); return go('row', w.builds('boat')[0]); }
-
-  // ---- shopping: what the next builds and the garden want ----
-  const want = shoppingList(w);
-  if (want.length) {
-    if (w.nearLaptop()) {
-      for (const [k, q] of want) { const r = w.buy(k, q); if (log) log.push(`${w.day()} ${hr.toFixed(1)} buy ${k} x${q} ${r.ok ? '' : r.why}`); }
-    } else if (S.money >= SHOP_BY[want[0][0]].price * want[0][1]) return go('use', signal);
-  }
-
-  // ---- building ----
-  const site = w.builds().find((o) => !o.done);
-  if (site && n.energy > 25) return go('build', site);
-  for (const b of PLAN) {
-    if (w.started(b)) continue;
-    const spec = BUILDS[b];
-    if (spec.needs && !w.has(spec.needs)) break;
-    const lack = w.canAfford(spec.cost);
-    if (!lack.length) {
-      const sp = spot(w, b);
-      if (!sp) { if (log) log.push(`no spot for ${b}`); continue; }
-      const r = w.place(b, sp.x, sp.z, 0);
-      if (log) log.push(`${w.day()} ${hr.toFixed(1)} place ${b} ${r.ok ? '' : r.why}`);
-      if (r.ok) return true;
-    }
-    // gather what this one is short of (money and bought things are handled above and by selling)
-    for (const [k, q] of Object.entries(spec.cost)) {
-      if (k === '$' || w.have(k, q)) continue;
-      if (gather(w, k, go)) return true;
-    }
-    break;
-  }
-
-  // ---- earning ----
-  // turn raw catch into food to sell, then craft, then fish
-  if (fire && n.energy > 20) for (const r of ['fishStew', 'jam', 'garlicPotatoes', 'grilledFish', 'roastMushrooms', 'omelette', 'salad']) {
-    if (r === 'jam' && !w.have('jar')) continue;
-    if (w.needsFor(RECIPES[r].in)) return go('cook', fire, r);
-  }
-  if (house && w.has('kitchen') && w.needsFor(RECIPES.crumble.in)) return go('cook', house, 'crumble');
-  // out on the lake once there is a boat; otherwise fish whenever the catch runs low
-  // salvage made good
-  if (bench && w.have('scrap', 2)) return go('craft', bench, 'nails');
-  if (bench && w.have('bottle', 4)) return go('craft', bench, 'glass');
-  // swim out for litter close in by the bank
-  const wet = S.litter.filter((l) => l.state === 'water' && w.sdAt(l.x, l.z) <= 4 && d2(l, P) < 24 && regionOf(w, w.P) === 1).sort((a2, b2) => d2(a2, P) - d2(b2, P))[0];
-  if (wet && n.energy > 30 && n.hygiene < 90) { const r = w.act('wade', wet.id); if (r.ok) return true; }
-  const catchN = Object.keys(S.inv).filter((k) => hasTag(k, 'fish')).reduce((a, k) => a + S.inv[k], 0);
-  if (catchN < 2 && hr < 20 && n.energy > 25) {
-    const dk = w.builds('dock').find((o) => o.done);
-    if (dk) return go('fishDock', dk);
-    return go('fish', null, null, { x: S.camp.x + 4, z: S.camp.z - 8 });
-  }
-  if (w.needsFor(CRAFTS.bouquet.in)) return go('craft', null, 'bouquet');
-  if (bench) for (const r of ['basket', 'chime', 'birdhouse', 'spoon']) {
-    const reserve = r === 'spoon' || r === 'chime' || r === 'birdhouse' ? 30 : 0;     // keep wood for building
-    if ((S.inv.wood || 0) < reserve && r !== 'basket') continue;
-    if (w.needsFor(CRAFTS[r].in)) return go('craft', bench, r);
-  }
-  // pick what is ripe near by, for cooking and bouquets
-  const ripe = nearest(w, (o) => o.k === 'wild' && o.ready && !['lily', 'orchid'].includes(o.sp) && d2(o, P) < 14);
-  if (ripe && Math.random() < 2) return go('pick', ripe);
-  const pick = nearest(w, (o) => o.k === 'pickup' && d2(o, P) < 12);
-  if (pick) return go('gather', pick);
-  if ((S.inv.wood || 0) < 40 && S.tools.axe) { const t = nearest(w, (o) => o.k === 'tree' && !o.stump && o.sp !== 'apple' && d2(o, S.camp) < 30); if (t) return go('chop', t); }
-  const dock = w.builds('dock').find((o) => o.done);
-  if (dock && Math.random() < 1) return go('fishDock', dock);
-  return go('fish', null, null, { x: S.camp.x + 4, z: S.camp.z - 8 });
 }
 
-function shoppingList(w) {
-  const S = w.S, out = [];
-  const pending = (k) => S.orders.concat(S.mail).some((o) => o.k === k);
-  let budget = S.money;
-  const add = (k, q = 1) => { const c = SHOP_BY[k].price * q; if (budget >= c && !pending(k)) { out.push([k, q]); budget -= c; } };
-  if (!S.tools.axe && budget >= 26) add('axe');
-  // what the next unstarted build wants from the shop
-  for (const b of PLAN) {
-    if (w.started(b)) continue;
-    const spec = BUILDS[b];
-    if (spec.needs && !w.has(spec.needs)) break;
-    for (const k of ['nails', 'glass', 'tarp', 'rope']) {
-      const need = (spec.cost[k] || 0) - (S.inv[k] || 0);
-      if (need > 0) add(k, k === 'nails' ? Math.ceil(need / 10) : k === 'rope' ? Math.ceil(need / 2) : need);
+// Make room for a big room: find the nearest piece-free patch of build cells (with its ring,
+// so a room there clears the spot search too), and if the wood standing in it is not too
+// thick, mark exactly that patch, so the woodcutter's work opens the one spot the village is
+// waiting for.
+function makePatch(w, wide, marked, log) {
+  const G = w.GREEN;
+  for (let ring = 1; ring <= 10; ring++) {
+    for (let dz = -ring; dz <= ring; dz++) for (let dx = -ring; dx <= ring; dx++) {
+      if (Math.max(Math.abs(dx), Math.abs(dz)) !== ring) continue;
+      const x = G.x + dx, z = G.z + dz;
+      const treed = [];
+      let ok = true;
+      for (let pz = -1; pz <= wide && ok; pz++) for (let px = -1; px <= wide && ok; px++) {
+        const bx = x + px, bz = z + pz;
+        if (!w.world.cellLand(bx, bz) || w.pieceAt(bx, bz)) { ok = false; break; }
+        for (let dz2 = 0; dz2 < 4; dz2++) for (let dx2 = 0; dx2 < 4; dx2++) {
+          const n = w.nature[(bz * 4 + dz2) * FW + bx * 4 + dx2];
+          if (n === N.TREE || n === N.ROCK) treed.push({ x: bx, z: bz, key: bx + ',' + bz });
+        }
+      }
+      if (!ok || treed.length > 44) continue;
+      for (const c of treed) {
+        if (marked.has(c.key)) continue;
+        const m = w.mark(c.x, c.z);
+        if (m.ok) { marked.add(c.key); log.push(`d${w.S.day} clear patch ${c.key}`); }
+      }
+      if (treed.length) return true;
     }
-    break;
-  }
-  const beds = w.builds('bed').filter((o) => o.done && !o.crop).length;
-  const seeds = Object.keys(S.inv).filter((k) => k.endsWith('Seed')).reduce((a, k) => a + S.inv[k], 0);
-  if (beds > seeds) add(['potatoSeed', 'carrotSeed', 'tomatoSeed', 'lettuceSeed', 'strawberrySeed'][S.stats.planted % 5]);
-  if (!S.tools.pick && budget >= 70) add('pick');
-  if (w.has('coop') && w.hens() < 2 && !pending('hen')) add('hen');
-  if (w.hens() && (S.inv.feed || 0) < 4 && !pending('feed')) add('feed');
-  if (!w.have('jar') && budget > 40 && w.has('workbench')) add('jar');
-  if (!S.tools.goodRod && budget >= 120 && w.has('boat')) add('goodRod');
-  if (w.has('kitchen') && !w.have('flour') && budget > 30) add('flour');
-  return out;
-}
-
-function gather(w, k, go) {
-  const P = w.P, S = w.S;
-  const pickup = (sp) => nearest(w, (o) => o.k === 'pickup' && o.sp === sp);
-  if (k === 'stick') { const o = pickup('stick'); if (o) return go('gather', o); }
-  if (k === 'stone') {
-    const o = pickup('pebble');
-    const rock = S.tools.pick && nearest(w, (q) => q.k === 'rock');
-    if (rock && (!o || d2(rock, P) < d2(o, P) + 6)) return go('mine', rock);
-    if (o) return go('gather', o);
-  }
-  if (k === 'wood') {
-    const o = pickup('drift');
-    const t = S.tools.axe && nearest(w, (q) => q.k === 'tree' && !q.stump && q.sp !== 'apple');
-    if (t && (!o || d2(t, P) < d2(o, P) + 8)) return go('chop', t);
-    if (o) return go('gather', o);
   }
   return false;
 }
 
-// ---------- the captain: rowing the boat through row() ----------
-// Picks a job on the water, routes to it over the water, and steers with the sim's pilot.
-function waterBy(w, p, minSd = 1.2, maxSd = 2.6) {
-  let best = null, bd = Infinity;
-  for (let dz = -14; dz <= 14; dz++) for (let dx = -14; dx <= 14; dx++) {
-    const x = Math.floor(p.x) + dx + 0.5, z = Math.floor(p.z) + dz + 0.5;
-    if (!w.inside(Math.floor(x), Math.floor(z))) continue;
-    const sd = w.sdAt(x, z);
-    if (sd < minSd || sd > maxSd || w.ground[w.idx(Math.floor(x), Math.floor(z))] !== 1) continue;
-    const d = Math.hypot(x - p.x, z - p.z);
-    if (d < bd) { bd = d; best = { x, z }; }
+// A bedroom on the far shore: the nearest far-shore build cell the lake cuts off. Only the
+// nearest handful are tried, and only when there is nothing placed there yet.
+function farShore(w, log) {
+  const cands = [];
+  for (let bz = 0; bz < 36; bz++) for (let bx = 0; bx < 40; bx++) {
+    if (w.world.region(bx, bz) !== 2 || !w.world.cellLand(bx, bz) || w.pieceAt(bx, bz)) continue;
+    cands.push({ bx, bz, d: Math.hypot(bx - w.GREEN.x, bz - w.GREEN.z) });
   }
-  return best;
-}
-function chooseJob(w, cap) {
-  const S = w.S, P = w.P, n = S.needs, hr = w.hour();
-  const dk = w.builds('dock').find((o) => o.done);
-  const dockEnd = dk ? (() => { const e = dk.deck[dk.deck.length - 1]; return { x: e.x + 0.5 + dk.dir[0] * 1.6, z: e.z + 0.5 + dk.dir[1] * 1.6 }; })() : waterBy(w, S.camp);
-  const home = { k: 'land', ...waterBy(w, dk ? { x: dk.land.x, z: dk.land.z } : S.camp), vmax: 9 };
-  const near = (arr) => arr.slice().sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z))[0];
-  if (hr >= 18.5 || hr < 6 || n.energy < 22 || n.hunger < 28 || cap.time > 120) return home;
-  const aboard = S.friends.find((f) => f.state === 'aboard');
-  if (aboard) { const h = S.homes[aboard.kind]; return { k: 'go', x: h.ax, z: h.az, vmax: 9, r: 2 }; }
-  if (S.chain.length) { const y = S.young.find((q) => q.id === S.chain[0]); const m = S.nests[y.kind === 'duckling' ? 'duck' : 'swan']; return { k: 'go', x: m.x, z: m.z, vmax: 3.3, r: 3 }; }
-  if (w.holdWeight() >= HOLD_CAP - 1) return { k: 'go', ...dockEnd, vmax: 9, r: 2.5, then: 'unload' };
-  // litter close by is always worth the detour
-  const lit = S.litter.filter((q) => q.state === 'water' && w.sdAt(q.x, q.z) > 1.1);
-  const close = near(lit.filter((q) => Math.hypot(q.x - P.x, q.z - P.z) < 9));
-  if (close) return { k: 'go', id: close.id, x: close.x, z: close.z, vmax: 9, r: 0.7 };
-  // otherwise each outing has a purpose: somewhere new first, then a different kindness each day
-  const theme = cap.theme || (cap.theme = !S.stats.island ? 'island' : !S.found.includes('far') ? 'far' : ['young', 'friend', 'bird', 'litter'][w.day() % 4]);
-  if (theme === 'island' && !S.stats.island && !cap.gaveUp) return { k: 'land', ...waterBy(w, S.island), vmax: 9 };
-  if (theme === 'far' && !S.found.includes('far') && !cap.gaveUp) return { k: 'land', ...waterBy(w, S.spots.boathouse || S.spots.orchard), vmax: 9 };
-  const bird = near(S.tangled.filter((t) => t.state === 'tangled'));
-  const y = near(S.young.filter((q) => q.state === 'lost'));
-  const f = near(S.friends.filter((q) => q.state === 'adrift'));
-  const order = { young: ['young', 'friend', 'bird'], friend: ['friend', 'bird', 'young'], bird: ['bird', 'friend', 'young'], litter: [] }[theme] || ['friend', 'bird', 'young'];
-  for (const k of order) {
-    if (k === 'bird' && bird) return { k: 'help', id: bird.id, x: bird.x, z: bird.z, vmax: 9, r: 2.6 };
-    if (k === 'young' && y) return { k: 'wait', id: y.id, x: y.x, z: y.z, vmax: 9, r: 2.2 };
-    if (k === 'friend' && f) return { k: 'go', id: f.id, x: f.rx, z: f.rz, vmax: 9, r: 1.8, slow: true };
+  cands.sort((a, b) => a.d - b.d);
+  for (const c of cands.slice(0, 14)) {
+    if (!cellClear(w, c.bx, c.bz)) continue;
+    for (let r = 0; r < 4; r++) {
+      const f = w.fits('bedroom', c.bx, c.bz, r);
+      if (f.ok && !f.loose) {
+        const res = w.place('bedroom', c.bx, c.bz, r);
+        if (res.ok) { log.push(`d${w.S.day} far-shore bedroom ${c.bx},${c.bz}r${r}`); return true; }
+      }
+    }
   }
-  const l = near(lit);
-  if (l && cap.time < 90) return { k: 'go', id: l.id, x: l.x, z: l.z, vmax: 9, r: 0.7 };
-  return home;
-}
-function captain(w, cap, dt) {
-  const S = w.S, P = w.P;
-  cap.time += dt; cap.t -= dt; cap.jobT += dt;
-  if (!cap.job || cap.t <= 0 || cap.jobT > 70) {
-    const j = chooseJob(w, cap);
-    if (!cap.job || j.k !== cap.job.k || j.id !== cap.job.id || Math.hypot(j.x - cap.job.x, j.z - cap.job.z) > 3) { cap.job = j; cap.route = null; cap.jobT = 0; cap.stuckT = 0; }
-    else Object.assign(cap.job, { x: j.x, z: j.z });
-    cap.t = 1.5;
-    if (cap.trace) cap.trace.push(`${cap.time.toFixed(0)}s ${cap.job.k}${cap.job.then || ''} ->${cap.job.x.toFixed(0)},${cap.job.z.toFixed(0)} at ${P.x.toFixed(1)},${P.z.toFixed(1)} v${w.boatSpeed().toFixed(1)} a${P.b.a.toFixed(2)}`);
-  }
-  const j = cap.job;
-  if (!j || j.x == null) { w.row({}); return; }
-  const d = Math.hypot(j.x - P.x, j.z - P.z);
-  w.help(false);
-  if (j.k === 'help' && d < 3.5) {
-    // stop beside the bird and hold the line steady
-    if (w.boatSpeed() > 1.5) w.row({ back: true }); else w.row({});
-    w.help(true);
-    return;
-  }
-  if (j.k === 'wait' && d < 3.4) {
-    // drift to a stop beside the little ones and let them come to trust her
-    const fwd = P.b.vx * Math.cos(P.b.a) + P.b.vz * Math.sin(P.b.a);
-    w.row(fwd > 1.2 ? { back: true } : {});
-    return;
-  }
-  if (j.k === 'land' && d < 4.5) {
-    const r = w.ashore();
-    if (r.ok) { cap.job = null; return; }
-    w.row(w.pilot(j.x, j.z, 1.6));
-    cap.stuckT += dt;
-    if (cap.stuckT > 15) { cap.job = null; cap.stuckT = 0; cap.gaveUp = true; }
-    return;
-  }
-  if (j.then === 'unload' && d < j.r + 1) { w.unloadHold(); cap.job = null; return; }
-  // follow the route over the water, a few cells ahead
-  if (!cap.route || cap.routeT <= 0) { cap.route = w.boatRoute(j.x, j.z) || [{ x: j.x, z: j.z }]; cap.routeT = 2; }
-  cap.routeT -= dt;
-  let aim = { x: j.x, z: j.z };
-  if (d > 4) for (const p of cap.route) if (Math.hypot(p.x - P.x, p.z - P.z) > 3.2) { aim = p; break; }
-  const vmax = j.slow && d < 10 ? 2.4 : (j.k === 'wait' && d < 9) ? 2.0 : j.vmax;
-  w.row(w.pilot(aim.x, aim.z, vmax));
-  // nudged against a bank for a long while: give that job up
-  if (w.boatSpeed() < 0.3) cap.stuckT += dt; else cap.stuckT = 0;
-  if (cap.stuckT > 12) { cap.job = null; cap.stuckT = 0; cap.route = null; }
+  return false;
 }
 
-// live `days` days on a seed; returns the world and what happened
-export function live(seed, days, dice = seed, log = null) {
+// A room on an island, where cellLand allows: the island's old tree must come down first, so
+// mark its cell and let the woodcutter row out and fell it.
+const ISLAND_ROOMS = ['kitchen', 'woodcutter', 'laundry', 'forester', 'mason', 'barber'];
+function islandRoom(w, log, marked) {
+  for (let bz = 0; bz < 36; bz++) for (let bx = 0; bx < 40; bx++) {
+    if (w.world.region(bx, bz) < 3 || !w.world.cellLand(bx, bz) || w.pieceAt(bx, bz)) continue;
+    for (const t of ISLAND_ROOMS) for (let r = 0; r < 4; r++) {
+      const f = w.fits(t, bx, bz, r);
+      if (f.ok && !f.loose) { const res = w.place(t, bx, bz, r); if (res.ok) { log.push(`d${w.S.day} island ${t} ${bx},${bz}r${r}`); return true; } }
+      if (/tree|rock/i.test(f.why || '')) {
+        const key = bx + ',' + bz;
+        if (!marked.has(key)) { const m = w.mark(bx, bz); if (m.ok) { marked.add(key); log.push(`d${w.S.day} mark island tree ${bx},${bz}`); return true; } }
+      }
+    }
+  }
+  return false;
+}
+
+// A marked rock is one the miner can reach (marks reach further than an unmarked rock):
+// when sites are waiting for stone and the barn is short, mark the nearest rock that stands
+// within a walk and a row of the mason.
+function markRock(w, marked, log) {
+  const mason = w.P.find((p) => p.t === 'mason' && p.built);
+  const at = mason ? { x: mason.x * 4 + 2, z: mason.z * 4 + 2 } : { x: w.GREEN.x * 4 + 2, z: w.GREEN.z * 4 + 2 };
+  const rocks = [...w.rocks].sort((a, b) => Math.hypot(a.x - at.x, a.z - at.z) - Math.hypot(b.x - at.x, b.z - at.z));
+  for (const r of rocks) {
+    if (Math.hypot(r.x - at.x, r.z - at.z) > 68) break;
+    const fi = Math.floor(r.z) * FW + Math.floor(r.x);
+    if (w.marks.has(fi)) continue;
+    const m = w.mark(Math.floor(r.x / 4), Math.floor(r.z / 4));
+    if (m.ok) { marked.add(Math.floor(r.x / 4) + ',' + Math.floor(r.z / 4)); log.push(`d${w.S.day} mark rock ${r.x.toFixed(0)},${r.z.toFixed(0)}`); return; }
+  }
+}
+
+// The bot's turn: look at the village, do one or two things.
+export function plan(w, log = [], marked = new Set()) {
+  const st = w.stats();
+  const has = (t) => w.P.filter((p) => p.t === t).length;
+  const buildingT = (t) => has(t) > builtT(t);          // placed but not finished
+  const builtT = (t) => w.P.filter((p) => p.t === t && p.built).length;
+  const n = st.people;
+  const food = FOODS.reduce((m, g) => m + (st.stock[g] || 0), 0);
+  const perHead = n ? food / n : 99;
+  const open = w.openings();
+
+  // people into free beds while the barn holds food (grain pressed against the cap is
+  // production with nowhere to go, not a lean larder), with a trade while enough builders remain
+  const fed = perHead >= 5 || (st.stock.grain || 0) >= st.cap - 5;
+  if (w.room() > 0 && (fed || st.day <= 2)) {
+    const builders = w.V.filter((v) => !v.job).length;
+    const job = builders >= Math.ceil(n / 3) ? JOB_ORDER.find((j) => open[j] > 0) : null;
+    const r = w.placePerson(job || null);
+    if (r.ok) log.push(`d${st.day} +${r.v.name}${job ? ' ' + job : ''}`);
+  }
+  // anyone without a trade takes a place that has come free (leave a few builders free)
+  for (const v of w.V) {
+    if (v.job) continue;
+    const builders = w.V.filter((q) => !q.job).length;
+    if (builders <= 2) break;
+    const j = JOB_ORDER.find((k) => open[k] > 0);
+    if (j && w.setTrade(v.id, j).ok) { open[j]--; log.push(`d${st.day} ${v.name} ${j}`); }
+  }
+  // furnish a home with something it lacks, once the barn can spare it
+  if (st.total > 40 && Math.floor(w.S.hour) === 17) {
+    const homes = w.P.filter((p) => p.built && ROOMS[p.t] && ROOMS[p.t].kind === 'home');
+    for (const h of homes) {
+      const hid = w.household(h);
+      const have = new Set(w.homeRooms(hid).flatMap((r) => r.decor.map((d) => d.k)));
+      const k = FURN_KEYS.find((f) => !have.has(f) && Object.entries(FURN[f].cost).every(([g, c]) => (st.stock[g] || 0) >= c + 8));
+      if (k && w.furnish(k, h.id).ok) { log.push(`d${st.day} furnish ${k}`); break; }
+    }
+  }
+  // sites that can get on: two at a time is as much as the builders can raise
+  const building = w.P.filter((p) => !p.built && (ROOMS[p.t] || PLOTS[p.t]) &&
+    (w.delivered(p) || Object.keys(w.siteNeeds(p)).some((g) => (st.stock[g] || 0) > 0))).length;
+  if (building >= 2) return;
+
+  const farLaid = w.P.some((p) => ROOMS[p.t] && w.world.region(p.x, p.z) === 2);
+  const islLaid = w.P.some((p) => ROOMS[p.t] && w.world.region(p.x, p.z) >= 3);
+  const fieldWanted = () => (builtT('field') < Math.max(1, Math.ceil(n / 4)) || perHead < 6) &&
+    (st.stock.grain || 0) < st.cap - 15 && !w.P.some((p) => p.t === 'field' && !p.built);
+  const order = [
+    ['boathouse', () => has('boathouse') < 1],
+    ['field', fieldWanted, 3],
+    ['woodcutter', () => has('woodcutter') < 1],
+    ['mason', () => has('mason') < 1],
+    ['FARSHORE', () => st.day >= 3 && !farLaid],
+    ['bedroom', () => w.room() <= 0 && has('bedroom') < 9 && (fed || st.day <= 2)],
+    ['well', () => builtT('well') * 8 < n + 2 && !buildingT('well')],
+    ['coop', () => has('coop') < 1 && perHead < 14, 3],
+    ['dining', () => has('dining') < 1],
+    ['tavern', () => has('tavern') < 1],
+    ['parlour', () => has('parlour') < 1],
+    ['bakery', () => has('bakery') < 1],
+    ['field', () => builtT('field') < Math.max(2, Math.ceil(n / 4)) &&
+      (st.stock.grain || 0) < st.cap - 15 && !w.P.some((p) => p.t === 'field' && !p.built), 3],
+    ['paddock', () => has('paddock') < 1, 3],
+    ['pen', () => has('pen') < 1, 3],
+    ['kitchen', () => has('kitchen') < 1],
+    ['laundry', () => has('laundry') < 1],
+    ['forester', () => has('forester') < 1],
+    ['bedroom', () => w.room() <= 0 && has('bedroom') < 9 && fed],
+  ];
+  // The one-off goals come first, each at most one new site a turn: a bedroom on the far
+  // shore, a room on an island once its old tree is down, and a barn the moment any good
+  // crowds the cart (the cap throttles food and people alike). Then the usual order.
+  let laid = 0, scans = 0;
+  const blocked = [];
+  if (st.day >= 3 && !farLaid && farShore(w, log)) laid++;
+  if (laid < 2 && st.day >= 5 && !islLaid && islandRoom(w, log, marked)) laid++;
+  if (laid < 2 && !w.P.some((p) => p.t === 'barn' && !p.built) &&
+      Object.values(st.stock).some((q) => q > st.cap - 15) && has('barn') < 4) {
+    const s = spotFor(w, 'barn', 0, blocked, 14);
+    if (s && w.place('barn', s.x, s.z, s.r).ok) { log.push(`d${st.day} barn`); laid++; }
+    else makePatch(w, 2, marked, log);   // the nearest 2x2 patch and its ring: mark what stands there
+  }
+  // more felling crews while the marks outrun the woodcutter (a lodge every dozen or so)
+  if (laid < 2 && marked.size > 12 && has('woodcutter') < Math.min(3, 1 + Math.floor(marked.size / 15))) {
+    const s = spotFor(w, 'woodcutter', 0, blocked);
+    if (s && w.place('woodcutter', s.x, s.z, s.r).ok) { log.push(`d${st.day} woodcutter`); laid++; }
+  }
+  // and a rock marked when stone is wanted and the barn is short of it
+  if (laid < 2 && (st.stock.stone || 0) < 8 &&
+      w.P.some((p) => !p.built && (w.siteNeeds(p).stone || 0) > 0)) markRock(w, marked, log);
+  // Lay what is wanted; a search that finds nothing (the wood is in the way) does not stop
+  // the rest of the order, and a plot that will not fit at its full size tries one smaller.
+  for (const [t, want, size] of order) {
+    if (!want()) continue;
+    const s = (spotFor(w, t, size || 0, blocked)) ||
+      (size > 2 ? spotFor(w, t, size - 1, blocked) : null);
+    if (!s) { if (++scans >= 3) break; continue; }
+    const res = size ? w.paint(t, s.x, s.z, s.x1, s.z1) : w.place(t, s.x, s.z, s.r);
+    if (res.ok) { log.push(`d${st.day} ${t}`); if (++laid >= 2) break; }
+    else if (res.why) log.push(`d${st.day} ${t} refused: ${res.why}`);
+  }
+  if (laid === 0) clearWay(w, blocked, marked, log);
+}
+
+// Play seed for `days` village days with the bot. Returns what the case reads, all sampled
+// as the run goes: hungry person-hours, afloat seconds and water legs, the fish peak.
+export function grow(seed, days, dice = 7) {
   const w = createReedwater({});
-  boatDay = 0;
   w.seedDice(dice);
   w.newGame(seed);
-  const stats = { low: 0, samples: 0, passOuts: 0, stuck: 0, moodSum: 0, cabinDay: 0, frameDay: 0, boatDay: 0, roomsDay: 0, idle: 0, outings: 0, rowSecs: 0 };
-  const end = 24 * days + 8;
-  let lastPos = '', still = 0, guard = 0, cap = null;
-  while (w.S.t < end && guard++ < 6e6) {
-    if (w.P.cur && w.P.cur.bite) w.reel();
-    // stop fishing once there is a decent catch, so the day moves on
-    if (w.P.cur && (w.P.cur.verb === 'fish' || w.P.cur.verb === 'fishDock') && w.P.cur.phase === 'do') {
-      const fish = Object.keys(w.S.inv).filter((k) => hasTag(k, 'fish')).reduce((a, k) => a + w.S.inv[k], 0);
-      if (fish >= 4 || w.S.needs.hunger < 40 || w.S.needs.energy < 18 || w.hour() >= 21.5 || w.S.needs.social < 25 || w.S.needs.hygiene < 25) w.cancel();
+  const log = [];
+  const dt = 0.25;
+  const perHour = Math.round(SEC_PER_HOUR / dt);
+  const marked = new Set();
+  let hungerHours = 0, i = 0, afloatSec = 0, legs = 0, maxFish = 0, fishIn = 0, lastFish = 0;
+  const wasAfloat = new Set();
+  const minMood = [];
+  while (w.S.day <= days) {
+    if (i % perHour === 0) {
+      plan(w, log, marked);
+      const now = w.S.day * 24 + w.S.hour;
+      hungerHours += w.V.filter((v) => now - v.ate > 20).length;
     }
-    let dt = 0.25;
-    if (w.P.inBoat) {
-      if (!cap) { cap = { time: 0, t: 0, jobT: 0, stuckT: 0, route: null, routeT: 0, trace: log ? [] : null }; stats.outings++; if (log) log.push('OUTING'); }
-      if (cap.trace && cap.trace.length) log.push(...cap.trace.splice(0));
-      dt = 0.05;
-      captain(w, cap, dt);
-      stats.rowSecs += dt;
-    } else {
-      if (cap) { cap = null; w.row({}); w.help(false); }
-      if (!w.P.cur && !w.P.queue.length) { if (!brain(w, log)) stats.idle++; }
+    if (i % 4 === 0) {   // once a sim second
+      for (const v of w.V) {
+        if (v.afloat) { afloatSec++; if (!wasAfloat.has(v.id)) { legs++; wasAfloat.add(v.id); } }
+        else wasAfloat.delete(v.id);
+      }
+      // fish only ever arrives by the fisher's hand: count what went in, however much was eaten
+      const f = w.S.stock.fish || 0;
+      if (f > lastFish) fishIn += f - lastFish;
+      if (f > maxFish) maxFish = f;
+      lastFish = f;
     }
-    const wasSleeping = w.S.sleeping;
+    if (i % (perHour * 24) === 0 && w.V.length) minMood.push(Math.min(...w.V.map((v) => v.mood)));
     w.step(dt);
-    if (w.P.cur && w.P.cur.passOut && !wasSleeping) stats.passOuts++;
-    stats.samples++;
-    const m = w.mood();
-    stats.moodSum += m;
-    if (m < 30) stats.low++;
-    const pos = w.P.x.toFixed(2) + ',' + w.P.z.toFixed(2) + (w.P.cur ? w.P.cur.verb : '');
-    if (pos === lastPos && w.P.cur && w.P.cur.phase === 'walk') { if (++still > 200) { stats.stuck++; w.cancel(); still = 0; } } else still = 0;
-    lastPos = pos;
-    if (!stats.frameDay && w.has('frame')) stats.frameDay = w.day();
-    if (!stats.cabinDay && w.has('cabin')) stats.cabinDay = w.day();
-    if (!stats.boatDay && w.S.stats.island) stats.boatDay = w.day();
-    if (!stats.roomsDay && ['porch', 'kitchen', 'bathroom', 'bedroom', 'loft'].every((k) => w.has(k))) stats.roomsDay = w.day();
+    i++;
   }
-  stats.mood = Math.round(stats.moodSum / stats.samples);
-  stats.lowPct = Math.round(stats.low / stats.samples * 100);
-  return { w, stats };
+  return { w, log, hungerHours, afloatSec, legs, maxFish, fishIn, minMood, marked };
 }
 
 export default function () {
-  const problems = [], lines = [];
-  for (const seed of [4242, 7, 1234]) {
-    const log = [];
-    const { w, stats } = live(seed, 21, seed, log);
-    const S = w.S, st = S.stats;
-    const built = w.builds().filter((o) => o.done).map((o) => o.b);
-    lines.push(`seed ${seed}: frame d${stats.frameDay}, cabin d${stats.cabinDay}, island d${stats.boatDay}, all rooms d${stats.roomsDay || '-'}; ` +
-      `sold ${st.sold} for $${st.earned}, $${S.money} left; ${st.fish} fish, ${st.cooked} cooked, ${st.crafted} crafted, ${st.salvaged} salvaged, ${st.chats} chats; ` +
-      `${stats.outings} outings (${Math.round(stats.rowSecs / 60)} min rowing): ${st.tidied} litter, ${st.young} young home, ${st.friends} ferried, ${st.freed} freed, found ${S.found.join('+') || '-'}; ` +
-      `mood avg ${stats.mood}, ${stats.lowPct}% struggling, ${stats.passOuts} pass-outs, ${stats.stuck} stuck; goals ${S.goals.length}`);
-    if (!w.has('cabin')) problems.push(`seed ${seed}: no cabin after 3 weeks (built: ${built.join(',')}; last: ${log.slice(-6).join(' / ')})`);
-    else if (stats.cabinDay > 14) problems.push(`seed ${seed}: the cabin took until day ${stats.cabinDay}`);
-    if (!st.island) problems.push(`seed ${seed}: never reached the island`);
-    if (!S.found.includes('far')) problems.push(`seed ${seed}: never landed on the far shore`);
-    if (st.tidied < 20) problems.push(`seed ${seed}: only ${st.tidied} bits of litter tidied`);
-    if (st.young < 2) problems.push(`seed ${seed}: only ${st.young} young led home`);
-    if (st.friends < 1) problems.push(`seed ${seed}: nobody ferried home`);
-    if (st.freed < 1) problems.push(`seed ${seed}: no bird freed`);
-    if (st.earned < 250) problems.push(`seed ${seed}: the stall earned only $${st.earned}`);
-    if (stats.mood < 45) problems.push(`seed ${seed}: average mood ${stats.mood}`);
-    if (stats.lowPct > 12) problems.push(`seed ${seed}: struggling ${stats.lowPct}% of the time`);
-    if (stats.stuck > 3) problems.push(`seed ${seed}: stuck walking ${stats.stuck} times`);
-    if (stats.passOuts > 2) problems.push(`seed ${seed}: passed out ${stats.passOuts} times`);
+  const problems = [];
+  const rows = [];
+  for (const seed of [11, 2026, 90210]) {
+    const { w, log, hungerHours, afloatSec, legs, maxFish, fishIn } = grow(seed, 21);
+    const st = w.stats();
+    const builtCount = w.P.filter((p) => p.built && (ROOMS[p.t] || PLOTS[p.t])).length;
+    const moods = w.V.map((v) => v.mood);
+    const avg = moods.reduce((a, b) => a + b, 0) / Math.max(1, moods.length);
+    const jobs = new Set(w.V.map((v) => v.job).filter(Boolean));
+    const farBuilt = w.P.filter((p) => p.built && ROOMS[p.t] && w.world.region(p.x, p.z) === 2).length;
+    const islPlaced = w.P.filter((p) => ROOMS[p.t] && w.world.region(p.x, p.z) >= 3).length;
+    const islBuilt = w.P.filter((p) => p.built && ROOMS[p.t] && w.world.region(p.x, p.z) >= 3).length;
+    rows.push(`seed ${seed}: ${st.people} people, ${builtCount} built, mood ${Math.round(avg)}, ` +
+      `${jobs.size} trades, lost ${w.S.lost || 0}, hungry-hours ${hungerHours}, fish in ${fishIn} (peak ${maxFish}), ` +
+      `afloat ${afloatSec}s in ${legs} legs, far shore ${farBuilt} built, island ${islPlaced} placed/${islBuilt} built, ` +
+      `stock ${Object.entries(st.stock).filter(([, n]) => n).map(([g, n]) => g + n).join(' ')}`);
+    if (st.people < 10) problems.push(`seed ${seed}: only ${st.people} people after three weeks`);
+    if (builtCount < 10) problems.push(`seed ${seed}: only ${builtCount} rooms and plots finished`);
+    if (avg < 50) problems.push(`seed ${seed}: average mood ${Math.round(avg)}`);
+    if (avg > 75) problems.push(`seed ${seed}: average mood ${Math.round(avg)} — too easy to keep them cheery?`);
+    if ((w.S.lost || 0) > 40) problems.push(`seed ${seed}: ${w.S.lost} times someone had no way to where they were going`);
+    if (hungerHours > st.people * 24) problems.push(`seed ${seed}: ${hungerHours} hungry person-hours`);
+    if (!farBuilt) problems.push(`seed ${seed}: no room was finished on the far shore`);
+    if (legs < 5 || afloatSec < 30) problems.push(`seed ${seed}: builders hardly crossed water (${legs} legs, ${afloatSec}s afloat)`);
+    if (maxFish <= 0) problems.push(`seed ${seed}: no fish ever reached the stores`);
+    if (islPlaced && !islBuilt) problems.push(`seed ${seed}: an island room was laid out but never finished`);
   }
-  return { pass: !problems.length, detail: (problems.length ? problems.join(' | ') + ' -- ' : '') + lines.join(' || ') };
+  return { pass: !problems.length, detail: (problems.length ? problems.join(' | ') + ' -- ' : '') + rows.join(' || ') };
 }
+

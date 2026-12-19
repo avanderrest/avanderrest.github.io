@@ -1,30 +1,27 @@
-/* Reedwater (from Driftwood Lake's page) — the lake fills the page under the topbar. Needs sit bottom left, the mood
-   top right, the queue top left, the menus bottom right; a panel (pack, build, cook, the
-   laptop, the stall) slides up from the bottom, and a tap opens a little menu where you tapped. */
+/* Reedwater — the lake fills the page under the topbar; the build strip runs along the bottom,
+   the barn's stock sits top left, and a card for whatever is picked slides in on the right.
+   Reedwater's own palette: warm greens and teal water under Hearthvale's plaster and roofs. */
 
 :root {
-  --paper: #f7f6ec;
-  --paper-2: #ebeedd;
-  --edge: #e0d2b8;
-  --ink: #3b2f26;
-  --ink-soft: #7d6a58;
-  --card: rgba(251, 245, 234, 0.94);
-  --accent: #c8653d;
-  --accent-dark: #a24e2c;
-  --moss: #5f8a45;
-  --lake: #3f7f95;
-  --gold: #e0a83a;
-  --bad: #c8453d;
-  --radius: 14px;
-  --font: "Nunito", ui-rounded, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  --hand: "Caveat", "Segoe Print", cursive;
+  --sky: #bfe0ef;
+  --bar: #f5f2e6;
+  --edge: #d8d4c0;
+  --ink: #33392b;
+  --ink-soft: #6e7461;
+  --card: rgba(250, 250, 240, 0.95);
+  --accent: #b4533a;
+  --accent-dark: #93382a;
+  --green: #5f8f3e;
+  --gold: #e0b43a;
+  --radius: 12px;
+  --font: "Fredoka", ui-rounded, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
 }
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; }
 body {
-  background: #f3d9b8;
+  background: var(--sky);
   color: var(--ink);
   font-family: var(--font);
   display: flex;
@@ -37,260 +34,162 @@ body {
 /* ---------- topbar ---------- */
 .topbar {
   display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px;
-  padding: 7px 12px; background: var(--paper); border-bottom: 1px solid var(--edge); flex: 0 0 auto;
+  padding: 7px max(12px, env(safe-area-inset-right)) 7px max(12px, env(safe-area-inset-left)); background: var(--bar); border-bottom: 1px solid var(--edge); flex: 0 0 auto;
 }
-.topbar h1 { margin: 0; font-family: var(--hand); font-size: 1.7rem; font-weight: 600; line-height: 1; color: var(--accent-dark); }
+.rw-title { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.topbar h1 { margin: 0; font-size: 1.2rem; font-weight: 600; }
 .topbar .home { color: var(--ink); text-decoration: none; font-size: 1.2rem; padding: 2px 8px; border-radius: 8px; }
 .topbar .home:hover { background: var(--edge); }
-.dl-clock { font-variant-numeric: tabular-nums; color: var(--ink-soft); font-size: 0.95rem; }
-.dl-money { font-weight: 800; color: var(--moss); font-variant-numeric: tabular-nums; }
+.rw-clock { font-variant-numeric: tabular-nums; color: var(--ink-soft); font-size: 0.95rem; }
 .spacer { flex: 1 1 auto; }
 .tiny {
   font: inherit; font-size: 0.88rem; color: var(--ink); background: #fff;
   border: 1px solid var(--edge); border-radius: 999px; padding: 4px 11px; cursor: pointer;
 }
-.tiny:hover { background: #fff8ea; }
+.tiny:hover { background: #f4f8ec; }
 .tiny[aria-pressed="false"] { opacity: 0.6; }
 .short { display: none; }
 @media (max-width: 700px) {
   .long { display: none; }
   .short { display: inline; }
-  .topbar h1 { font-size: 1.35rem; }
+  .topbar h1 { font-size: 1.05rem; }
   #btn-new { display: none; }
+  /* one row on a phone: the clock tucks under the name */
+  .topbar { flex-wrap: nowrap; gap: 4px; padding-top: 4px; padding-bottom: 4px; }
+  .rw-title { flex-direction: column; align-items: flex-start; gap: 0; line-height: 1.1; }
+  .rw-clock { font-size: 0.8rem; white-space: nowrap; }
+  .tiny { padding: 4px 8px; }
 }
 
 /* ---------- stage ---------- */
 .stage { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; }
 #screen { display: block; width: 100%; height: 100%; touch-action: none; outline: none; }
-.dl-oops { position: absolute; inset: 30% 10% auto; background: var(--card); padding: 16px; border-radius: var(--radius); text-align: center; }
+.rw-oops { position: absolute; inset: 30% 10% auto; text-align: center; background: var(--card); padding: 18px; border-radius: var(--radius); }
 
-.dl-btn {
-  font: inherit; font-weight: 700; color: var(--ink); background: var(--paper);
-  border: 1px solid var(--edge); border-radius: 12px; padding: 7px 12px; cursor: pointer;
-  box-shadow: 0 2px 0 var(--edge);
+/* the stock, top left */
+.rw-hud { position: absolute; left: 10px; top: 10px; display: flex; flex-direction: column; gap: 6px; pointer-events: none; max-width: calc(100% - 20px); }
+.rw-chips, .rw-folk { display: flex; flex-wrap: wrap; gap: 5px; }
+.rw-chip {
+  background: var(--card); border: 1px solid var(--edge); border-radius: 999px; padding: 2px 9px 2px 7px;
+  font-size: 0.85rem; font-variant-numeric: tabular-nums; box-shadow: 0 1px 3px rgba(40, 50, 30, 0.12);
 }
-.dl-btn:hover { background: #fffaf0; }
-.dl-btn:disabled { opacity: 0.5; cursor: default; }
-.dl-btn.on { background: var(--accent); color: #fff; border-color: var(--accent-dark); box-shadow: 0 2px 0 var(--accent-dark); }
+.rw-chip.full { background: #ffe7c2; border-color: #e7b46a; }
 
-/* the queue: what Wes will do next */
-.dl-queue {
-  position: absolute; left: 10px; top: 10px; margin: 0; padding: 0; list-style: none;
-  display: flex; gap: 6px; flex-wrap: wrap; max-width: min(60vw, 520px); pointer-events: none;
+/* the card on the right */
+.rw-card {
+  position: absolute; right: 10px; top: 10px; width: min(330px, calc(100% - 20px)); max-height: calc(100% - var(--strip, 120px) - 20px);
+  overflow: auto; background: var(--card); border: 1px solid var(--edge); border-radius: var(--radius);
+  padding: 12px 14px; box-shadow: 0 4px 16px rgba(40, 50, 30, 0.18); font-size: 0.92rem; z-index: 3;
 }
-.dl-queue li {
-  pointer-events: auto; background: var(--card); border: 1px solid var(--edge); border-radius: 12px;
-  padding: 5px 10px 5px 8px; font-size: 0.85rem; display: flex; align-items: center; gap: 6px; cursor: pointer;
-  box-shadow: 0 2px 6px rgba(60, 40, 20, 0.12);
+.rw-card h2 { margin: 0 0 4px; font-size: 1.15rem; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+.rw-card h3 { margin: 10px 0 4px; font-size: 0.95rem; font-weight: 600; color: var(--ink-soft); }
+.rw-card p { margin: 4px 0; line-height: 1.35; }
+.rw-card ul { margin: 4px 0; padding-left: 18px; }
+.rw-card .x { margin-left: auto; font: inherit; border: 0; background: none; font-size: 1.2rem; cursor: pointer; color: var(--ink-soft); min-width: 32px; min-height: 32px; }
+.rw-card .row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.rw-card select { font: inherit; padding: 3px 6px; border-radius: 8px; border: 1px solid var(--edge); background: #fff; }
+.rw-bar { height: 8px; background: #e4e0ca; border-radius: 6px; overflow: hidden; margin: 4px 0; }
+.rw-bar > i { display: block; height: 100%; background: var(--green); }
+.rw-why { list-style: none; padding: 0 !important; }
+.rw-why li { display: flex; justify-content: space-between; }
+.rw-why .up { color: var(--green); }
+.rw-why .down { color: var(--accent); }
+.rw-btn {
+  font: inherit; font-size: 0.92rem; background: var(--accent); color: #fff; border: 0; border-radius: 999px;
+  padding: 6px 14px; cursor: pointer; box-shadow: 0 2px 0 var(--accent-dark);
 }
-.dl-queue li.now { border-color: var(--accent); background: #fff4e6; font-weight: 700; }
-.dl-queue li .x { color: var(--ink-soft); font-size: 0.8rem; }
-.dl-queue li:hover .x { color: var(--bad); }
-.dl-queue .bar { width: 46px; height: 5px; border-radius: 3px; background: var(--edge); overflow: hidden; }
-.dl-queue .bar i { display: block; height: 100%; background: var(--accent); }
+.rw-btn:hover { filter: brightness(1.06); }
+.rw-btn:disabled { background: #c5c2b0; box-shadow: none; cursor: default; }
+.rw-btn.quiet { background: #fff; color: var(--ink); border: 1px solid var(--edge); box-shadow: none; }
+.rw-list { display: flex; flex-direction: column; gap: 4px; }
+.rw-list button {
+  font: inherit; text-align: left; display: flex; justify-content: space-between; gap: 8px; align-items: center;
+  background: #fff; border: 1px solid var(--edge); border-radius: 10px; padding: 5px 9px; cursor: pointer;
+}
+.rw-list button:disabled { opacity: 0.5; cursor: default; }
+.rw-list small { color: var(--ink-soft); }
 
-/* mood, top right */
-.dl-mood {
-  position: absolute; right: 10px; top: 10px; background: var(--card); border: 1px solid var(--edge);
-  border-radius: var(--radius); padding: 8px 12px; min-width: 170px; max-width: 240px; font-size: 0.85rem;
-  box-shadow: 0 2px 8px rgba(60, 40, 20, 0.12);
+/* toasts and the evening notice */
+.rw-toasts { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; z-index: 4; }
+.rw-toast { background: rgba(45, 52, 38, 0.88); color: #fff; padding: 6px 14px; border-radius: 999px; font-size: 0.9rem; animation: rw-in 0.25s ease-out; max-width: 80vw; text-align: center; }
+@keyframes rw-in { from { opacity: 0; transform: translateY(-6px); } }
+.rw-notice {
+  position: absolute; left: 10px; bottom: calc(var(--strip, 120px) + 10px); max-width: min(360px, calc(100% - 20px)); background: #fff6df;
+  border: 1px solid #e7cf98; border-radius: var(--radius); padding: 10px 12px; font-size: 0.88rem; z-index: 2;
+  box-shadow: 0 3px 10px rgba(40, 50, 30, 0.15);
 }
-.dl-mood .face { font-size: 1.5rem; vertical-align: middle; }
-.dl-mood b { font-size: 1rem; }
-.dl-mood .wx { float: right; font-size: 1.2rem; }
-.dl-mood ul { list-style: none; margin: 6px 0 0; padding: 0; color: var(--ink-soft); }
-.dl-mood li { display: flex; justify-content: space-between; gap: 8px; }
-.dl-mood li .pos { color: var(--moss); font-weight: 700; }
-.dl-mood li .neg { color: var(--bad); font-weight: 700; }
-
-/* needs, bottom left */
-.dl-needs {
-  position: absolute; left: 10px; bottom: 10px; background: var(--card); border: 1px solid var(--edge);
-  border-radius: var(--radius); padding: 8px 10px; display: grid; grid-template-columns: repeat(2, 132px); gap: 5px 12px;
-  box-shadow: 0 2px 8px rgba(60, 40, 20, 0.12);
+.rw-notice b { display: block; margin-bottom: 3px; }
+.rw-notice ul { margin: 0; padding-left: 18px; }
+.rw-notice .x { float: right; border: 0; background: none; font: inherit; cursor: pointer; color: var(--ink-soft); }
+.rw-hint {
+  position: absolute; left: 50%; bottom: calc(var(--strip, 120px) + 8px); transform: translateX(-50%); background: rgba(45, 52, 38, 0.85);
+  color: #fff; padding: 5px 12px; border-radius: 999px; font-size: 0.85rem; pointer-events: none; white-space: nowrap; max-width: 92vw; overflow: hidden; text-overflow: ellipsis;
 }
-.dl-need { display: grid; grid-template-columns: 22px 1fr; align-items: center; gap: 6px; font-size: 0.78rem; }
-.dl-need .ic { font-size: 1rem; text-align: center; }
-.dl-need .lab { display: flex; justify-content: space-between; color: var(--ink-soft); }
-.dl-need > span:last-child { display: block; min-width: 0; }
-.dl-need .lab { display: flex; }
-.dl-need .meter { display: block; height: 8px; border-radius: 4px; background: #e9dfcc; overflow: hidden; margin-top: 2px; }
-.dl-need .meter i { display: block; height: 100%; border-radius: 4px; background: var(--moss); transition: width 0.3s; }
-.dl-need.mid .meter i { background: var(--gold); }
-.dl-need.low .meter i { background: var(--bad); }
-.dl-need.low .ic { animation: dl-throb 1s infinite; }
-@keyframes dl-throb { 50% { transform: scale(1.25); } }
+.rw-hint.bad { background: rgba(150, 60, 40, 0.92); }
 
-/* the dock of menus, bottom right */
-.dl-dock { position: absolute; right: 10px; bottom: 10px; display: flex; gap: 8px; }
-.dl-dock .dl-btn { font-size: 1rem; padding: 9px 14px; }
-
-/* the tap menu, Sims style: a little stack of choices where you tapped */
-.dl-menu {
-  position: absolute; z-index: 20; min-width: 200px; max-width: 290px; background: var(--card);
-  border: 1px solid var(--edge); border-radius: var(--radius); padding: 6px; box-shadow: 0 6px 22px rgba(60, 40, 20, 0.25);
+/* ---------- the build strip ---------- */
+.rw-build {
+  position: absolute; left: 0; right: 0; bottom: 0; background: var(--bar); border-top: 1px solid var(--edge);
+  padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); z-index: 2;
 }
-.dl-menu h3 { margin: 2px 6px 6px; font-size: 0.85rem; color: var(--ink-soft); font-weight: 700; }
-.dl-menu button {
-  display: block; width: 100%; text-align: left; font: inherit; font-weight: 700; font-size: 0.92rem;
-  background: transparent; border: 0; border-radius: 10px; padding: 8px 10px; cursor: pointer; color: var(--ink);
+.rw-tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; padding-bottom: 5px; }
+.rw-tabs button {
+  font: inherit; font-size: 0.86rem; border: 1px solid var(--edge); background: #fff; border-radius: 999px;
+  padding: 3px 11px; cursor: pointer; white-space: nowrap; color: var(--ink); flex: 0 0 auto;
 }
-.dl-menu button:hover, .dl-menu button:focus-visible { background: #fbe7d3; outline: none; }
-.dl-menu button[aria-disabled="true"] { color: var(--ink-soft); font-weight: 500; cursor: default; }
-.dl-menu button[aria-disabled="true"]:hover { background: transparent; }
-.dl-menu button small { display: block; font-weight: 500; color: var(--ink-soft); font-size: 0.78rem; }
-
-/* panels slide up from the bottom */
-.dl-panel {
-  position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 15;
-  width: min(640px, calc(100% - 20px)); max-height: min(70%, 560px); overflow: auto;
-  background: var(--card); border: 1px solid var(--edge); border-radius: 18px; padding: 12px 14px 14px;
-  box-shadow: 0 8px 30px rgba(60, 40, 20, 0.28);
+.rw-tabs button[aria-selected="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+.rw-tabs .tool { margin-left: auto; }
+.rw-tabs .tool[aria-pressed="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
+.rw-items { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: thin; padding-bottom: 2px; min-height: 64px; }
+.rw-item {
+  font: inherit; flex: 0 0 auto; width: 86px; min-height: 62px; border: 1px solid var(--edge); background: #fff;
+  border-radius: 10px; padding: 4px 5px; cursor: pointer; display: flex; flex-direction: column; align-items: center;
+  gap: 1px; color: var(--ink); line-height: 1.1;
 }
-.dl-panel header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
-.dl-panel h2 { margin: 0; font-family: var(--hand); font-size: 1.7rem; font-weight: 600; color: var(--accent-dark); flex: 1; }
-.dl-panel .close { font-size: 1rem; }
-.dl-panel h4 { margin: 10px 0 4px; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-soft); }
-.dl-panel p { margin: 4px 0; font-size: 0.9rem; }
-.dl-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
-.dl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
-.dl-card {
-  display: flex; gap: 8px; align-items: flex-start; text-align: left; font: inherit; color: var(--ink);
-  background: #fff; border: 1px solid var(--edge); border-radius: 12px; padding: 7px 8px; cursor: pointer;
-}
-.dl-card:hover { background: #fff8ec; }
-.dl-card[aria-disabled="true"] { opacity: 0.55; cursor: default; }
-.dl-card .ic { font-size: 1.4rem; line-height: 1; }
-.dl-card b { display: block; font-size: 0.88rem; }
-.dl-card small { display: block; color: var(--ink-soft); font-size: 0.75rem; }
-.dl-card small .no { color: var(--bad); }
-.dl-card small .yes { color: var(--moss); }
-.dl-card .n { margin-left: auto; font-weight: 800; color: var(--ink-soft); }
-.dl-card.fine { border-color: var(--gold); box-shadow: inset 0 0 0 1px var(--gold); }
-.dl-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.dl-goal { display: flex; gap: 8px; font-size: 0.9rem; padding: 3px 0; }
-.dl-goal.done { color: var(--ink-soft); text-decoration: line-through; }
-.dl-note { font-family: var(--hand); font-size: 1.2rem; color: var(--accent-dark); }
+.rw-item .ic { font-size: 1.3rem; }
+.rw-item .nm { font-size: 0.78rem; font-weight: 500; text-align: center; }
+.rw-item .ct { font-size: 0.68rem; color: var(--ink-soft); text-align: center; }
+.rw-item[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); background: #fdf3ef; }
+.rw-item.locked { opacity: 0.5; }
+.rw-item.short .ct { color: var(--accent); }
+/* Turn floats just above the strip on the right, where a thumb finds it */
+.rw-turn { position: absolute; right: max(10px, env(safe-area-inset-right)); bottom: calc(var(--strip, 120px) + 10px); z-index: 3; min-height: 44px; }
 
-/* reel! */
-.dl-reel {
-  position: absolute; left: 50%; bottom: 22%; transform: translateX(-50%); z-index: 12;
-  font: inherit; font-weight: 800; font-size: 1.3rem; color: #fff; background: var(--accent);
-  border: 0; border-radius: 999px; padding: 14px 26px; cursor: pointer; box-shadow: 0 4px 0 var(--accent-dark), 0 8px 20px rgba(0, 0, 0, 0.25);
-  animation: dl-bob 0.5s infinite alternate;
-}
-.dl-reel small { font-weight: 600; font-size: 0.75rem; opacity: 0.8; }
-@keyframes dl-bob { to { transform: translateX(-50%) translateY(-6px); } }
+/* ---------- how to play ---------- */
+.rw-dialog { max-width: min(560px, 92vw); border: 0; border-radius: 16px; padding: 18px 22px; font-family: var(--font); color: var(--ink); background: #fdfcf6; }
+.rw-dialog::backdrop { background: rgba(30, 40, 30, 0.45); }
+.rw-dialog h2 { margin-top: 0; }
+.rw-dialog li { margin: 5px 0; line-height: 1.35; }
 
-/* placing a build */
-.dl-buildbar {
-  position: absolute; left: 50%; top: 10px; transform: translateX(-50%); z-index: 14;
-  display: flex; gap: 6px; align-items: center; background: var(--card); border: 1px solid var(--edge);
-  border-radius: var(--radius); padding: 6px 8px; box-shadow: 0 4px 14px rgba(60, 40, 20, 0.2); flex-wrap: wrap; justify-content: center;
-}
-#dl-build-what { font-weight: 700; padding: 0 6px; }
-#dl-build-what small { display: block; font-weight: 500; color: var(--bad); }
-
-/* toasts */
-.dl-toasts { position: absolute; left: 50%; top: 56px; transform: translateX(-50%); display: flex; flex-direction: column; gap: 5px; align-items: center; pointer-events: none; z-index: 13; width: min(520px, 90%); }
-.dl-toast {
-  background: rgba(59, 47, 38, 0.88); color: #fff8ec; padding: 6px 12px; border-radius: 12px; font-size: 0.9rem;
-  animation: dl-in 0.25s ease-out; text-align: center;
-}
-.dl-toast.out { opacity: 0; transition: opacity 0.6s; }
-@keyframes dl-in { from { opacity: 0; transform: translateY(-6px); } }
-
-.dl-dialog { border: 1px solid var(--edge); border-radius: 18px; background: var(--paper); color: var(--ink); max-width: 560px; font-family: var(--font); }
-.dl-dialog h2 { font-family: var(--hand); font-size: 2rem; font-weight: 600; margin: 0 0 6px; color: var(--accent-dark); }
-.dl-dialog li { margin: 6px 0; }
-.dl-dialog::backdrop { background: rgba(40, 30, 20, 0.35); }
-
-@media (max-width: 700px) {
-  .dl-needs { grid-template-columns: repeat(2, 104px); padding: 6px 8px; gap: 3px 8px; bottom: 64px; }
-  .dl-dock { left: 10px; right: 10px; justify-content: center; }
-  .dl-mood { min-width: 0; max-width: 46vw; padding: 6px 9px; }
-  .dl-mood ul { display: none; }
-  .dl-mood.open ul { display: block; }
-  .dl-queue { top: 64px; max-width: calc(100% - 20px); }
-  .dl-panel { max-height: 78%; bottom: 6px; }
+@media (max-width: 600px) {
+  .rw-card { top: auto; bottom: calc(var(--strip, 120px) + 8px); max-height: min(45%, calc(100% - var(--strip, 120px) - 16px)); right: 8px; left: 8px; width: auto; z-index: 4; }
+  /* the hint wraps on the left and leaves room for Turn on the right */
+  .rw-hint { left: 8px; right: 96px; transform: none; white-space: normal; max-width: none; border-radius: 14px; text-align: center; }
+  .rw-hint:has(~ .rw-turn[hidden]) { right: 8px; }
+  .rw-item { width: 76px; }
+  .rw-chip { font-size: 0.78rem; padding: 1px 7px 1px 5px; }
+  .rw-toasts { top: 84px; }
 }
 
-/* ---------- out in the boat ----------
-   The boat's bar sits bottom centre between the needs and the menus. On a touch screen the
-   oars take the bottom corners (body.has-touch, from any-pointer: coarse or the first touch
-   or pen), so afloat the needs and the menus rise above them. */
-.rw-boatbar {
-  position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 11;
-  display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: center;
-  background: var(--card); border: 1px solid var(--edge); border-radius: var(--radius); padding: 6px 8px;
-  max-width: min(560px, calc(100% - 20px));
+/* a phone on its side, or any short window: a slimmer strip so the lake keeps some height */
+@media (max-height: 520px) {
+  .topbar { padding-top: 3px; padding-bottom: 3px; }
+  .rw-tabs { padding-bottom: 3px; }
+  .rw-items { min-height: 48px; }
+  .rw-item { flex-direction: row; width: auto; min-height: 44px; gap: 5px; padding: 3px 9px; }
+  .rw-item .ic { font-size: 1.1rem; }
+  .rw-item .nm, .rw-item .ct { text-align: left; }
+  .rw-item .ct { display: block; }
+  .rw-toasts { top: 6px; }
+  .rw-toast { font-size: 0.8rem; padding: 4px 12px; }
 }
-.rw-boatbar[hidden] { display: none; }
-.rw-hold { font-weight: 700; color: var(--ink-soft); padding: 0 6px; font-variant-numeric: tabular-nums; }
-.rw-untangle { background: var(--accent); color: #fff; border-color: var(--accent-dark); box-shadow: 0 2px 0 var(--accent-dark); touch-action: none; user-select: none; -webkit-user-select: none; }
-.rw-untangle.held { background: var(--moss); }
-.rw-untangle[hidden] { display: none; }
 
-.rw-oars { display: none; }
-.has-touch.afloat .rw-oars { display: block; }
-.rw-oar {
-  position: absolute; z-index: 12; bottom: max(14px, calc(env(safe-area-inset-bottom) + 8px));
-  width: 84px; height: 84px; border-radius: 50%; border: 2px solid var(--edge);
-  background: rgba(251, 245, 234, 0.9); box-shadow: 0 3px 0 rgba(60, 45, 30, 0.3), 0 8px 18px rgba(20, 30, 20, 0.25);
-  display: grid; place-items: center; padding: 0;
-  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+/* touch leftovers: Remove rides at the right end of the tabs (sticky), so on a phone it is
+   never scrolled off the edge. A tap on the stock writes the chips' names out (view.js). */
+.rw-tabs .tool {
+  position: sticky; right: 0; z-index: 1;
+  box-shadow: -10px 0 8px -2px var(--bar);
 }
-.rw-oar.left { left: max(14px, calc(env(safe-area-inset-left) + 8px)); }
-.rw-oar.right { right: max(14px, calc(env(safe-area-inset-right) + 8px)); }
-.rw-oar .blade {
-  grid-area: 1 / 1; width: 14px; height: 54px; border-radius: 7px 7px 4px 4px;
-  background: linear-gradient(#8a5a35 0 55%, #b07a48 55%); transform: translateY(10px) rotate(-28deg); opacity: 0.6;
-}
-.rw-oar.right .blade { transform: translateY(10px) rotate(28deg); }
-.rw-oar .arr {
-  grid-area: 1 / 1; width: 46px; height: 46px; margin: -14px 0 0; fill: none; stroke: var(--moss);
-  stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round;
-  filter: drop-shadow(0 0 2px var(--paper)) drop-shadow(0 0 2px var(--paper));
-}
-.rw-oar.back {
-  left: 50%; transform: translateX(-50%); width: auto; min-width: 76px; height: 52px;
-  bottom: max(28px, calc(env(safe-area-inset-bottom) + 20px)); border-radius: 999px; padding: 0 18px;
-  font: inherit; font-weight: 700; font-size: 1.05rem; color: var(--ink);
-}
-.rw-oar.held { background: #fffaf0; border-color: var(--moss); box-shadow: 0 1px 0 rgba(60, 45, 30, 0.3), 0 0 0 3px rgba(95, 138, 69, 0.35); }
-.rw-oar:not(.back).held { transform: translateY(2px); }
-.rw-oar.back.held { transform: translate(-50%, 2px); }
-/* afloat on a touch screen: everything else rises above the oars */
-.has-touch.afloat .rw-boatbar { bottom: max(96px, calc(env(safe-area-inset-bottom) + 90px)); }
-.has-touch.afloat .dl-needs { bottom: max(108px, calc(env(safe-area-inset-bottom) + 100px)); }
-.has-touch.afloat .dl-dock { bottom: max(108px, calc(env(safe-area-inset-bottom) + 100px)); }
-.has-touch.afloat .dl-reel { bottom: max(170px, 30%); }
-@media (max-width: 700px) {
-  .has-touch.afloat .dl-needs { display: none; }
-  .has-touch.afloat .dl-dock { bottom: max(150px, calc(env(safe-area-inset-bottom) + 142px)); }
-  .rw-boatbar { bottom: 64px; }
-}
-/* a phone on its side: little height, so the oars shrink and the needs fold away */
-@media (max-height: 460px) {
-  .rw-oar { width: 68px; height: 68px; }
-  .rw-oar.back { height: 44px; }
-  .has-touch.afloat .dl-needs { display: none; }
-  .has-touch.afloat .rw-boatbar { bottom: 10px; left: auto; right: 96px; transform: none; max-width: 40vw; }
-  .has-touch.afloat .dl-dock { bottom: auto; top: 10px; right: 260px; }
-}
-/* between the needs and the menus there is room for the boat's bar only on a wide screen;
-   narrower, it sits above them */
-@media (max-width: 1100px) {
-  .rw-boatbar { bottom: 122px; }
-  .rw-boatbar .dl-btn { padding: 6px 10px; }
-}
-@media (max-width: 1100px) and (min-width: 701px) {
-  .has-touch.afloat .rw-boatbar { bottom: max(212px, calc(env(safe-area-inset-bottom) + 204px)); }
-}
-/* a phone: the boat's bar on one line, the menus just above it */
-@media (max-width: 700px) {
-  .rw-boatbar { flex-wrap: nowrap; gap: 4px; padding: 4px 6px; font-size: 0.85rem; white-space: nowrap; }
-  .rw-boatbar .dl-btn { padding: 6px 8px; font-size: 0.85rem; }
-  .rw-hold { padding: 0 2px; }
-  .has-touch.afloat .dl-dock { bottom: max(158px, calc(env(safe-area-inset-bottom) + 150px)); }
-}
+.rw-chip { pointer-events: auto; cursor: help; }
+.rw-chip .nm { display: none; }
+.rw-named .rw-chip .nm { display: inline; }
