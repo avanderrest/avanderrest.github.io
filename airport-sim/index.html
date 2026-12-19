@@ -858,7 +858,8 @@
       for (let i = 0; i < 3; i++) {
         this.trucks.push(new BagTruck(i, { x: 220 + i * 30, y: 448 }));
       }
-      // Fire truck entity (drives to the runway for emergencies once purchased)
+      // Fire truck entity (drives to the runway for emergencies once purchased);
+      // parked dead-centre in the bay, nose to the wide central door
       const fs0 = this.world.fireStation;
       this.fireTruck = {
         state: 'station', // station | responding | onsite | returning
@@ -1409,7 +1410,15 @@
           cost: () => this.world.gates[2].buildCost,
           canBuy: () => !this.world.gates[2].unlocked,
           ownedLabel: () => this.world.gates[2].unlocked ? 'Unlocked' : 'Locked',
-          buy: () => { this.world.gates[2].unlocked = true; this.addLog('Gate 3 unlocked. You can now service an extra aircraft.', 'good'); }
+          buy: () => {
+            this.world.gates[2].unlocked = true;
+            // Clear the construction site props from the stand
+            if (this.world.gates[2]._props) {
+              for (const m of this.world.gates[2]._props) m.visible = false;
+              this.world.gates[2]._props = [];
+            }
+            this.addLog('Gate 3 unlocked. You can now service an extra aircraft.', 'good');
+          }
         },
         {
           id: 'firetruck',
@@ -1925,6 +1934,13 @@
               const pocket = h % 2 === 0 ? { x0: 205, x1: 292 } : { x0: 420, x1: 492 };
               const lounge = { x: pocket.x0 + (h % 10) * ((pocket.x1 - pocket.x0) / 10), y: 482 + (h % 3) * 7 };
               moveToward(p.pos, lounge, p.speed, dt, p);
+              break;
+            }
+            // Leave the concourse through the gate archway: step sideways to
+            // the arch first, then out to the stand
+            const archX = gate ? gate.x + gate.w / 2 : gateTarget.x;
+            if (p.pos.y > 474 && Math.abs(p.pos.x - archX) > 24) {
+              moveToward(p.pos, { x: archX, y: 476 }, p.speed, dt, p);
               break;
             }
             if (moveToward(p.pos, gateTarget, p.speed, dt, p)) {
@@ -2486,14 +2502,25 @@
     dispatchFireTruck(flight) {
       const t = this.fireTruck;
       const rw = this.world.runway;
-      const tx = clamp(flight ? flight.pos.x : rw.x + rw.w / 2, rw.x + 60, rw.x + rw.w - 60);
-      const ty = rw.y + rw.h + 24; // staging point just south of the runway
+      // Stage on the taxiway pavement (its west end is the clamp floor, so
+      // the whole route stays on pavement — no floating over grass)
+      const tx = clamp(flight ? flight.pos.x : rw.x + rw.w / 2, rw.x + 80, rw.x + rw.w - 60);
+      // Follow the pavement: out of the bay door, up the fire lane to the
+      // east service spine, north to the taxiway connector, west along the
+      // taxiway to the scene.
       t.state = 'responding';
-      t.path = [
-        { x: t.pos.x, y: 460 },
-        { x: tx, y: 460 },
-        { x: tx, y: ty }
-      ];
+      if (t.pos.y > 470) {
+        t.path = [
+          { x: t.pos.x, y: 460 }, // out through the bay door
+          { x: 1064, y: 460 },
+          { x: 1064, y: 300 }
+        ];
+      } else if (t.pos.y > 320) {
+        t.path = [{ x: 1064, y: 300 }]; // already on the bay lane / spine
+      } else {
+        t.path = [{ x: t.pos.x, y: 300 }]; // already up north: regain the taxiway
+      }
+      t.path.push({ x: tx, y: 310 });
       this.addLog('Fire truck rolling to the runway.', 'warn');
     }
 
@@ -2518,7 +2545,8 @@
             t.state = 'returning';
             const home = this.world.fireStation;
             t.path = [
-              { x: t.pos.x, y: 460 },
+              { x: 1064, y: 310 },
+              { x: 1064, y: 460 },
               { x: home.x + home.w / 2, y: 460 },
               { x: home.x + home.w / 2, y: home.y + home.h / 2 }
             ];
@@ -2733,7 +2761,6 @@
       veil.renderOrder = 4;
       s.add(veil);
 
-      // Perimeter chain-link fence (posts + translucent netting)
       // Staff figure factory (used across the scene)
       this._makeStaffFigure = (col, x, z) => {
         const g = new T.Group();
@@ -2749,38 +2776,6 @@
         s.add(g);
         return g;
       };
-      const fenceZones = [[134, 20, 956, 646]];
-      const netTex = new T.CanvasTexture(this._makeFenceCanvas());
-      netTex.colorSpace = T.SRGBColorSpace;
-      netTex.wrapS = netTex.wrapT = T.RepeatWrapping;
-      const postMat = M(0x7d8894);
-      for (const [fx, fz, fw, fh] of fenceZones) {
-        for (const side of ['n', 's', 'w', 'e']) {
-          let px = 0, pz = 0, len = 0, horiz = true;
-          if (side === 'n') { px = fx + fw / 2; pz = fz; len = fw; horiz = true; }
-          if (side === 's') { px = fx + fw / 2; pz = fz + fh; len = fw; horiz = true; }
-          if (side === 'w') { px = fx; pz = fz + fh / 2; len = fh; horiz = false; }
-          if (side === 'e') { px = fx + fw; pz = fz + fh / 2; len = fh; horiz = false; }
-          const tex = netTex.clone();
-          tex.needsUpdate = true;
-          tex.repeat.set(len / 14, 1);
-          const net = new T.Mesh(
-            new T.PlaneGeometry(len, 7),
-            new T.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.55, side: T.DoubleSide })
-          );
-          if (horiz) net.position.set(px, 3.5, pz);
-          else { net.rotation.y = Math.PI / 2; net.position.set(px, 3.5, pz); }
-          s.add(net);
-          const postCount = Math.floor(len / 55);
-          for (let i = 0; i <= postCount; i++) {
-            const post = new T.Mesh(new T.CylinderGeometry(0.8, 0.8, 8, 6), postMat);
-            const t = -len / 2 + (i * len / postCount);
-            post.position.set(horiz ? px + t : px, 4, horiz ? pz : pz + t);
-            post.castShadow = true;
-            s.add(post);
-          }
-        }
-      }
 
       // Runway
       const rw = w.runway;
@@ -2817,14 +2812,14 @@
       const tw = w.taxiway;
       const asphalt = M(0x7f8792);
       const cline = M(0xffd44d);
-      box(30, 1.2, 140, tw.runwayExitRight.x, 0.6, 230, asphalt, false, true);
+      box(30, 1.2, 140, tw.runwayExitRight.x, 0.7, 230, asphalt, false, true);
       box(600, 1.2, 30, (tw.apronLeft.x + tw.apronRight.x) / 2, 0.65, tw.apronLeft.y, asphalt, false, true);
-      box(30, 1.2, 140, tw.runwayExitLeft.x, 0.6, 230, asphalt, false, true);
-      box(20, 1.2, 70, tw.holdShort.x, 0.6, 265, asphalt, false, true);
-      box(560, 0.3, 2.5, 560, 1.1, tw.apronLeft.y, cline, false, false);
-      box(2.5, 0.3, 110, tw.runwayExitRight.x, 1.1, 225, cline, false, false);
-      box(2.5, 0.3, 110, tw.runwayExitLeft.x, 1.1, 225, cline, false, false);
-      box(2.5, 0.3, 60, tw.holdShort.x, 1.1, 265, cline, false, false);
+      box(30, 1.2, 140, tw.runwayExitLeft.x, 0.7, 230, asphalt, false, true);
+      box(20, 1.2, 70, tw.holdShort.x, 0.7, 265, asphalt, false, true);
+      box(560, 0.3, 2.5, 560, 1.25, tw.apronLeft.y, cline, false, false);
+      box(2.5, 0.3, 110, tw.runwayExitRight.x, 1.25, 225, cline, false, false);
+      box(2.5, 0.3, 110, tw.runwayExitLeft.x, 1.25, 225, cline, false, false);
+      box(2.5, 0.3, 60, tw.holdShort.x, 1.25, 265, cline, false, false);
       for (let x = tw.apronLeft.x + 20; x < tw.apronRight.x - 10; x += 46) {
         for (const z of [tw.apronLeft.y - 18, tw.apronLeft.y + 18]) {
           const l = new T.Mesh(new T.SphereGeometry(1.5, 6, 6), lightMat);
@@ -2856,10 +2851,29 @@
       // Terminal (open-top so the interior is visible from above)
       const t = w.terminal;
       box(t.w, 1.2, t.h, t.x + t.w / 2, 0.6, t.y + t.h / 2, M(0xf1e9d7), false, true);
-      // North face left open: passengers walk out here to board their aircraft.
-      box(t.w, 22, 3, t.x + t.w / 2, 11, t.y + t.h - 1.5, M(0xbcd9f2));              // south glass
+      // South (landside) glass frontage with two arched openings: the
+      // departures entrance and the arrivals exit
+      const sgz = t.y + t.h - 1.5;
+      box(292, 22, 3, t.x + 146, 11, sgz, M(0xbcd9f2), true, false);   // west glass 180..472
+      box(328, 22, 3, t.x + 512, 11, sgz, M(0xbcd9f2), true, false);   // centre glass 528..856
+      box(36, 22, 3, t.x + 742, 11, sgz, M(0xbcd9f2), true, false);    // east glass 904..940
+      box(64, 6, 3, 500, 19, sgz, M(0xf5f2e8), false, false);          // entrance arch header
+      box(56, 6, 3, 880, 19, sgz, M(0xf5f2e8), false, false);          // exit arch header
+      box(60, 2, 5, 500, 15.5, sgz, M(0x4a90d9), false, false);        // entrance canopy
+      box(52, 2, 5, 880, 15.5, sgz, M(0x4ecb71), false, false);        // exit canopy
       box(3, 26, t.h, t.x + 1.5, 13, t.y + t.h / 2, M(0xf1e9d7));                    // west wall
       box(3, 26, t.h, t.x + t.w - 1.5, 13, t.y + t.h / 2, M(0xf1e9d7));              // east wall
+      // Apron (back) face: wall with big archways — one per gate for boarding
+      // passengers, plus a cargo arch aligned with the baggage-claim dock
+      const nwz = t.y + 1.5;
+      const nwall = (x0, x1) => box(x1 - x0, 22, 3, (x0 + x1) / 2, 11, nwz, M(0xf1e9d7), true, false);
+      nwall(t.x, 315); nwall(395, 515); nwall(595, 715); nwall(795, 842); nwall(882, t.x + t.w);
+      for (const gx of [355, 555, 755]) {
+        box(88, 6, 3, gx, 19, nwz, M(0xf5f2e8), false, false);        // gate arch header
+        box(84, 1.5, 3.4, gx, 15.5, nwz, M(0xc0392b), false, false);  // arch trim
+      }
+      box(48, 6, 3, 862, 19, nwz, M(0xf5f2e8), false, false);          // cargo arch header
+      box(44, 1.5, 3.4, 862, 15.5, nwz, M(0xf5f2e8), false, false);
       box(t.w, 8, 10, t.x + t.w / 2, 27, t.y + 3, M(0x47536b), false, false);        // roof band N
       box(t.w, 8, 10, t.x + t.w / 2, 27, t.y + t.h - 3, M(0x47536b), false, false);  // roof band S
       box(10, 8, t.h, t.x + 3, 27, t.y + t.h / 2, M(0x47536b), false, false);        // roof band W
@@ -2918,14 +2932,15 @@
       s.add(this._badgeBag);
       this._badgeTimer = 0;
 
-      // Departures entrance (landside centre) + arrivals exit (east end)
+      // Departures entrance (landside centre) + arrivals exit (east end):
+      // threshold mats under the arched openings
       const e = w.entrance;
-      box(84, 3, 24, e.x, 2.7, e.y, M(0x4a90d9), false, true);
+      box(48, 1, 12, e.x, 1.4, e.y, M(0x4a90d9), false, true);
       const entLabel = this._makeLabelSprite('ENTRANCE', { font: 'bold 20px sans-serif' });
       entLabel.position.set(e.x, 6, e.y + 16);
       s.add(entLabel);
       const ax = w.arrivalsExit;
-      box(60, 3, 24, ax.x, 2.7, ax.y, M(0x4ecb71), false, true);
+      box(44, 1, 12, ax.x, 1.4, ax.y, M(0x4ecb71), false, true);
       const exitLabel = this._makeLabelSprite('ARRIVALS EXIT', { font: 'bold 20px sans-serif' });
       exitLabel.position.set(ax.x, 6, ax.y + 16);
       s.add(exitLabel);
@@ -3058,16 +3073,21 @@
         box(2.5, 0.25, gate.h + 6, gate.x - 3, fy, gz, frameMat, false, false);
         box(2.5, 0.25, gate.h + 6, gate.x + gate.w + 3, fy, gz, frameMat, false, false);
         if (!gate.unlocked) {
-          // Construction/upgrade site: crane, barriers, cones, material pallets
+          // Construction/upgrade site: crane, barriers, cones, material pallets.
+          // Everything is collected in gate._props so buying the gate can
+          // clear the site.
+          gate._props = [];
           for (const [cx, cz] of [[gate.x + 12, gate.y + 12], [gate.x + gate.w - 12, gate.y + 12], [gate.x + 12, gate.y + gate.h - 12], [gate.x + gate.w - 12, gate.y + gate.h - 12]]) {
             const cone = new T.Mesh(new T.ConeGeometry(4, 9, 8), coneMat);
             cone.position.set(cx, 5.8, cz);
             cone.castShadow = true;
             s.add(cone);
+            gate._props.push(cone);
           }
           const ex = box(24, 10, 12, gx - 10, 6, gz + 12, M(0xf2b234));
-          box(4, 12, 4, gx + 6, 12, gz + 4, M(0xf2b234));
+          gate._props.push(box(4, 12, 4, gx + 6, 12, gz + 4, M(0xf2b234)));
           ex.castShadow = true;
+          gate._props.push(ex);
           // Mobile crane: mast + jib + hook
           const craneBase = box(14, 4, 14, gate.x + gate.w - 30, 3.2, gz - 18, M(0x9aa3ae));
           craneBase.castShadow = true;
@@ -3075,15 +3095,17 @@
           mast.castShadow = true;
           const jib = box(40, 3, 3.5, gate.x + gate.w - 14, 38, gz - 18, M(0xf2b234));
           jib.castShadow = true;
-          box(1, 8, 1, gate.x + gate.w - 4, 33, gz - 18, M(0x5d6570), false, false);
+          gate._props.push(craneBase, mast, jib, box(1, 8, 1, gate.x + gate.w - 4, 33, gz - 18, M(0x5d6570), false, false));
           // Concrete barriers + material pallets
           for (let i = 0; i < 3; i++) {
             const bar = box(16, 4, 4, gate.x + 20 + i * 20, 3.2, gate.y + gate.h - 6, M(0xb9bec6));
             bar.castShadow = true;
+            gate._props.push(bar);
           }
           const pallet = box(14, 1.5, 10, gate.x + gate.w - 52, 1.95, gz + 16, M(0x8a6a48), false, false);
+          gate._props.push(pallet);
           for (let i = 0; i < 4; i++) {
-            box(6, 4, 4, gate.x + gate.w - 56 + (i % 2) * 7, 4.5, gz + 13 + Math.floor(i / 2) * 5, M(i % 2 ? 0xd9a05b : 0x9aa8b8), false, false);
+            gate._props.push(box(6, 4, 4, gate.x + gate.w - 56 + (i % 2) * 7, 4.5, gz + 13 + Math.floor(i / 2) * 5, M(i % 2 ? 0xd9a05b : 0x9aa8b8), false, false));
           }
           const gLbl = this._makeLabelSprite(gate.name + ' · Upgrading', { font: 'bold 18px sans-serif' });
           gLbl.position.set(gx, 9, gz);
@@ -3161,7 +3183,7 @@
       bcLabel.position.set(bc.x + bc.w / 2, 10, bc.y + 10);
       s.add(bcLabel);
       // Truck dock marker on the apron side
-      box(24, 0.3, 14, bc.dock.x, 1.32, bc.dock.y, M(0xd9b96a), false, false);
+      box(24, 0.3, 14, bc.dock.x, 1.5, bc.dock.y, M(0xd9b96a), false, false);
       const dockLabel = this._makeLabelSprite('BAGS IN', { font: 'bold 14px sans-serif' });
       dockLabel.position.set(bc.dock.x, 6, bc.dock.y - 12);
       s.add(dockLabel);
@@ -3172,17 +3194,29 @@
         s.add(aDown);
       }
 
-      // Service road along the east fence: links the apron to Fire/Rescue and
-      // the landside road without crossing any passenger walkway
+      // Service roads along the east fence: apron link and taxiway connector
+      // to the north, a stub down to the landside road, and the fire lane
+      // into the station's east bay — routed so nothing runs through a building
       const roadMat = M(0x8d959e);
-      box(26, 1.2, 390, 1064, 0.6, 495, roadMat, false, true);   // north-south spine
-      box(230, 1.2, 26, 945, 0.6, 460, roadMat, false, true);    // apron link
-      box(120, 1.2, 26, 1000, 0.6, 560, roadMat, false, true);   // fire-station spur
-      for (let rz = 320; rz < 680; rz += 36) {
+      const fs2x = w.fireStation.x + w.fireStation.w / 2; // station centreline
+      box(26, 1.2, 170, 1064, 0.75, 385, roadMat, false, true);   // spine: taxiway connector down to the apron link
+      box(230, 1.2, 26, 945, 0.75, 455, roadMat, false, true);    // apron link (clear of the terminal edge)
+      for (let rz = 320; rz < 460; rz += 36) {
         box(12, 0.3, 1.5, 1064, 1.32, rz, M(0xf5f2e8), false, false);
       }
       for (let rx = 850; rx < 1050; rx += 36) {
-        box(1.5, 0.3, 12, rx, 1.32, 460, M(0xf5f2e8), false, false);
+        box(1.5, 0.3, 12, rx, 1.32, 455, M(0xf5f2e8), false, false);
+      }
+      // Fire lane: bay exit from the centre of the station up to the apron
+      // link, plus a connector joining the spine to the east end of the
+      // taxiway — keeps the responding truck on pavement the whole way
+      box(26, 1.2, 100, fs2x, 0.75, 507, roadMat, false, true);
+      for (let fz = 474; fz < 548; fz += 26) {
+        box(10, 0.3, 1.5, fs2x, 1.32, fz, M(0xf5f2e8), false, false);
+      }
+      box(210, 1.2, 30, 962, 0.75, 300, roadMat, false, true);
+      for (let fx = 885; fx < 1050; fx += 40) {
+        box(1.5, 0.3, 10, fx, 1.32, 300, M(0xf5f2e8), false, false);
       }
 
       // Fire / rescue hall: two roll-up bays, side office annex,
@@ -3191,7 +3225,15 @@
       box(fs.w, 0.8, fs.h, fs.x + fs.w / 2, 1.1, fs.y + fs.h / 2, M(0x8d6a6a), false, true);
       box(3, 22, fs.h, fs.x + 1.5, 11, fs.y + fs.h / 2, M(0xd9534f));
       box(3, 22, fs.h, fs.x + fs.w - 1.5, 11, fs.y + fs.h / 2, M(0xd9534f));
-      box(fs.w, 22, 3, fs.x + fs.w / 2, 11, fs.y + fs.h / 2, M(0xd9534f));
+      // Back wall behind the roll-up doors (a cross-wall here used to slice
+      // the hall in half under the parked tender)
+      box(fs.w, 22, 3, fs.x + fs.w / 2, 11, fs.y + 1.5, M(0xd9534f));
+      // Front (apron) wall: solid centre span behind the apparatus door with
+      // a personnel archway either side (in / out), lintel across the top
+      box(48, 22, 3, fs.x + 50, 11, fs.y + 1.5, M(0xd9534f));
+      box(8, 14, 3, fs.x + 6, 7, fs.y + 1.5, M(0xd9534f));
+      box(8, 14, 3, fs.x + 94, 7, fs.y + 1.5, M(0xd9534f));
+      box(fs.w, 8, 3, fs.x + 50, 18, fs.y + 1.5, M(0xd9534f));
       // Open-top roof band matching the terminal style
       box(fs.w + 6, 6, 8, fs.x + fs.w / 2, 25, fs.y + 3, M(0x7a2e2b), false, false);
       box(fs.w + 6, 6, 8, fs.x + fs.w / 2, 25, fs.y + fs.h - 3, M(0x7a2e2b), false, false);
@@ -3200,34 +3242,78 @@
       // Side office annex
       box(20, 14, 30, fs.x - 12, 8, fs.y + fs.h - 18, M(0xd9c9b8), true, false);
       box(16, 5, 2, fs.x - 12, 6, fs.y + fs.h - 33.5, M(0x5d6570), false, false);
-      // Roll-up bay doors on the apron-facing wall
-      for (const bx of [fs.x + 25, fs.x + 72]) {
-        const door = box(26, 20, 2, bx, 12, fs.y + 2, M(0xf5f2e8), false, false);
-        door.castShadow = true;
-        box(24, 1.5, 0.5, bx, 12, fs.y + 0.9, M(0xc0392b), false, false);
-      }
+      // Roll-up bay doors on the apron-facing wall: one wide central
+      // apparatus door aligned with the parked tender
+      const door = box(48, 20, 2, fs.x + fs.w / 2, 12, fs.y + 2, M(0xf5f2e8), false, false);
+      door.castShadow = true;
+      box(46, 1.5, 0.5, fs.x + fs.w / 2, 12, fs.y + 0.9, M(0xc0392b), false, false);
+
+      // Landside face: wall with two big archways (cargo in / out), so the
+      // hall isn't hollow from the road side
+      const swz = fs.y + fs.h - 1.5;
+      box(fs.w, 8, 3, fs.x + 50, 18, swz, M(0xd9534f));   // lintel band
+      box(20, 14, 3, fs.x + 50, 7, swz, M(0xd9534f));     // centre pier
+      box(10, 14, 3, fs.x + 5, 7, swz, M(0xd9534f));      // west edge pier
+      box(10, 14, 3, fs.x + 95, 7, swz, M(0xd9534f));     // east edge pier
+      box(32, 1.5, 3.4, fs.x + 25, 14, swz, M(0xf5f2e8), false, false);
+      box(32, 1.5, 3.4, fs.x + 75, 14, swz, M(0xf5f2e8), false, false);
+      // A little cargo waiting by the west archway
+      box(4, 3, 3, fs.x + 26, 3, swz + 6, M(0xa07840), true, false);
+      box(4, 2.6, 3, fs.x + 31, 2.8, swz + 7, M(0x5d6570), true, false);
       const fireLbl = this._makeLabelSprite('FIRE / RESCUE', { font: 'bold 18px sans-serif' });
       fireLbl.position.set(fs.x + fs.w / 2, 8, fs.y - 8);
       s.add(fireLbl);
-      this._fireTruck = box(56, 14, 22, fs.x + fs.w / 2, 8, fs.y + fs.h / 2, M(0xe04b4b));
-      this._fireTruck.visible = fs.hasTruck;
-      // Flashing beacon, lit only while the truck is out on a call
+      // Crash tender: red crew body, white cab, six wheels, roof equipment
+      // deck with ladder and a beacon light bar. Built as a group with its
+      // origin at ground level so syncDynamic can drive it along the lane.
+      const truck = new T.Group();
+      const red = M(0xd64541), white = M(0xf5f2e8), dark = M(0x2e3a4a),
+            silver = M(0xb9bec6), tire = M(0x3a3f45);
+      const part = (w2, h2, d2, x, y, z, mat) => {
+        const m = new T.Mesh(new T.BoxGeometry(w2, h2, d2), mat);
+        m.position.set(x, y, z);
+        m.castShadow = true;
+        truck.add(m);
+        return m;
+      };
+      for (const wx of [-17, 3, 19]) {
+        for (const wz of [-9.5, 9.5]) {
+          const wheel = new T.Mesh(new T.CylinderGeometry(3, 3, 2.6, 10), tire);
+          wheel.rotation.x = Math.PI / 2;
+          wheel.position.set(wx, 3, wz);
+          wheel.castShadow = true;
+          truck.add(wheel);
+        }
+      }
+      part(40, 11, 20, -4, 9.5, 0, red);          // crew body
+      part(14, 10, 20, 21, 10, 0, white);         // cab
+      part(1.6, 4.5, 17, 28.4, 13.2, 0, dark);    // windshield
+      part(2.4, 4, 21, 29.4, 5.2, 0, dark);       // front bumper
+      part(34, 2, 18, -8, 16, 0, red);            // roof deck
+      part(36, 0.8, 16, -8, 17.4, 0, silver);     // equipment deck
+      part(36, 1.4, 2.6, -8, 18.6, 0, silver);    // roof ladder
+      part(6, 2.2, 14, 19, 17.6, 0, dark);        // beacon bar housing
+      for (const wz of [-10.1, 10.1]) {
+        part(34, 2.6, 0.8, -4, 8, wz, silver);    // reflective stripes
+      }
+      part(10, 3, 3, 14, 20.5, 0, silver);        // roof monitor (water cannon)
+      // Beacon light: flashes only while the truck is out on a call
       const beacon = new T.Mesh(new T.SphereGeometry(2, 6, 6), new T.MeshBasicMaterial({ color: 0xff5544 }));
-      beacon.position.set(0, 10, 0);
-      this._fireTruck.add(beacon);
+      beacon.position.set(19, 20.4, 0);
+      truck.add(beacon);
+      truck.position.set(fs.x + 72, 1.2, fs.y + fs.h / 2);
+      truck.visible = fs.hasTruck;
+      s.add(truck);
+      this._fireTruck = truck;
       this._fireBeacon = beacon;
       // Yellow support van parked outside
       box(20, 8, 10, fs.x - 22, 5, fs.y + 30, M(0xf2b234), true, false);
-      // Two firefighters on the forecourt
-      this._makeStaffFigure(0xc0392b, fs.x - 4, fs.y - 12);
-      this._makeStaffFigure(0xc0392b, fs.x + fs.w + 6, fs.y - 10);
 
       // Decorative foliage: mixed pine/deciduous trees, bushes and hedges
       const foliage = [
         [30, 60, 'pine'], [70, 120, 'tree'], [28, 210, 'pine'], [66, 300, 'tree'], [24, 420, 'pine'],
-        [62, 520, 'tree'], [30, 630, 'bush'], [160, 60, 'tree'], [420, 40, 'pine'], [700, 45, 'tree'],
         [980, 60, 'pine'], [1060, 120, 'tree'], [1068, 320, 'pine'], [1062, 470, 'tree'], [1060, 620, 'pine'],
-        [950, 40, 'tree'], [140, 640, 'bush'], [880, 655, 'bush'], [620, 655, 'bush'], [340, 60, 'tree'],
+        [950, 40, 'tree'], [880, 655, 'bush'], [620, 655, 'bush'], [340, 60, 'tree'],
         [760, 100, 'pine'], [880, 250, 'tree'], [40, 90, 'tree'], [110, 250, 'pine']
       ];
       for (const [tx, ty, kind] of foliage) {
@@ -3341,24 +3427,41 @@
         this._cars.push({ g, speed: 11 + Math.random() * 9, dir });
       }
 
-      // Parking lot with parked cars (south-east of the terminal)
-      box(175, 1.2, 56, 1035, 0.6, 661, M(0x8d959e), false, true);
-      // bay markings + curb
-      for (let px = 951; px <= 1091; px += 28) {
-        box(1.5, 0.25, 26, px, 1.32, 642, M(0xf5f2e8), false, false);
-        box(1.5, 0.25, 26, px, 1.32, 680, M(0xf5f2e8), false, false);
+      // Parking lot west of the terminal — roomier than the old corner lot,
+      // with its own access lane up from the road
+      box(150, 1.2, 150, 105, 0.75, 595, M(0x8d959e), false, true);   // slab x30..180, z520..670
+      box(24, 1.2, 34, 132, 0.75, 688, roadMat, false, true);
+      for (const px of [40, 66, 92, 118, 144, 170]) {
+        box(1.5, 0.25, 30, px, 1.47, 566, M(0xf5f2e8), false, false);
+        box(1.5, 0.25, 30, px, 1.47, 626, M(0xf5f2e8), false, false);
       }
-      box(4, 2, 56, 1122, 1.2, 661, M(0xc9ced6), false, false);
-      const parkedCols = [0xe2574c, 0x4a90d9, 0xf2b234, 0x67d5d2, 0xe2924c, 0x9aa8b8, 0x4ecb71, 0xef6a6a, 0xd9a05b, 0xa07840, 0x6c8db8, 0x74a75f];
+      const parkedCols = [0xe2574c, 0x4a90d9, 0xf2b234, 0x67d5d2, 0xe2924c, 0x9aa8b8, 0x4ecb71, 0xef6a6a, 0xd9a05b, 0xa07840];
       let parkedIdx = 0;
-      for (const row of [642, 680]) {
-        for (let px = 965; px <= 1095; px += 28) {
-          const g = makeCar(parkedCols[parkedIdx % parkedCols.length], parkedIdx % 5 === 4 ? 'truck' : 'sedan');
-          g.position.set(px, 1.2, row);
-          g.rotation.y = row === 642 ? Math.PI / 2 : -Math.PI / 2;
+      for (const [row, rot] of [[566, Math.PI / 2], [626, -Math.PI / 2]]) {
+        for (let px = 53; px <= 157; px += 26) {
+          const g = makeCar(parkedCols[parkedIdx % parkedCols.length], 'sedan');
+          g.scale.set(0.85, 0.85, 0.85);
+          g.position.set(px, 1.35, row);
+          g.rotation.y = rot;
           s.add(g);
           parkedIdx++;
         }
+      }
+
+      // Taxi rank on the frontage, just west of the departures entrance
+      box(150, 1.2, 24, 385, 0.75, 676, M(0x8d959e), false, true);    // lay-by x310..460
+      for (let rkx = 330; rkx <= 440; rkx += 36) {
+        box(1.5, 0.25, 20, rkx, 1.47, 676, M(0xf5f2e8), false, false);
+      }
+      box(1.2, 12, 1.2, 300, 8, 672, M(0x5d6570), false, false);      // rank sign post
+      box(16, 5, 1, 308, 11, 672, M(0xf2b234), false, false);
+      for (let i = 0; i < 3; i++) {
+        const taxi = makeCar(0xf2b234, 'sedan');
+        taxi.position.set(420 - i * 36, 1.35, 676);
+        const sign = new T.Mesh(new T.BoxGeometry(6, 3, 3), M(0xf5f2e8));
+        sign.position.set(0, 15, 0);
+        taxi.add(sign);
+        s.add(taxi);
       }
 
       // Ops / follow-me cars patrolling the apron
@@ -3465,25 +3568,6 @@
         g.fillStyle = 'rgba(255,255,255,0.08)';
         g.fillRect(Math.random() * 128, Math.random() * 128, 3, 2);
       }
-      return c;
-    }
-
-    // Procedural chain-link fence texture (transparent grid)
-    _makeFenceCanvas() {
-      const c = document.createElement('canvas');
-      c.width = 64; c.height = 16;
-      const g = c.getContext('2d');
-      g.clearRect(0, 0, 64, 16);
-      g.strokeStyle = 'rgba(190,200,210,0.9)';
-      g.lineWidth = 1.2;
-      for (let x = 0; x <= 64; x += 8) {
-        g.beginPath(); g.moveTo(x, 0); g.lineTo(x + 8, 16); g.stroke();
-        g.beginPath(); g.moveTo(x + 8, 0); g.lineTo(x, 16); g.stroke();
-      }
-      g.strokeStyle = 'rgba(140,150,160,0.95)';
-      g.lineWidth = 2;
-      g.beginPath(); g.moveTo(0, 1); g.lineTo(64, 1); g.stroke();
-      g.beginPath(); g.moveTo(0, 15); g.lineTo(64, 15); g.stroke();
       return c;
     }
 
@@ -3618,12 +3702,14 @@
       if (this._fireTruck) {
         const ft = this.fireTruck;
         this._fireTruck.visible = this.world.fireStation.hasTruck;
-        this._fireTruck.position.set(ft.pos.x, 8, ft.pos.y);
+        // Bay floor sits slightly higher than the apron: drop the truck so
+        // the wheels rest exactly on whichever surface it is on
+        this._fireTruck.position.set(ft.pos.x, ft.state === 'station' ? 1.5 : 1.2, ft.pos.y);
         if (ft.path.length > 0) {
           const n = ft.path[0];
           this._fireTruck.rotation.y = -Math.atan2(n.y - ft.pos.y, n.x - ft.pos.x);
         } else {
-          this._fireTruck.rotation.y = 0;
+          this._fireTruck.rotation.y = Math.PI / 2; // parked nose-out in the bay
         }
         if (this._fireBeacon) {
           this._fireBeacon.visible = ft.state === 'responding' || ft.state === 'onsite';
