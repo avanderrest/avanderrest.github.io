@@ -200,7 +200,7 @@ function renderItems() {
     if (short) el.classList.add('short');
     el.setAttribute('aria-pressed', String(!!(tool && tool.t === t)));
     const firstBed = t === 'bedroom' && !w.P.some((p) => p.t === 'bedroom');
-    const ct = firstBed ? 'free, stands at once' : EDGE_TOOLS[t] ? 'free' : costText(cost);
+    const ct = firstBed ? (w.V.length ? 'free; your settler builds it' : 'free, stands at once') : EDGE_TOOLS[t] ? 'free' : costText(cost);
     el.innerHTML = `<span class="ic">${FURN[t] ? FURN_ICON(t) : ICONS[t] || '•'}</span><span class="nm">${s.name}</span><span class="ct">${ct}</span>`;
     el.title = s.blurb || '';
     el.onclick = () => setTool(tool && tool.t === t ? null : { kind: kindOf(t), t });
@@ -217,9 +217,10 @@ function renderPeopleStrip(box) {
     const el = document.createElement('button');
     el.className = 'hv-item';
     const n = job ? open[job] : free;
-    const can = free > 0 && n > 0;
+    const first = w.V.length === 0 && free <= 0;   // the first settler camps by the green
+    const can = first || (free > 0 && n > 0);
     if (!can) el.classList.add('locked');
-    el.innerHTML = `<span class="ic">${job ? jobIcon(job) : '🧑'}</span><span class="nm">${job ? JOBS[job].name : 'Villager'}</span><span class="ct">${free <= 0 ? 'no free bed' : job ? `${n} place${n === 1 ? '' : 's'} free` : 'helps build'}</span>`;
+    el.innerHTML = `<span class="ic">${job ? jobIcon(job) : '🧑'}</span><span class="nm">${job ? JOBS[job].name : 'Villager'}</span><span class="ct">${free <= 0 && !first ? 'no free bed' : job ? `${n} place${n === 1 ? '' : 's'} free` : first ? 'camps by the green' : 'helps build'}</span>`;
     el.title = job ? `${JOBS[job].task}. Needs a free bed and a place at a ${specOf(JOBS[job].at).name.toLowerCase()}.` : 'No trade: builds, carries and pottered about.';
     el.onclick = () => {
       const r = w.placePerson(job);
@@ -336,7 +337,7 @@ function personCard(c) {
     <p>${job ? job.name + (wp ? '' : ' (no workplace yet)') : 'No trade'} · ${doing}${v.afloat ? ', afloat' : ''}${v.carry ? ' (carrying ' + Object.entries(v.carry.goods).map(([g, n]) => n + ' ' + GOODS[g].name.toLowerCase()).join(', ') + ')' : ''}</p>
     <p>Mood ${Math.round(mood)}</p><div class="hv-bar"><i style="width:${mood}%;background:${mood >= 60 ? 'var(--green)' : mood >= 40 ? 'var(--gold)' : 'var(--accent)'}"></i></div>
     ${whyList(why)}
-    <p>${home ? 'Sleeps in a ' + specOf(home.t).name.toLowerCase() : 'No bed: sleeps by the cart'}${friends.length ? ' · Friends: ' + friends.join(', ') : ''}</p>
+    <p>${home ? 'Sleeps in a ' + specOf(home.t).name.toLowerCase() : 'No bed: sleeps by the green'}${friends.length ? ' · Friends: ' + friends.join(', ') : ''}</p>
     <h3>Trade</h3><select id="hv-job">${options.join('')}</select>
     <div class="row"><button class="hv-btn quiet" id="hv-dismiss">Move out</button></div>`;
   c.hidden = false;
@@ -874,7 +875,7 @@ function newValley(seed) {
   dirty.world = true;
   cam.tx = w.GREEN.x * CELL; cam.tz = w.GREEN.z * CELL; cam.dist = 58; cam.yaw = 0.6; cam.pitch = 0.95;
   select(null); tab = 'homes'; setTool({ kind: 'piece', t: 'bedroom' });
-  toast('A green shore by the lake, logs and stone to hand. Start with a bedroom: the first one stands at once.');
+  toast('A green shore by the lake, logs and stone to hand. Place a bedroom — the first stands at once — or welcome a settler, who camps by the green and builds for you.');
   save();
 }
 

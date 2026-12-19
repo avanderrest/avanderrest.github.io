@@ -739,8 +739,10 @@ export function createHearthvale({ saved = null, rnd = Math.random, on = () => {
   }
   const room = () => beds().length - V.length;
   // Place a person: one to a free bed, with a trade if a workplace has a place free.
+  // Before there are any beds at all, the first settler may come and camp by the green —
+  // otherwise a village whose first room is not a bedroom could never get anyone to build.
   function placePerson(job = null) {
-    if (room() <= 0) return { ok: false, why: 'Every bed is taken: build a bedroom first' };
+    if (room() <= 0 && V.length > 0) return { ok: false, why: 'Every bed is taken: build a bedroom first' };
     if (job && !JOBS[job]) return { ok: false, why: 'No such trade' };
     if (job && (openings()[job] || 0) <= 0) return { ok: false, why: `No ${JOBS[job].name.toLowerCase()}'s place free` };
     const used = new Set(V.map((v) => v.name));
@@ -796,7 +798,7 @@ export function createHearthvale({ saved = null, rnd = Math.random, on = () => {
     add('Hungry', now - v.ate > HUNGRY_AFTER ? -15 : 0);
     add('Ate well today', S.day - v.fine <= 1 ? 5 : 0);
     add('Ate at home at a table', S.day - v.dined <= 1 ? 3 : 0);
-    if (!v.bed) add('No bed: sleeping by the cart', -10);
+    if (!v.bed) add('No bed: sleeping by the green', -10);
     const hid = v.bed ? household(piece(v.bed.id)) : 0;
     if (hid) {
       const c = Math.min(comfort(hid), FURN_KEYS.length);
@@ -1431,7 +1433,7 @@ export function createHearthvale({ saved = null, rnd = Math.random, on = () => {
     if (V.length && meals < V.length * 2 * 2) out.push(`Food for about ${Math.floor(meals / Math.max(1, V.length * 2))} day${meals < V.length * 4 ? '' : 's'}: lay out a field, or give someone a farmer's place.`);
     if (V.length > wells() * SINGLES.well.serves) out.push(wells() ? 'Short of water: build another well.' : 'No well yet: everyone is a little glum.');
     const homeless = V.filter((v) => !v.bed).length;
-    if (homeless) out.push(`${homeless} sleeping by the cart: build a bedroom.`);
+    if (homeless) out.push(`${homeless} sleeping by the green: build a bedroom.`);
     const idle = V.filter((v) => !v.job || !v.work).length;
     if (idle && !sites().length) out.push(`${idle} with nothing to do: give them a trade, or lay something out to build.`);
     const full = GOOD_KEYS.filter((g) => (S.stock[g] || 0) >= capacity() - 2);

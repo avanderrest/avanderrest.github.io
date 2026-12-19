@@ -27,7 +27,9 @@ the channel at dawn with the catch rattling in the bow, and every bed you laid o
 - **A builder's eye, no Isla** — a free camera over the whole lake; nobody is walked about.
 - **Starts empty**: no people and no homes until one is placed. While nobody lives in the
   village, what you place goes up at once (someone has to be there to raise the rest); once the
-  first folk are placed, rooms are built for them, Hearthvale's way.
+  first folk are placed, rooms are built for them, Hearthvale's way. And the first settler may
+  come **before any bed** — camping by the green, glum about it, but building — so a village
+  whose first room is not a bedroom can never be stuck.
 - **People placed from beds**, Hearthvale's rule: every bed is room for one more person, whom
   you place yourself, with a trade if a workplace has a place free.
 - **No money, a shared barn**; renown is dropped — rooms are all open, work earns goods.

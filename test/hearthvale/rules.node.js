@@ -51,6 +51,28 @@ export default function () {
     return null;
   };
 
+  // ---------- a settler may come before any bed: a village whose first room is not a
+  // bedroom must still be able to get someone to build the rest ----------
+  {
+    const e = createHearthvale({});
+    e.seedDice(4);
+    e.newGame(90210);
+    const settler = e.placePerson(null);
+    if (!settler.ok) problems.push('the first settler could not come before any bed: ' + settler.why);
+    else {
+      if (settler.v.bed) problems.push('the first settler took a bed that did not exist');
+      const f = e.fits('bedroom', e.GREEN.x + 2, e.GREEN.z, 0);
+      const site = f.ok && !f.loose ? e.place('bedroom', e.GREEN.x + 2, e.GREEN.z, 0).piece : null;
+      if (!site) problems.push('the settler\'s bedroom site was refused: ' + (f.why || 'no spot'));
+      else {
+        let built = false;
+        for (let i = 0; i < 24 * 120 && !built; i++) { e.step(0.25); built = site.built; }
+        if (!built) problems.push(`the settler never built the bedroom in a day (task ${settler.v.task && settler.v.task.k})`);
+        else say.push('a settler came before any bed and raised the bedroom the same day');
+      }
+    }
+  }
+
   // ---------- the empty start: the first home at once, beds cap the people, a trade needs a place ----------
   const bs = spot('bedroom');
   if (!bs) problems.push('no spot for the first bedroom');
