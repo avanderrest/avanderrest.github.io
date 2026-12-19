@@ -1,17 +1,17 @@
-/* Hearthvale — the valley fills the page under the topbar; the build strip runs along the
-   bottom, the barn's stock sits top left, and a card for whatever is picked slides in on the
-   right. Walking swaps the strip for the walk bar (and a stick on a touch screen). */
+/* Hearthvale — the lake fills the page under the topbar; the build strip runs along the bottom,
+   the barn's stock sits top left, and a card for whatever is picked slides in on the right.
+   The old Reedwater's palette: warm greens and teal water under Hearthvale's plaster and roofs. */
 
 :root {
   --sky: #bfe0ef;
-  --bar: #f7f3ea;
-  --edge: #ddd2bd;
-  --ink: #3a3228;
-  --ink-soft: #7a6d5c;
-  --card: rgba(253, 250, 243, 0.95);
-  --accent: #c8553d;
-  --accent-dark: #a1402c;
-  --green: #4f8a3c;
+  --bar: #f5f2e6;
+  --edge: #d8d4c0;
+  --ink: #33392b;
+  --ink-soft: #6e7461;
+  --card: rgba(250, 250, 240, 0.95);
+  --accent: #b4533a;
+  --accent-dark: #93382a;
+  --green: #5f8f3e;
   --gold: #e0b43a;
   --radius: 12px;
   --font: "Fredoka", ui-rounded, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -46,7 +46,7 @@ body {
   font: inherit; font-size: 0.88rem; color: var(--ink); background: #fff;
   border: 1px solid var(--edge); border-radius: 999px; padding: 4px 11px; cursor: pointer;
 }
-.tiny:hover { background: #fff8ea; }
+.tiny:hover { background: #f4f8ec; }
 .tiny[aria-pressed="false"] { opacity: 0.6; }
 .short { display: none; }
 @media (max-width: 700px) {
@@ -71,16 +71,15 @@ body {
 .hv-chips, .hv-folk { display: flex; flex-wrap: wrap; gap: 5px; }
 .hv-chip {
   background: var(--card); border: 1px solid var(--edge); border-radius: 999px; padding: 2px 9px 2px 7px;
-  font-size: 0.85rem; font-variant-numeric: tabular-nums; box-shadow: 0 1px 3px rgba(60, 40, 20, 0.12);
+  font-size: 0.85rem; font-variant-numeric: tabular-nums; box-shadow: 0 1px 3px rgba(40, 50, 30, 0.12);
 }
 .hv-chip.full { background: #ffe7c2; border-color: #e7b46a; }
-.hv-chip.star { background: #fff4cf; }
 
 /* the card on the right */
 .hv-card {
   position: absolute; right: 10px; top: 10px; width: min(330px, calc(100% - 20px)); max-height: calc(100% - var(--strip, 120px) - 20px);
   overflow: auto; background: var(--card); border: 1px solid var(--edge); border-radius: var(--radius);
-  padding: 12px 14px; box-shadow: 0 4px 16px rgba(60, 40, 20, 0.18); font-size: 0.92rem; z-index: 3;
+  padding: 12px 14px; box-shadow: 0 4px 16px rgba(40, 50, 30, 0.18); font-size: 0.92rem; z-index: 3;
 }
 .hv-card h2 { margin: 0 0 4px; font-size: 1.15rem; font-weight: 600; display: flex; align-items: center; gap: 6px; }
 .hv-card h3 { margin: 10px 0 4px; font-size: 0.95rem; font-weight: 600; color: var(--ink-soft); }
@@ -89,7 +88,7 @@ body {
 .hv-card .x { margin-left: auto; font: inherit; border: 0; background: none; font-size: 1.2rem; cursor: pointer; color: var(--ink-soft); min-width: 32px; min-height: 32px; }
 .hv-card .row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 .hv-card select { font: inherit; padding: 3px 6px; border-radius: 8px; border: 1px solid var(--edge); background: #fff; }
-.hv-bar { height: 8px; background: #eadfca; border-radius: 6px; overflow: hidden; margin: 4px 0; }
+.hv-bar { height: 8px; background: #e4e0ca; border-radius: 6px; overflow: hidden; margin: 4px 0; }
 .hv-bar > i { display: block; height: 100%; background: var(--green); }
 .hv-why { list-style: none; padding: 0 !important; }
 .hv-why li { display: flex; justify-content: space-between; }
@@ -100,7 +99,7 @@ body {
   padding: 6px 14px; cursor: pointer; box-shadow: 0 2px 0 var(--accent-dark);
 }
 .hv-btn:hover { filter: brightness(1.06); }
-.hv-btn:disabled { background: #c9bfae; box-shadow: none; cursor: default; }
+.hv-btn:disabled { background: #c5c2b0; box-shadow: none; cursor: default; }
 .hv-btn.quiet { background: #fff; color: var(--ink); border: 1px solid var(--edge); box-shadow: none; }
 .hv-list { display: flex; flex-direction: column; gap: 4px; }
 .hv-list button {
@@ -112,21 +111,21 @@ body {
 
 /* toasts and the evening notice */
 .hv-toasts { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; z-index: 4; }
-.hv-toast { background: rgba(58, 50, 40, 0.88); color: #fff; padding: 6px 14px; border-radius: 999px; font-size: 0.9rem; animation: hv-in 0.25s ease-out; max-width: 80vw; text-align: center; }
+.hv-toast { background: rgba(45, 52, 38, 0.88); color: #fff; padding: 6px 14px; border-radius: 999px; font-size: 0.9rem; animation: hv-in 0.25s ease-out; max-width: 80vw; text-align: center; }
 @keyframes hv-in { from { opacity: 0; transform: translateY(-6px); } }
 .hv-notice {
   position: absolute; left: 10px; bottom: calc(var(--strip, 120px) + 10px); max-width: min(360px, calc(100% - 20px)); background: #fff6df;
   border: 1px solid #e7cf98; border-radius: var(--radius); padding: 10px 12px; font-size: 0.88rem; z-index: 2;
-  box-shadow: 0 3px 10px rgba(60, 40, 20, 0.15);
+  box-shadow: 0 3px 10px rgba(40, 50, 30, 0.15);
 }
 .hv-notice b { display: block; margin-bottom: 3px; }
 .hv-notice ul { margin: 0; padding-left: 18px; }
 .hv-notice .x { float: right; border: 0; background: none; font: inherit; cursor: pointer; color: var(--ink-soft); }
 .hv-hint {
-  position: absolute; left: 50%; bottom: calc(var(--strip, 120px) + 8px); transform: translateX(-50%); background: rgba(58, 50, 40, 0.85);
+  position: absolute; left: 50%; bottom: calc(var(--strip, 120px) + 8px); transform: translateX(-50%); background: rgba(45, 52, 38, 0.85);
   color: #fff; padding: 5px 12px; border-radius: 999px; font-size: 0.85rem; pointer-events: none; white-space: nowrap; max-width: 92vw; overflow: hidden; text-overflow: ellipsis;
 }
-.hv-hint.bad { background: rgba(170, 60, 40, 0.92); }
+.hv-hint.bad { background: rgba(150, 60, 40, 0.92); }
 
 /* ---------- the build strip ---------- */
 .hv-build {
@@ -150,30 +149,15 @@ body {
 .hv-item .ic { font-size: 1.3rem; }
 .hv-item .nm { font-size: 0.78rem; font-weight: 500; text-align: center; }
 .hv-item .ct { font-size: 0.68rem; color: var(--ink-soft); text-align: center; }
-.hv-item[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); background: #fff4ef; }
+.hv-item[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); background: #fdf3ef; }
 .hv-item.locked { opacity: 0.5; }
 .hv-item.short .ct { color: var(--accent); }
 /* Turn floats just above the strip on the right, where a thumb finds it */
 .hv-turn { position: absolute; right: max(10px, env(safe-area-inset-right)); bottom: calc(var(--strip, 120px) + 10px); z-index: 3; min-height: 44px; }
 
-/* ---------- walking ---------- */
-.hv-walk { position: absolute; left: 0; right: 0; bottom: 0; padding: 8px 10px calc(10px + env(safe-area-inset-bottom)); z-index: 2; pointer-events: none; }
-.hv-walkbar { display: flex; align-items: center; gap: 10px; pointer-events: auto; }
-.hv-who { flex: 1; text-align: center; background: var(--card); border-radius: 999px; padding: 5px 10px; font-size: 0.9rem; }
-.hv-act { min-width: 150px; }
-.hv-say {
-  margin: 0 auto 8px; max-width: min(560px, 92vw); background: var(--card); border: 1px solid var(--edge); border-radius: var(--radius);
-  padding: 8px 12px; font-size: 0.95rem; text-align: center; box-shadow: 0 3px 10px rgba(60, 40, 20, 0.15);
-}
-.hv-pad {
-  position: absolute; left: max(18px, env(safe-area-inset-left)); bottom: calc(var(--strip, 66px) + 12px); width: 120px; height: 120px; border-radius: 50%;
-  background: rgba(255, 255, 255, 0.35); border: 2px solid rgba(255, 255, 255, 0.7); touch-action: none; z-index: 3;
-}
-.hv-knob { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px 0 0 -26px; border-radius: 50%; background: rgba(255, 255, 255, 0.85); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2); }
-
 /* ---------- how to play ---------- */
-.hv-dialog { max-width: min(560px, 92vw); border: 0; border-radius: 16px; padding: 18px 22px; font-family: var(--font); color: var(--ink); background: #fffdf8; }
-.hv-dialog::backdrop { background: rgba(40, 30, 20, 0.45); }
+.hv-dialog { max-width: min(560px, 92vw); border: 0; border-radius: 16px; padding: 18px 22px; font-family: var(--font); color: var(--ink); background: #fdfcf6; }
+.hv-dialog::backdrop { background: rgba(30, 40, 30, 0.45); }
 .hv-dialog h2 { margin-top: 0; }
 .hv-dialog li { margin: 5px 0; line-height: 1.35; }
 
@@ -182,14 +166,12 @@ body {
   /* the hint wraps on the left and leaves room for Turn on the right */
   .hv-hint { left: 8px; right: 96px; transform: none; white-space: normal; max-width: none; border-radius: 14px; text-align: center; }
   .hv-hint:has(~ .hv-turn[hidden]) { right: 8px; }
-  .hv-who { font-size: 0.8rem; }
-  .hv-act { min-width: 0; }
   .hv-item { width: 76px; }
   .hv-chip { font-size: 0.78rem; padding: 1px 7px 1px 5px; }
   .hv-toasts { top: 84px; }
 }
 
-/* a phone on its side, or any short window: a slimmer strip so the valley keeps some height */
+/* a phone on its side, or any short window: a slimmer strip so the lake keeps some height */
 @media (max-height: 520px) {
   .topbar { padding-top: 3px; padding-bottom: 3px; }
   .hv-tabs { padding-bottom: 3px; }
@@ -198,19 +180,16 @@ body {
   .hv-item .ic { font-size: 1.1rem; }
   .hv-item .nm, .hv-item .ct { text-align: left; }
   .hv-item .ct { display: block; }
-  .hv-pad { width: 100px; height: 100px; }
   .hv-toasts { top: 6px; }
   .hv-toast { font-size: 0.8rem; padding: 4px 12px; }
 }
 
-/* ---------- touch leftovers (2026-12-04) ----------
-   Remove rides at the right end of the tabs: on a phone the tabs scroll under it, so it is
-   never off the edge. A tap on the stock writes the chips' names out (view.js). */
+/* touch leftovers: Remove rides at the right end of the tabs (sticky), so on a phone it is
+   never scrolled off the edge. A tap on the stock writes the chips' names out (view.js). */
 .hv-tabs .tool {
   position: sticky; right: 0; z-index: 1;
   box-shadow: -10px 0 8px -2px var(--bar);
 }
-.hv-chip { pointer-events: auto; }
-.hv-chip { cursor: help; }
+.hv-chip { pointer-events: auto; cursor: help; }
 .hv-chip .nm { display: none; }
 .hv-named .hv-chip .nm { display: inline; }

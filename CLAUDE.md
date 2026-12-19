@@ -76,7 +76,7 @@ no image files, unless noted):
 - `glowbound/` — `levels.js` (the caves as strings, melted into organic rock by the sim) and
   `solve.js` (proves every cave, three stars included; Node only). Save key carried from
   `wax-and-wane-save-v2`.
-- `hearthvale/` — `pieces.js`, `models.js`.
+- `hearthvale/` — `world.js` (the seeded land and lake), `pieces.js` (the catalogue), `models.js`.
 - `hollowmarch/` — `board3d.js` (scene, camera, picking), `models.js`, `monsters.js`. No hotbar:
   build pieces, next wave and gold stand on the table round the board.
 - `image-studio/` — classic scripts in `js/` and a vendored `opencv.js` (the one unsplit project).
@@ -85,7 +85,6 @@ no image files, unless noted):
   `assets/`. No story text and no language model (both in git history).
 - `machine-imaginaire/` — generative pictures; `tile.js` draws its live card on the front page.
 - `marble-run/` — `levels.js`, `solve.js` (beam search that proves every level; Node only).
-- `reedwater/` — `world.js` (the seeded land and lake), `pieces.js` (the catalogue), `models.js`.
 - `the-garden-shed/` — `models.js`; her painted flowers (`assets/flowers/`) and people
   (`assets/people/`) are on the packets and in the dialogue.
 - `the-wizards-muddle/` — `content.js` (things and riddles), `bodies.js`, `kit.js` + `models.js` +
@@ -138,7 +137,7 @@ Either way:
   button or gesture; nothing may live only on hover (first tap shows, second tap does, as in
   Blackout and Hollowmarch); a wheel zoom needs a pinch. Size full-height things with
   `dvh` after a `vh` fallback. Games that move with keys show an on-screen pad under
-  `.has-touch` (Toy Racers, Wizz) or `any-pointer: coarse` (Hearthvale's walking stick).
+  `.has-touch` (Toy Racers, Wizz) or `any-pointer: coarse`.
 - A `.topbar` header with `<a class="home" href="../index.html">&larr;</a>`, an
   `<h1>`, any tabs/modes, a `.spacer`, then `.tiny` buttons (sound, How to play).
 - `style.css` defines its **own** `:root` palette — projects don't share the
@@ -224,7 +223,7 @@ the planner.
 Every folder is named after its game's display name, so the slug and the tile's `title`
 agree: `backing-band`, `blackout`, `christmas-card`, `creator-rooms`, `donut-works`, `glowbound`, `hearthvale`,
 `hollowmarch`, `image-studio`, `lantern-deep`, `machine-imaginaire`,
-`marble-run`, `neon-roll`, `photo-splats`, `pocket-express`, `reedwater`, `the-garden-shed`,
+`marble-run`, `neon-roll`, `photo-splats`, `pocket-express`, `the-garden-shed`,
 `the-wizards-muddle`, `toy-racers`, `willow-mere`, `wizz-delivery`. Name a new folder the same way.
 
 If a game is renamed, rename its folder, thumbnail and `test/` folder with it, and carry its

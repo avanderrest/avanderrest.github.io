@@ -1,163 +1,143 @@
-/* Hearthvale: the village itself, with no page access, so the tests run whole weeks of it in Node.
+/* Hearthvale: the village on the lake, with no page access, so the tests can run whole weeks of
+   it in Node. The map is world.js's — a lake that cuts the land in two, with two islands — and
+   the gameplay is the old Hearthvale's: mark out rooms round the lake, and the villagers carry the
+   logs and stone over, walking the shores and rowing the open water, to raise them.
 
-     const w = createHearthvale({ rnd, on })
-       rnd   the dice for the villagers' choices; w.seedDice(n) swaps in a seeded one. The
-             valley is always generated from its seed (w.newGame(seed)), which the URL carries.
-       on    on(event, data):
-               'sfx' name              a sound
-               'toast' text            a short line for the player
-               'notice' [lines]        the evening notice: what the village is short of
-               'layout'                rooms, walls or deco changed (the view rebuilds)
-               'nature'                a tree or rock changed
-               'save'                  a good moment to save (w.serialize())
+     const w = createHearthvale({ saved, rnd, on })
+       saved  a save from w.serialize() to open (the view keeps it as hearthvale-save-v2);
+              without one the sim starts a fresh village on seed 1 — call w.newGame(seed) for
+              any other place, because a seed is a place: the land comes from world.js, and
+              the save stores only what changes.
+       rnd    the dice for the villagers' choices; w.seedDice(n) swaps in a seeded one.
+       on     on(event, data):
+                'sfx' name        a sound
+                'toast' text      a short line for the player
+                'notice' [lines]  the evening notice: what the village is short of
+                'layout'          rooms, walls or deco changed (the view rebuilds)
+                'nature'          a tree, sapling or rock changed
+                'save'            a good moment to save (w.serialize())
 
-   The valley is GW x GH cells of CELL world units. Rooms snap onto cells; their walls run
-   along cell edges, with openings (arches) and windows kept per edge. Anything you lay out
-   starts as a site; villagers carry the logs and stone over from the barn and raise it.
-   People are placed by you, one to a free bed. Time is whatever step(dt) is given: dt in
-   real seconds, SEC_PER_HOUR of them to a village hour. */
+   Rooms, plots and walls run on the build grid, GW x GH cells of CELL units, exactly as
+   Hearthvale's did. Walking and rowing run on the fine grid the land itself is made of
+   (world.js's FW x FH cells of one unit) — the woods were drawn trunk by trunk, and people
+   walk between them. A fine cell is walked when it is land and clear, and rowed when it is
+   water: a route may cross the lake at ROW_SPEED against WALK_SPEED, so a doorway on the far
+   shore is reachable with no bridge at all. People are placed by you, one to a free bed.
+   Time is whatever step(dt) is given: dt in real seconds, SEC_PER_HOUR of them to a village
+   hour. Nobody is walked about — there is no walking stick — and the villagers row
+   themselves: a person on a water leg is afloat, and the view draws a skiff under them. */
 
 import {
-  CELL, GW, GH, WALL_T, DOOR_W, DIRS, GOODS, GOOD_KEYS, FOODS, ROOMS, PLOTS, PLOT_MIN, SINGLES, FURN,
-  FURN_KEYS, COMFORT_EACH, JOBS, JOB_KEYS, LOOKS, HAIR, SKIN, HAIRDOS, NAMES, FIXSIZE, FLAT,
+  CELL, GW, GH, DOOR_W, DIRS, GOODS, GOOD_KEYS, FOODS, ROOMS, PLOTS, PLOT_MIN, SINGLES, FURN,
+  FURN_KEYS, COMFORT_EACH, JOBS, JOB_KEYS, HAIR, SKIN, HAIRDOS, NAMES, FIXSIZE, FLAT,
   footprint, toWorld, turnSide, frontDoor, edgeKey, edgeCells, specOf,
 } from './pieces.js';
-import { mulberry32, streamFor, hash2, hashString } from '../lib/rng.js';
+import { createWorld, FW, FH } from './world.js';
+import { mulberry32, streamFor, hash2 } from '../lib/rng.js';
 
 // ---------- constants ----------
 export const SEC_PER_HOUR = 30;          // real seconds in a village hour: a day is about nine minutes
 export const NIGHT_SPEED = 8;            // the small hours go this much faster once everyone is abed
 export const WAKE = 6, WORK = 7.5, LUNCH = 12, BACK = 13, BUILD_END = 14, SUPPER = 18, BED = 22;
-const WALK_SPEED = 2.6, PATH_SPEED = 3.4, PLAYER_SPEED = 4.6;
+const WALK_SPEED = 4.4, PATH_SPEED = 5.6, ROW_SPEED = 6;   // units a real second, afoot and afloat
+const WALK_COST = 1 / WALK_SPEED, ROW_COST = 1 / ROW_SPEED, PATH_COST = 1 / PATH_SPEED;   // a fine cell
 const CARRY = 6;                         // what anyone carries at once
 const CART_STORE = 50;                   // what the cart holds of each good before there is a barn
 const START_STOCK = { logs: 34, stone: 14, grain: 30 };
-const SAPLING_HOURS = 48, STUMP_HOURS = 96, ROCK_STONE = 8;
-const TREE_REACH = 9, ROCK_REACH = 11, PLANT_REACH = 5, PLANT_TARGET = 14;
+const SAPLING_HOURS = 48, STUMP_HOURS = 96;
+const TREE_REACH = 36, ROCK_REACH = 44, PLANT_REACH = 20;   // fine units
+// Hearthvale's forester held off while the wood around the lodge held 14 trees in an 11x11
+// box of build cells (about 12%). This box is 41x41 fine cells, so the same reading of
+// "not into thick woods" is that share of the box here.
+const PLANT_TARGET = Math.round((14 / 121) * (PLANT_REACH * 2 + 1) ** 2);   // 195
+const MINER_STINT = 2;                   // what a miner takes from a rock of eight each stint
+const DEEP_WATER = 7;                    // water this far from any bank is the fisher's best water
 const HUNGRY_AFTER = 20;                 // hours without a meal before anyone is hungry (supper to lunch is 18)
 const TIDY_DECAY = 22;                   // a home's tidiness lost a day
 const CHAT_RANGE = 2.2;
-const RENOWN_STINT = 0.25;               // renown for each stint of work; a finished room is worth 2
 
 export const N = { NONE: 0, TREE: 1, SAPLING: 2, STUMP: 3, ROCK: 4 };
 
-export function createHearthvale({ rnd = Math.random, on = () => {} } = {}) {
+export function createHearthvale({ saved = null, rnd = Math.random, on = () => {} } = {}) {
   let dice = rnd;
   const emit = (e, d) => { try { on(e, d); } catch (err) { /* the page's problem, not the sim's */ } };
 
   // ---------- state ----------
-  const ground = new Uint8Array(GW * GH);       // 0 grass, 1 water
-  const nature = new Uint8Array(GW * GH);       // N.*
-  const hp = new Float32Array(GW * GH);         // a rock's stone left, a sapling's or stump's hours
-  const occ = new Int32Array(GW * GH);          // id of the piece on a cell (0: none)
-  const marks = new Set();                      // trees and rocks marked for clearing
+  const GREEN = { x: 0, z: 0 };                 // the cart's build cell, from world.js
+  const nature = new Uint8Array(FW * FH);       // N.* per fine cell
+  const hp = new Float32Array(FW * FH);         // a stump's hours rotting, a sapling's hours growing
+  const occ = new Int32Array(GW * GH);          // id of the piece on a build cell (0: none)
+  const marks = new Set();                      // fine cells of trees and rocks marked for clearing
   const edges = new Map();                      // edgeKey -> 'arch' | 'window'
+  const trees = [], rocks = [];                 // what stands: world's woods and boulders, less what is gone
+  const atTree = new Map(), atRock = new Map(); // fine cell index -> what stands there
   const P = [];                                 // every piece: rooms, plots, singles, the cart
   const V = [];                                 // the villagers
   const S = {
-    seed: 1, day: 1, hour: 8, renown: 0, stock: {}, nextId: 1,
-    walker: 0,                                  // the villager you are walking as (0: none)
-    layoutV: 0, natureV: 0, warp: 1, notice: null, lastNotice: 0,
+    seed: 1, day: 1, hour: 8, stock: {}, nextId: 1,
+    layoutV: 0, natureV: 0, warp: 1, notice: null, lastNotice: 0, lost: 0, lostWhy: [], fullWarned: 0,
   };
-  let byId = new Map(), houseOf = new Map(), colliders = null, dirty = true;
+  let world = null;
+  let byId = new Map(), houseOf = new Map(), dirty = true;
 
+  // fine grid: the land itself, one unit to a cell
+  const fin = (x, z) => x >= 0 && z >= 0 && x < FW && z < FH;
+  const fi = (x, z) => z * FW + x;
+  const fcellOf = (wx, wz) => ({ x: Math.floor(wx), z: Math.floor(wz) });
+  const fcentre = (x, z) => ({ x: x + 0.5, z: z + 0.5 });
+  // build grid: rooms and walls
   const idx = (x, z) => z * GW + x;
   const inside = (x, z) => x >= 0 && z >= 0 && x < GW && z < GH;
   const cellOf = (wx, wz) => ({ x: Math.floor(wx / CELL), z: Math.floor(wz / CELL) });
   const centre = (x, z) => ({ x: (x + 0.5) * CELL, z: (z + 0.5) * CELL });
+  const cellFines = (bx, bz) => {
+    const out = [];
+    for (let dz = 0; dz < 4; dz++) for (let dx = 0; dx < 4; dx++) out.push(fi(bx * 4 + dx, bz * 4 + dz));
+    return out;
+  };
   const piece = (id) => byId.get(id) || null;
   const pieceAt = (x, z) => (inside(x, z) && occ[idx(x, z)] ? piece(occ[idx(x, z)]) : null);
+  const pieceFine = (fx, fz) => pieceAt(fx >> 2, fz >> 2);
   const isRoom = (p) => !!(p && ROOMS[p.t]);
   const roomAt = (x, z) => { const p = pieceAt(x, z); return isRoom(p) && p.built ? p : null; };
   const anyRoomAt = (x, z) => { const p = pieceAt(x, z); return isRoom(p) ? p : null; };
   const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
-  const GREEN = { x: Math.floor(GW * 0.32), z: Math.floor(GH * 0.5) };
 
-  // ---------- the valley ----------
-  // Value noise from hash2 on a lattice, so the woods come in clumps.
-  function vnoise(x, z, scale, k) {
-    const fx = x / scale, fz = z / scale, ix = Math.floor(fx), iz = Math.floor(fz), tx = fx - ix, tz = fz - iz;
-    const s = (t) => t * t * (3 - 2 * t);
-    const a = hash2(ix, iz, k), b = hash2(ix + 1, iz, k), c = hash2(ix, iz + 1, k), d = hash2(ix + 1, iz + 1, k);
-    return (a + (b - a) * s(tx)) + ((c + (d - c) * s(tx)) - (a + (b - a) * s(tx))) * s(tz);
+  // ---------- the woods and the boulders ----------
+  // World.js laid them on fine cells, one thing to a cell; the sim keeps what still stands.
+  // A tree or rock blocks its own fine cell to walking, and a build cell takes a room only
+  // when none of its sixteen fine cells holds one — mark it with Remove and the woodcutter
+  // or miner clears it, one trunk or two stone to a stint.
+  function addTree(t) {
+    t.f = fi(Math.floor(t.x), Math.floor(t.z));
+    trees.push(t);
+    const list = atTree.get(t.f) || [];
+    if (!list.length) atTree.set(t.f, list);
+    list.push(t);
+    nature[t.f] = N.TREE;
   }
-  function genValley(seed) {
-    const r = streamFor(seed, 'valley');
-    const k1 = hashString(seed + '|trees') & 0xffff, k2 = hashString(seed + '|rocks') & 0xffff;
-    ground.fill(0); nature.fill(0); hp.fill(0); marks.clear();
-    // the river winds down the valley, two cells wide, east of the green
-    let rx = Math.floor(GW * 0.68 + r() * 6 - 3);
-    const riverX = [];
-    for (let z = 0; z < GH; z++) {
-      if (z > 0 && r() < 0.42) rx += r() < 0.5 ? -1 : 1;
-      rx = Math.max(Math.floor(GW * 0.55), Math.min(GW - 4, rx));
-      riverX.push(rx);
-      ground[idx(rx, z)] = 1; ground[idx(rx + 1, z)] = 1;
-      if (z > 0 && riverX[z - 1] !== rx) ground[idx(riverX[z - 1], z)] = 1;   // no diagonal leaks
-    }
-    for (let z = 0; z < GH; z++) for (let x = 0; x < GW; x++) {
-      const i = idx(x, z);
-      if (ground[i]) continue;
-      const dg = Math.hypot(x - GREEN.x, z - GREEN.z);
-      if (dg < 5.5) continue;
-      const t = vnoise(x, z, 5, k1) * 0.75 + vnoise(x, z, 2, k1 + 7) * 0.25;
-      const q = vnoise(x, z, 4, k2) * 0.8 + vnoise(x, z, 1.5, k2 + 3) * 0.2;
-      if (q > 0.7 || r() < 0.008) { nature[i] = N.ROCK; hp[i] = ROCK_STONE; }
-      else if (t > 0.56 || r() < 0.03) nature[i] = N.TREE;
-    }
-    // make sure there is wood and stone within reach of the green
-    const ring = (lo, hi, kind, want) => {
-      let have = 0;
-      for (let z = 0; z < GH; z++) for (let x = 0; x < GW; x++) {
-        const d = Math.hypot(x - GREEN.x, z - GREEN.z);
-        if (d >= lo && d <= hi && nature[idx(x, z)] === kind) have++;
-      }
-      for (let tries = 0; have < want && tries < 4000; tries++) {
-        const a = r() * Math.PI * 2, d = lo + r() * (hi - lo);
-        const x = Math.round(GREEN.x + Math.cos(a) * d), z = Math.round(GREEN.z + Math.sin(a) * d);
-        if (!inside(x, z) || ground[idx(x, z)] || nature[idx(x, z)]) continue;
-        nature[idx(x, z)] = kind; if (kind === N.ROCK) hp[idx(x, z)] = ROCK_STONE; have++;
-      }
-    };
-    ring(6, 10, N.TREE, 18);
-    ring(6, 12, N.ROCK, 6);
-    return riverX;
+  function addRock(r) {
+    r.f = fi(Math.floor(r.x), Math.floor(r.z));
+    rocks.push(r);
+    const list = atRock.get(r.f) || [];
+    if (!list.length) atRock.set(r.f, list);
+    list.push(r);
+    if (nature[r.f] === N.NONE) nature[r.f] = N.ROCK;
   }
-
-  // ---------- pieces, the occupancy grid and households ----------
-  function reindex() {
-    byId = new Map(P.map((p) => [p.id, p]));
-    occ.fill(0);
-    for (const p of P) for (const c of cellsOf(p)) if (inside(c.x, c.z)) occ[idx(c.x, c.z)] = p.id;
-    // households: home rooms joined by arches
-    houseOf = new Map();
-    let hid = 0;
-    for (const p of P) {
-      if (!isRoom(p) || ROOMS[p.t].kind !== 'home' || houseOf.has(p.id)) continue;
-      hid++;
-      const q = [p];
-      houseOf.set(p.id, hid);
-      while (q.length) {
-        const a = q.pop();
-        for (const c of cellsOf(a)) for (let s = 0; s < 4; s++) {
-          const nx = c.x + DIRS[s][0], nz = c.z + DIRS[s][1];
-          const b = anyRoomAt(nx, nz);
-          if (!b || b === a || houseOf.has(b.id) || ROOMS[b.t].kind !== 'home') continue;
-          if (edges.get(edgeKey(c.x, c.z, s)) !== 'arch') continue;
-          houseOf.set(b.id, hid); q.push(b);
-        }
+  // The villagers cleared the green: no trees or rocks by the cart, so the village can start.
+  function clearGreen() {
+    for (let bz = GREEN.z - 1; bz <= GREEN.z + 1; bz++) for (let bx = GREEN.x - 1; bx <= GREEN.x + 1; bx++) {
+      if (!inside(bx, bz)) continue;
+      for (const i of cellFines(bx, bz)) {
+        for (const t of atTree.get(i) || []) trees.splice(trees.indexOf(t), 1);
+        atTree.delete(i);
+        for (const r of atRock.get(i) || []) rocks.splice(rocks.indexOf(r), 1);
+        atRock.delete(i);
+        if (nature[i] === N.TREE || nature[i] === N.ROCK) { nature[i] = N.NONE; hp[i] = 0; }
       }
     }
-    colliders = null;
-    dirty = true;
   }
-  function cellsOf(p) {
-    if (ROOMS[p.t]) return footprint(p.t, p.x, p.z, p.r);
-    if (PLOTS[p.t]) { const out = []; for (let dz = 0; dz < p.h; dz++) for (let dx = 0; dx < p.w; dx++) out.push({ x: p.x + dx, z: p.z + dz }); return out; }
-    return [{ x: p.x, z: p.z }];
-  }
-  const household = (p) => (p ? houseOf.get(p.id) || 0 : 0);
-  const homeRooms = (hid) => (hid ? P.filter((q) => houseOf.get(q.id) === hid) : []);
+  const nearestOf = (list, at) => list.reduce((b, q) => (dist(q, at) < dist(b, at) ? q : b), list[0]);
 
   // ---------- stock ----------
   // Storage is per good: the cart holds CART_STORE of each, every barn ROOMS.barn.store more,
@@ -190,11 +170,48 @@ export function createHearthvale({ rnd = Math.random, on = () => {} } = {}) {
     return best;
   }
 
-  // ---------- walkability and walls ----------
-  function walkable(x, z) {
-    if (!inside(x, z)) return false;
-    const i = idx(x, z), p = occ[i] ? piece(occ[i]) : null;
-    if (ground[i] === 1 && !(p && p.t === 'bridge')) return false;
+  // ---------- pieces, the occupancy grid and households ----------
+  function reindex() {
+    byId = new Map(P.map((p) => [p.id, p]));
+    occ.fill(0);
+    for (const p of P) for (const c of cellsOf(p)) if (inside(c.x, c.z)) occ[idx(c.x, c.z)] = p.id;
+    // households: home rooms joined by arches
+    houseOf = new Map();
+    let hid = 0;
+    for (const p of P) {
+      if (!isRoom(p) || ROOMS[p.t].kind !== 'home' || houseOf.has(p.id)) continue;
+      hid++;
+      const q = [p];
+      houseOf.set(p.id, hid);
+      while (q.length) {
+        const a = q.pop();
+        for (const c of cellsOf(a)) for (let s = 0; s < 4; s++) {
+          const nx = c.x + DIRS[s][0], nz = c.z + DIRS[s][1];
+          const b = anyRoomAt(nx, nz);
+          if (!b || b === a || houseOf.has(b.id) || ROOMS[b.t].kind !== 'home') continue;
+          if (edges.get(edgeKey(c.x, c.z, s)) !== 'arch') continue;
+          houseOf.set(b.id, hid); q.push(b);
+        }
+      }
+    }
+    dirty = true;
+  }
+  function cellsOf(p) {
+    if (ROOMS[p.t]) return footprint(p.t, p.x, p.z, p.r);
+    if (PLOTS[p.t]) { const out = []; for (let dz = 0; dz < p.h; dz++) for (let dx = 0; dx < p.w; dx++) out.push({ x: p.x + dx, z: p.z + dz }); return out; }
+    return [{ x: p.x, z: p.z }];
+  }
+  const household = (p) => (p ? houseOf.get(p.id) || 0 : 0);
+  const homeRooms = (hid) => (hid ? P.filter((q) => houseOf.get(q.id) === hid) : []);
+
+  // ---------- walking, rowing and walls ----------
+  // A fine cell is walked when it is land, clear of trees and rocks, and not under something
+  // solid; it is rowed when it is water. A bridge lies on the water and is walked dry-shod.
+  function walkable(fx, fz) {
+    if (!fin(fx, fz)) return false;
+    const i = fi(fx, fz), p = pieceFine(fx, fz);
+    if (p && p.t === 'bridge') return true;
+    if (world.landFine[i] !== 1) return false;
     if (nature[i] === N.TREE || nature[i] === N.ROCK) return false;
     if (!p) return true;
     if (p.t === 'cart') return false;
@@ -203,6 +220,15 @@ export function createHearthvale({ rnd = Math.random, on = () => {} } = {}) {
     if (s && s.blocks) return false;
     return true;
   }
+  const rowable = (fx, fz) => {
+    if (!fin(fx, fz) || world.landFine[fi(fx, fz)] === 1) return false;
+    const p = pieceFine(fx, fz);
+    return !(p && p.t === 'bridge');
+  };
+  const passable = (fx, fz) => walkable(fx, fz) || rowable(fx, fz);
+  // how the cell under a point is crossed: walked (on the land or a bridge) or rowed
+  const legMode = (fx, fz) => (walkable(fx, fz) ? 'walk' : rowable(fx, fz) ? 'row' : null);
+  const onPath = (fx, fz) => { const p = pieceFine(fx, fz); return !!(p && (p.t === 'path' || p.t === 'bridge')); };
   // a wall stands on an edge when a built room is on one side and not the same room on the other
   function wallOn(x, z, side) {
     const a = roomAt(x, z), b = roomAt(x + DIRS[side][0], z + DIRS[side][1]);
@@ -212,47 +238,57 @@ export function createHearthvale({ rnd = Math.random, on = () => {} } = {}) {
     if (!wallOn(x, z, side)) return true;
     return edges.get(edgeKey(x, z, side)) === 'arch';
   }
-  // Which cells can be walked to from the cart, cached until the layout or the trees change.
+  // Can a walker pass between two fine cells? Only a wall on the build-cell edge between
+  // them says no, and then only when no arch opens it.
+  function fineOpen(fx, fz, nfx, nfz) {
+    const bx = fx >> 2, bz = fz >> 2, nx = nfx >> 2, nz = nfz >> 2;
+    if (bx === nx && bz === nz) return true;
+    const side = nx > bx ? 1 : nx < bx ? 3 : nz > bz ? 2 : 0;
+    return edgeOpen(bx, bz, side);
+  }
+  // Which fine cells can be reached from the cart, cached until the layout or the woods
+  // change. Water counts: the reach test rows, so a doorway on the far shore is reachable
+  // with no bridge at all.
   let reachKey = '', reachGrid = null;
   function reach() {
     const key = S.layoutV + ':' + S.natureV;
     if (reachKey === key && reachGrid) return reachGrid;
     reachKey = key;
-    reachGrid = new Uint8Array(GW * GH);
+    reachGrid = new Uint8Array(FW * FH);
     const cart = P.find((p) => p.t === 'cart');
-    const start = cart ? cellOf(storePoint(cart).x, storePoint(cart).z) : GREEN;
+    const start = cart ? fcellOf(storePoint(cart).x, storePoint(cart).z) : { ...GREEN };
     const q = [start];
-    if (inside(start.x, start.z)) reachGrid[idx(start.x, start.z)] = 1;
+    if (fin(start.x, start.z)) reachGrid[fi(start.x, start.z)] = 1;
     while (q.length) {
       const c = q.pop();
       for (let s = 0; s < 4; s++) {
         const nx = c.x + DIRS[s][0], nz = c.z + DIRS[s][1];
-        if (!inside(nx, nz) || reachGrid[idx(nx, nz)] || !walkable(nx, nz) || nature[idx(nx, nz)] === N.SAPLING || !edgeOpen(c.x, c.z, s)) continue;
-        reachGrid[idx(nx, nz)] = 1; q.push({ x: nx, z: nz });
+        if (!fin(nx, nz) || reachGrid[fi(nx, nz)] || !passable(nx, nz) || nature[fi(nx, nz)] === N.SAPLING || !fineOpen(c.x, c.z, nx, nz)) continue;
+        reachGrid[fi(nx, nz)] = 1; q.push({ x: nx, z: nz });
       }
     }
     return reachGrid;
   }
-  // The cells reachable from the cart if `solid` cells (a set of indices) were blocked too:
-  // a tree about to be planted, or the room about to be built (its own floor will be walled).
+  // The fine cells reachable from the cart if `solid` cells (a set of indices) were blocked
+  // too: a tree about to be planted, or the room about to be built (its own floor walled).
   function floodWithout(solid) {
-    const g = new Uint8Array(GW * GH);
+    const g = new Uint8Array(FW * FH);
     const cart = P.find((p) => p.t === 'cart');
-    const start = cart ? cellOf(storePoint(cart).x, storePoint(cart).z) : GREEN;
-    if (!inside(start.x, start.z)) return { g, n: 0 };
-    const q = [start]; g[idx(start.x, start.z)] = 1;
+    const start = cart ? fcellOf(storePoint(cart).x, storePoint(cart).z) : { ...GREEN };
+    if (!fin(start.x, start.z)) return { g, n: 0 };
+    const q = [start]; g[fi(start.x, start.z)] = 1;
     let n = 1;
     while (q.length) {
       const c = q.pop();
       for (let s = 0; s < 4; s++) {
         const nx = c.x + DIRS[s][0], nz = c.z + DIRS[s][1];
-        if (!inside(nx, nz) || g[idx(nx, nz)] || solid.has(idx(nx, nz)) || !walkable(nx, nz) || nature[idx(nx, nz)] === N.SAPLING || !edgeOpen(c.x, c.z, s)) continue;
-        g[idx(nx, nz)] = 1; n++; q.push({ x: nx, z: nz });
+        if (!fin(nx, nz) || g[fi(nx, nz)] || solid.has(fi(nx, nz)) || !passable(nx, nz) || nature[fi(nx, nz)] === N.SAPLING || !fineOpen(c.x, c.z, nx, nz)) continue;
+        g[fi(nx, nz)] = 1; n++; q.push({ x: nx, z: nz });
       }
     }
     return { g, n };
   }
-  // the cell outside every doorway that leads out of a room
+  // the build cell outside every doorway that leads out of a room
   function doorways() {
     const out = [];
     for (const [key, kind] of edges) {
@@ -264,18 +300,22 @@ export function createHearthvale({ rnd = Math.random, on = () => {} } = {}) {
     }
     return out;
   }
-  const reachCountWithout = (bx, bz) => floodWithout(new Set([idx(bx, bz)])).n;
-  const reachable = (x, z) => inside(x, z) && reach()[idx(x, z)] === 1;
-  // a cell you can stand beside (or on), from the cart
-  const besideReach = (x, z) => reachable(x, z) || [0, 1, 2, 3].some((s) => reachable(x + DIRS[s][0], z + DIRS[s][1]));
-  const onPath = (x, z) => { const p = pieceAt(x, z); return !!(p && (p.t === 'path' || p.t === 'bridge')); };
+  const reachCountWithout = (fx, fz) => floodWithout(new Set([fi(fx, fz)])).n;
+  const reachable = (fx, fz) => fin(fx, fz) && reach()[fi(fx, fz)] === 1;
+  // any fine cell of a build cell reachable from the cart (rowing counts)
+  const reachCell = (bx, bz) => inside(bx, bz) && cellFines(bx, bz).some((i) => reach()[i] === 1);
+  // a build cell you can stand beside (or row to, or on), from the cart
+  const besideReach = (bx, bz) => reachCell(bx, bz) || [0, 1, 2, 3].some((s) => reachCell(bx + DIRS[s][0], bz + DIRS[s][1]));
 
-  // A* over cells: four ways everywhere, diagonals only out in the open.
-  const gScore = new Float32Array(GW * GH), came = new Int32Array(GW * GH), seen = new Int32Array(GW * GH);
+  // A* over the fine grid: four ways everywhere, walking diagonals only out in the open.
+  // A land cell costs a walk, a water cell a row — cheaper, at 6 against 4.4 — and a path
+  // cell less still.
+  const gScore = new Float64Array(FW * FH), came = new Int32Array(FW * FH), seen = new Int32Array(FW * FH);
   let stamp = 0;
+  const legCost = (fx, fz) => (rowable(fx, fz) ? ROW_COST : onPath(fx, fz) ? PATH_COST : WALK_COST);
   function findPath(sx, sz, goals) {
-    if (!inside(sx, sz)) return null;
-    const goalSet = new Set(goals.map((g) => idx(g.x, g.z)));
+    if (!fin(sx, sz)) return null;
+    const goalSet = new Set(goals.map((g) => fi(g.x, g.z)));
     if (!goalSet.size) return null;
     stamp++;
     const heap = [], hf = [];
@@ -301,67 +341,68 @@ export function createHearthvale({ rnd = Math.random, on = () => {} } = {}) {
       return top;
     };
     const gl = goals.map((g) => [g.x, g.z]);
-    const hEst = (x, z) => { let b = Infinity; for (const [gx, gz] of gl) { const d = Math.max(Math.abs(gx - x), Math.abs(gz - z)) * 0.6; if (d < b) b = d; } return b; };
-    const s0 = idx(sx, sz);
+    // the least a step can cost is a rowed one: the heuristic may promise that much
+    const hEst = (x, z) => { let b = Infinity; for (const [gx, gz] of gl) { const d = Math.max(Math.abs(gx - x), Math.abs(gz - z)) * ROW_COST; if (d < b) b = d; } return b; };
+    const s0 = fi(sx, sz);
     seen[s0] = stamp; gScore[s0] = 0; came[s0] = -1;
     push(s0, hEst(sx, sz));
     let found = -1, guard = 0;
-    while (heap.length && guard++ < 20000) {
+    while (heap.length && guard++ < 80000) {
       const n = pop();
       if (goalSet.has(n)) { found = n; break; }
-      const x = n % GW, z = (n / GW) | 0, g0 = gScore[n];
-      const open = roomAt(x, z) == null;
+      const x = n % FW, z = (n / FW) | 0, g0 = gScore[n];
+      const open = anyRoomAt(x >> 2, z >> 2) == null;
       for (let s = 0; s < 4; s++) {
         const nx = x + DIRS[s][0], nz = z + DIRS[s][1];
-        if (!inside(nx, nz)) continue;
-        const m = idx(nx, nz);
-        if (!walkable(nx, nz) && !goalSet.has(m)) continue;
-        if (!edgeOpen(x, z, s)) continue;
-        const g = g0 + (onPath(nx, nz) ? 0.6 : 1);
+        if (!fin(nx, nz)) continue;
+        const m = fi(nx, nz);
+        if (!passable(nx, nz) && !goalSet.has(m)) continue;
+        if (!fineOpen(x, z, nx, nz)) continue;
+        const g = g0 + legCost(nx, nz);
         if (seen[m] !== stamp || g < gScore[m]) { seen[m] = stamp; gScore[m] = g; came[m] = n; push(m, g + hEst(nx, nz)); }
       }
       if (!open) continue;
       for (const [dx, dz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
         const nx = x + dx, nz = z + dz;
-        if (!inside(nx, nz) || !walkable(nx, nz) || !walkable(x + dx, z) || !walkable(x, z + dz)) continue;
-        if (roomAt(nx, nz) || roomAt(x + dx, z) || roomAt(x, z + dz)) continue;
-        const m = idx(nx, nz);
-        const g = g0 + (onPath(nx, nz) ? 0.85 : 1.414);
+        if (!fin(nx, nz) || !walkable(nx, nz) || !walkable(x + dx, z) || !walkable(x, z + dz)) continue;
+        if (anyRoomAt((nx >> 2), nz >> 2) || anyRoomAt((x + dx) >> 2, z >> 2) || anyRoomAt(x >> 2, (z + dz) >> 2)) continue;
+        const m = fi(nx, nz);
+        const g = g0 + 1.414 * (onPath(nx, nz) ? PATH_COST : WALK_COST);
         if (seen[m] !== stamp || g < gScore[m]) { seen[m] = stamp; gScore[m] = g; came[m] = n; push(m, g + hEst(nx, nz)); }
       }
     }
     if (found < 0) return null;
     const out = [];
-    for (let n = found; n !== -1; n = came[n]) out.push({ x: n % GW, z: (n / GW) | 0 });
+    for (let n = found; n !== -1; n = came[n]) out.push({ x: n % FW, z: (n / FW) | 0 });
     return out.reverse();
   }
-  // Set a villager walking to a point. Returns false if there is no way there.
+  // Set a villager making for a point (rowing across any water on the way). False if no way there.
   function route(v, pt, near = false) {
-    const a = cellOf(v.x, v.z), b = cellOf(pt.x, pt.z);
+    const a = fcellOf(v.x, v.z), b = fcellOf(pt.x, pt.z);
     let goals = [b];
-    if (near || !walkable(b.x, b.z)) {
-      // stand beside it: any open neighbour that can step onto/next to it
+    if (near || !passable(b.x, b.z)) {
+      // stand beside it: any open neighbour that can step or row onto/next to it
       goals = [];
       for (let s = 0; s < 4; s++) {
         const nx = b.x + DIRS[s][0], nz = b.z + DIRS[s][1];
-        if (walkable(nx, nz) && edgeOpen(nx, nz, (s + 2) & 3)) goals.push({ x: nx, z: nz });
+        if (passable(nx, nz) && fineOpen(nx, nz, b.x, b.z)) goals.push({ x: nx, z: nz });
       }
-      if (walkable(b.x, b.z)) goals.push(b);
+      if (passable(b.x, b.z)) goals.push(b);
       if (!goals.length) return false;
     }
     if (a.x === b.x && a.z === b.z && !near) { v.way = [pt]; return true; }
-    const path = findPath(Math.max(0, Math.min(GW - 1, a.x)), Math.max(0, Math.min(GH - 1, a.z)), goals);
+    const path = findPath(Math.max(0, Math.min(FW - 1, a.x)), Math.max(0, Math.min(FH - 1, a.z)), goals);
     if (!path) return false;
-    const way = path.map((c) => centre(c.x, c.z));
+    const way = path.map((c) => fcentre(c.x, c.z));
     const end = path[path.length - 1];
     if (!near || (end.x === b.x && end.z === b.z)) way.push(pt);
     else {
       // stop at the side of the goal cell, facing it
-      const c = centre(end.x, end.z), t = centre(b.x, b.z);
+      const c = fcentre(end.x, end.z), t = fcentre(b.x, b.z);
       way.push({ x: c.x + (t.x - c.x) * 0.3, z: c.z + (t.z - c.z) * 0.3 });
     }
     v.way = way;
-    v.lookAt = near ? centre(b.x, b.z) : null;
+    v.lookAt = near ? fcentre(b.x, b.z) : null;
     return true;
   }
 
@@ -409,116 +450,44 @@ export function createHearthvale({ rnd = Math.random, on = () => {} } = {}) {
     return out;
   }
 
-  // ---------- colliders (for walking as someone) ----------
-  function buildColliders() {
-    const boxes = [];
-    const seenEdge = new Set();
-    for (const p of P) {
-      if (isRoom(p) && p.built) {
-        for (const c of cellsOf(p)) for (let s = 0; s < 4; s++) {
-          if (!wallOn(c.x, c.z, s)) continue;
-          const key = edgeKey(c.x, c.z, s);
-          if (seenEdge.has(key)) continue;
-          seenEdge.add(key);
-          const { mid, vert } = edgeCells(key);
-          const open = edges.get(key) === 'arch';
-          const half = CELL / 2, t = WALL_T / 2 + 0.02;
-          const segs = open ? [[-half, -DOOR_W / 2], [DOOR_W / 2, half]] : [[-half, half]];
-          for (const [a, b] of segs) {
-            if (vert) boxes.push({ x0: mid.x - t, x1: mid.x + t, z0: mid.z + a, z1: mid.z + b });
-            else boxes.push({ x0: mid.x + a, x1: mid.x + b, z0: mid.z - t, z1: mid.z + t });
-          }
-        }
-        for (const f of fixtures(p)) if (!FLAT.has(f.k)) boxes.push({ x0: f.x - f.sx / 2, x1: f.x + f.sx / 2, z0: f.z - f.sz / 2, z1: f.z + f.sz / 2, fix: f });
-      }
-    }
-    for (let z = 0; z < GH; z++) for (let x = 0; x < GW; x++) {
-      const i = idx(x, z), p = occ[i] ? piece(occ[i]) : null;
-      const c = centre(x, z);
-      if (ground[i] === 1 && !(p && p.t === 'bridge')) boxes.push({ x0: x * CELL, x1: (x + 1) * CELL, z0: z * CELL, z1: (z + 1) * CELL });
-      else if (nature[i] === N.TREE) boxes.push({ circle: true, x: c.x, z: c.z, r: 0.55 });
-      else if (nature[i] === N.ROCK) boxes.push({ circle: true, x: c.x, z: c.z, r: 1.3 });
-      else if (p && (p.t === 'cart' || (p.t === 'well' && p.built))) boxes.push({ circle: true, x: c.x, z: c.z, r: p.t === 'cart' ? 1.5 : 1.0 });
-      else if (p && (p.t === 'lamp')) boxes.push({ circle: true, x: c.x, z: c.z, r: 0.3 });
-      else if (p && p.t === 'fence') boxes.push({ x0: c.x - 1.9, x1: c.x + 1.9, z0: c.z - 0.15, z1: c.z + 0.15 });
-    }
-    // bucket them by cell for quick lookups
-    const grid = new Map();
-    const put = (b, x0, z0, x1, z1) => {
-      for (let z = Math.floor(z0 / CELL); z <= Math.floor(z1 / CELL); z++) for (let x = Math.floor(x0 / CELL); x <= Math.floor(x1 / CELL); x++) {
-        const k = x + ',' + z; if (!grid.has(k)) grid.set(k, []); grid.get(k).push(b);
-      }
-    };
-    for (const b of boxes) b.circle ? put(b, b.x - b.r, b.z - b.r, b.x + b.r, b.z + b.r) : put(b, b.x0, b.z0, b.x1, b.z1);
-    colliders = grid;
-  }
-  function collide(pos, r = 0.35) {
-    if (!colliders) buildColliders();
-    for (let pass = 0; pass < 3; pass++) {
-      const cx = Math.floor(pos.x / CELL), cz = Math.floor(pos.z / CELL);
-      const seenB = new Set();
-      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
-        for (const b of colliders.get((cx + dx) + ',' + (cz + dz)) || []) {
-          if (seenB.has(b)) continue; seenB.add(b);
-          if (b.circle) {
-            const ddx = pos.x - b.x, ddz = pos.z - b.z, d = Math.hypot(ddx, ddz), m = b.r + r;
-            if (d < m && d > 1e-6) { pos.x = b.x + ddx / d * m; pos.z = b.z + ddz / d * m; }
-          } else {
-            const qx = Math.max(b.x0, Math.min(pos.x, b.x1)), qz = Math.max(b.z0, Math.min(pos.z, b.z1));
-            const ddx = pos.x - qx, ddz = pos.z - qz, d = Math.hypot(ddx, ddz);
-            if (d < r) {
-              if (d > 1e-6) { pos.x = qx + ddx / d * r; pos.z = qz + ddz / d * r; }
-              else {
-                // the centre is inside the box: push out the shortest way
-                const opts = [[b.x0 - r - pos.x, 0], [b.x1 + r - pos.x, 0], [0, b.z0 - r - pos.z], [0, b.z1 + r - pos.z]];
-                opts.sort((a, c) => Math.abs(a[0] + a[1]) - Math.abs(c[0] + c[1]));
-                pos.x += opts[0][0]; pos.z += opts[0][1];
-              }
-            }
-          }
-        }
-      }
-    }
-    pos.x = Math.max(0.4, Math.min(GW * CELL - 0.4, pos.x));
-    pos.z = Math.max(0.4, Math.min(GH * CELL - 0.4, pos.z));
-    return pos;
-  }
-
   // ---------- laying things out ----------
-  const unlocked = (t) => { const s = specOf(t); return !!s && (S.renown >= (s.star || 0)); };
-  const freeCell = (x, z, { stumpOk = true } = {}) => {
-    if (!inside(x, z)) return 'Off the edge of the valley';
-    const i = idx(x, z);
-    if (occ[i]) return 'Something is already there';
-    if (ground[i] === 1) return 'That is the river';
-    const n = nature[i];
-    if (n === N.TREE) return 'A tree is in the way: mark it with Remove and a woodcutter will fell it';
-    if (n === N.ROCK) return 'A rock is in the way: mark it with Remove and a miner will break it up';
-    if (n === N.STUMP && !stumpOk) return 'A stump is in the way';
+  const unlocked = () => true;   // no renown: every room is open from the start
+  const freeCell = (bx, bz, { stumpOk = true } = {}) => {
+    if (!inside(bx, bz)) return 'Off the edge of the map';
+    if (occ[idx(bx, bz)]) return 'Something is already there';
+    if (!world.cellLand(bx, bz)) return 'That is the lake';
+    let tree = false, rock = false, stump = false;
+    for (const i of cellFines(bx, bz)) {
+      const n = nature[i];
+      if (n === N.TREE) tree = true; else if (n === N.ROCK) rock = true; else if (n === N.STUMP) stump = true;
+    }
+    if (tree) return 'A tree is in the way: mark it with Remove and a woodcutter will fell it';
+    if (rock) return 'A rock is in the way: mark it with Remove and a miner will break it up';
+    if (stump && !stumpOk) return 'A stump is in the way';
     return '';
   };
-  // Can room/single t go at (x, z) turned r? { ok, why, cells, door, loose }
+  // Can room/single t go at build cell (x, z) turned r? { ok, why, cells, door, loose }
   function fits(t, x, z, r = 0) {
     const s = specOf(t);
     if (!s) return { ok: false, why: 'Unknown piece', cells: [] };
     if (PLOTS[t]) return { ok: false, why: 'Drag out a plot', cells: [] };
-    if (!unlocked(t)) return { ok: false, why: `Needs ${s.star} renown`, cells: footprint(t, x, z, r) };
     const cells = footprint(t, x, z, r);
     if (t === 'bridge') {
       const c = cells[0];
-      if (!inside(c.x, c.z) || ground[idx(c.x, c.z)] !== 1) return { ok: false, why: 'A bridge goes on the river', cells };
+      if (!inside(c.x, c.z) || world.cellLand(c.x, c.z)) return { ok: false, why: 'A bridge goes on the water', cells };
       if (occ[idx(c.x, c.z)]) return { ok: false, why: 'There is a bridge there already', cells };
       return { ok: true, why: '', cells };
     }
     for (const c of cells) { const why = freeCell(c.x, c.z); if (why) return { ok: false, why, cells }; }
     // refuse anything that would shut a doorway (or the cart) off from the village
-    if (ROOMS[t] || (s.blocks)) {
-      const solid = new Set(cells.map((c) => idx(c.x, c.z)));
+    if (ROOMS[t] || s.blocks) {
+      const solid = new Set(cells.flatMap((c) => cellFines(c.x, c.z)));
+      const inSolid = (bx, bz) => cellFines(bx, bz).some((i) => solid.has(i));
       const after = floodWithout(solid).g;
       for (const d of doorways()) {
         // a room laid on a doorstep is fine (the doorway now opens into it); anything else is not
-        if (solid.has(idx(d.x, d.z))) { if (ROOMS[t]) continue; return { ok: false, why: `That would block the ${specOf(d.room.t).name.toLowerCase()}'s doorway`, cells }; }
-        if (!reachable(d.x, d.z) || after[idx(d.x, d.z)]) continue;
+        if (inSolid(d.x, d.z)) { if (ROOMS[t]) continue; return { ok: false, why: `That would block the ${specOf(d.room.t).name.toLowerCase()}'s doorway`, cells }; }
+        if (!reachCell(d.x, d.z) || cellFines(d.x, d.z).some((i) => after[i])) continue;
         return { ok: false, why: `That would shut in the ${specOf(d.room.t).name.toLowerCase()}'s doorway`, cells };
       }
     }
@@ -527,13 +496,18 @@ export function createHearthvale({ rnd = Math.random, on = () => {} } = {}) {
       door = frontDoor(t, x, z, r);
       const ox = door.x + DIRS[door.side][0], oz = door.z + DIRS[door.side][1];
       // judged with the room's own cells solid, since its walls will stand there
-      loose = !inside(ox, oz) || (!anyRoomAt(ox, oz) && !floodWithout(new Set(cells.map((c) => idx(c.x, c.z)))).g[idx(ox, oz)]);
+      loose = !inside(ox, oz) || (!anyRoomAt(ox, oz) && !cellFines(ox, oz).some((i) => floodWithout(new Set(cells.flatMap((c) => cellFines(c.x, c.z)))).g[i]));
     } else if (!cells.some((c) => besideReach(c.x, c.z))) loose = true;
     return { ok: true, why: loose ? 'Nobody can get to this yet: clear a way to it' : '', cells, door, loose };
   }
   function newPiece(t, x, z, extra = {}) {
     const p = { id: S.nextId++, t, x, z, r: 0, built: false, got: {}, left: 0, decor: [], out: {}, inp: {}, tidy: 100, ...extra };
     return p;
+  }
+  function clearUnder(cells) {
+    for (const c of cells) for (const i of cellFines(c.x, c.z)) {
+      if (nature[i] === N.STUMP || nature[i] === N.SAPLING) { nature[i] = N.NONE; hp[i] = 0; }
+    }
   }
   function place(t, x, z, r = 0) {
     const f = fits(t, x, z, r);
@@ -544,30 +518,30 @@ export function createHearthvale({ rnd = Math.random, on = () => {} } = {}) {
       take(s.cost);
       const p = newPiece(t, x, z, { built: true });
       P.push(p);
-      for (const c of f.cells) { const i = idx(c.x, c.z); if (nature[i] === N.STUMP || nature[i] === N.SAPLING) nature[i] = N.NONE; }
+      clearUnder(f.cells);
       reindex(); S.layoutV++; S.natureV++; emit('layout'); emit('sfx', 'place');
       return { ok: true, piece: p };
     }
-    // the first bedroom stands at once, so somebody can move in and start
-    const first = t === 'bedroom' && !P.some((q) => q.t === 'bedroom');
+    // nobody lives here yet, so what you place goes up at once: someone has to be
+    // here to raise the rest. Once the first folk are placed, rooms are built for them.
+    const first = V.length === 0 && !P.some((q) => ROOMS[q.t] && q.built);
     const p = newPiece(t, x, z, { r: r & 3, built: first, left: first ? 0 : s.work });
-    for (const c of f.cells) { const i = idx(c.x, c.z); if (nature[i] === N.STUMP || nature[i] === N.SAPLING) nature[i] = N.NONE; }
+    clearUnder(f.cells);
     P.push(p);
     if (ROOMS[t]) { const d = f.door; edges.set(edgeKey(d.x, d.z, d.side), 'arch'); }
     reindex(); S.layoutV++; S.natureV++;
     emit('layout'); emit('sfx', first ? 'built' : 'place');
-    if (first) { emit('toast', 'The first bedroom goes up at once. Place two people from the People tab.'); assignBeds(); }
+    if (first) { emit('toast', 'With nobody here yet, this goes up at once. Place people from the People tab.'); assignBeds(); }
     emit('save');
     return { ok: true, piece: p };
   }
-  // Drag out a plot between two corner cells.
+  // Drag out a plot between two corner build cells.
   function plotFits(t, x0, z0, x1, z1) {
     const s = PLOTS[t];
     if (!s) return { ok: false, why: 'Not a plot' };
     const x = Math.min(x0, x1), z = Math.min(z0, z1), w = Math.abs(x1 - x0) + 1, h = Math.abs(z1 - z0) + 1;
     const cells = [];
     for (let dz = 0; dz < h; dz++) for (let dx = 0; dx < w; dx++) cells.push({ x: x + dx, z: z + dz });
-    if (!unlocked(t)) return { ok: false, why: `Needs ${s.star} renown`, cells, x, z, w, h };
     if (w < PLOT_MIN || h < PLOT_MIN) return { ok: false, why: `At least ${PLOT_MIN} by ${PLOT_MIN}`, cells, x, z, w, h };
     if (w > s.max || h > s.max) return { ok: false, why: `At most ${s.max} by ${s.max}`, cells, x, z, w, h };
     for (const c of cells) { const why = freeCell(c.x, c.z); if (why) return { ok: false, why, cells, x, z, w, h }; }
@@ -578,7 +552,7 @@ export function createHearthvale({ rnd = Math.random, on = () => {} } = {}) {
     const f = plotFits(t, x0, z0, x1, z1);
     if (!f.ok) return { ok: false, why: f.why };
     const p = newPiece(t, f.x, f.z, { w: f.w, h: f.h, left: PLOTS[t].work });
-    for (const c of f.cells) { const i = idx(c.x, c.z); if (nature[i] === N.STUMP || nature[i] === N.SAPLING) nature[i] = N.NONE; }
+    clearUnder(f.cells);
     P.push(p);
     reindex(); S.layoutV++; S.natureV++; emit('layout'); emit('sfx', 'place'); emit('save');
     return { ok: true, piece: p };
@@ -617,14 +591,17 @@ export function createHearthvale({ rnd = Math.random, on = () => {} } = {}) {
     S.layoutV++; emit('layout'); emit('sfx', 'remove'); emit('save');
     return { ok: true };
   }
-  // Mark a tree or rock for clearing (or unmark it).
-  function mark(x, z) {
-    if (!inside(x, z)) return { ok: false };
-    const i = idx(x, z);
-    if (nature[i] !== N.TREE && nature[i] !== N.ROCK) return { ok: false, why: 'Nothing to clear' };
-    if (marks.has(i)) marks.delete(i); else marks.add(i);
+  // Mark every tree and rock standing in a build cell for clearing (or, if they all stand
+  // marked, let them be).
+  function mark(bx, bz) {
+    if (!inside(bx, bz)) return { ok: false };
+    const fines = cellFines(bx, bz).filter((i) => nature[i] === N.TREE || nature[i] === N.ROCK);
+    if (!fines.length) return { ok: false, why: 'Nothing to clear' };
+    const allMarked = fines.every((i) => marks.has(i));
+    if (allMarked) for (const i of fines) marks.delete(i);
+    else for (const i of fines) marks.add(i);
     S.natureV++; emit('nature');
-    return { ok: true, marked: marks.has(i) };
+    return { ok: true, marked: !allMarked };
   }
   // The Arch and Window tools: on a wall of a room (built or not).
   function edgeFits(tool, x, z, side) {
@@ -742,9 +719,10 @@ export function createHearthvale({ rnd = Math.random, on = () => {} } = {}) {
     }
   }
   const room = () => beds().length - V.length;
-  function addPerson(job = null) {
+  // Place a person: one to a free bed, with a trade if a workplace has a place free.
+  function placePerson(job = null) {
     if (room() <= 0) return { ok: false, why: 'Every bed is taken: build a bedroom first' };
-    if (job && !JOBS[job]) return { ok: false, why: 'No such job' };
+    if (job && !JOBS[job]) return { ok: false, why: 'No such trade' };
     if (job && (openings()[job] || 0) <= 0) return { ok: false, why: `No ${JOBS[job].name.toLowerCase()}'s place free` };
     const used = new Set(V.map((v) => v.name));
     const free = NAMES.filter((n) => !used.has(n));
@@ -756,7 +734,7 @@ export function createHearthvale({ rnd = Math.random, on = () => {} } = {}) {
       look: { hair: Math.floor(dice() * HAIR.length), skin: Math.floor(dice() * SKIN.length), hairdo: Math.floor(dice() * HAIRDOS), skirt: dice() < 0.5 },
       x: at.x + (dice() - 0.5) * 2, z: at.z + (dice() - 0.5) * 1.5, face: 2,
       ate: S.day * 24 + S.hour, lunch: 0, supper: 0, fine: 0, dined: 0, night: 0, read: 0, cut: 0,
-      rel: {}, chat: {}, carry: null, mood: 60, act: 'stand', task: null, way: [], prog: 0,
+      rel: {}, chat: {}, carry: null, mood: 60, act: 'stand', task: null, way: [], prog: 0, afloat: false,
     };
     V.push(v);
     assignBeds();
@@ -766,24 +744,26 @@ export function createHearthvale({ rnd = Math.random, on = () => {} } = {}) {
     emit('save');
     return { ok: true, v };
   }
-  function setJob(id, job) {
+  // Change a person's trade (or take it away) from their card.
+  function setTrade(id, job) {
     const v = V.find((q) => q.id === id);
     if (!v) return { ok: false };
-    if (job && (openings()[job] || 0) <= 0 && v.job !== job) return { ok: false, why: 'No place free for that job' };
+    if (job && (openings()[job] || 0) <= 0 && v.job !== job) return { ok: false, why: 'No place free for that trade' };
     v.job = job || null; v.work = 0; v.task = null; v.way = [];
     if (job) { const w = workplaceFor(job, v); if (w) v.work = w.id; }
     emit('save');
     return { ok: true };
   }
+  // Move out, from the card.
   function dismiss(id) {
     const i = V.findIndex((q) => q.id === id);
     if (i < 0) return { ok: false };
     const v = V[i];
-    if (S.walker === id) S.walker = 0;
     if (v.carry) give(v.carry.goods);
     V.splice(i, 1);
     for (const q of V) { delete q.rel[id]; delete q.chat[id]; }
-    emit('toast', `${v.name} packs up and leaves the valley.`); emit('save');
+    assignBeds();
+    emit('toast', `${v.name} packs up and leaves the village.`); emit('save');
     return { ok: true };
   }
 
@@ -833,7 +813,6 @@ export function createHearthvale({ rnd = Math.random, on = () => {} } = {}) {
   }
   const workTime = (h) => (h >= WORK && h < LUNCH) || (h >= BACK && h < SUPPER);
   const sites = () => P.filter((p) => !p.built && !SINGLES[p.t]?.deco);
-  const siteReachable = (p) => cellsOf(p).some((c) => besideReach(c.x, c.z));
   // what a site still needs carried to it, less what is on its way
   function siteNeeds(p) {
     const need = {};
@@ -869,7 +848,6 @@ export function createHearthvale({ rnd = Math.random, on = () => {} } = {}) {
   };
   function finishSite(p) {
     p.built = true; p.left = 0;
-    S.renown += 2;
     reindex(); assignBeds(); assignWork();
     S.layoutV++; emit('layout'); emit('sfx', 'built');
     emit('toast', `The ${specOf(p.t).name.toLowerCase()} is finished.`);
@@ -956,37 +934,44 @@ export function createHearthvale({ rnd = Math.random, on = () => {} } = {}) {
     for (let tries = 0; tries < 12; tries++) {
       const a = dice() * Math.PI * 2, d = 2 + dice() * 7;
       const x = v.x + Math.cos(a) * d, z = v.z + Math.sin(a) * d;
-      const c = cellOf(x, z);
-      if (walkable(c.x, c.z) && !roomAt(c.x, c.z) && reachable(c.x, c.z)) return { x, z, face: Math.floor(dice() * 4) };
+      const c = fcellOf(x, z);
+      if (walkable(c.x, c.z) && !roomAt(c.x >> 2, c.z >> 2) && reachable(c.x, c.z)) return { x, z, face: Math.floor(dice() * 4) };
     }
     return { x: v.x, z: v.z, face: v.face };
   }
   function start(v, task) {
     v.task = { ph: 'go', t: 0, ...task };
-    // Boxed in (a tree grew round them): squeeze out to the nearest open cell first.
+    // Boxed in (a room or a tree grew up round them, or they stand in a place the village
+    // can no longer reach): squeeze out to the nearest reachable cell. Anyone inside a room
+    // the village can still reach never gets here — their cell is reachable — so this only
+    // ever rescues people who are truly shut in.
     if (task.spot) {
-      const c = cellOf(v.x, v.z);
-      if (inside(c.x, c.z) && !reachable(c.x, c.z) && !roomAt(c.x, c.z)) {
+      const c = fcellOf(v.x, v.z);
+      if (fin(c.x, c.z) && !reachable(c.x, c.z)) {
         let best = null, bd = Infinity;
-        for (let dz = -4; dz <= 4; dz++) for (let dx = -4; dx <= 4; dx++) {
+        for (let dz = -16; dz <= 16; dz++) for (let dx = -16; dx <= 16; dx++) {
           const x = c.x + dx, z = c.z + dz;
-          if (reachable(x, z) && !roomAt(x, z) && Math.hypot(dx, dz) < bd) { bd = Math.hypot(dx, dz); best = { x, z }; }
+          if (fin(x, z) && reachable(x, z) && !roomAt(x >> 2, z >> 2) && Math.hypot(dx, dz) < bd) { bd = Math.hypot(dx, dz); best = { x, z }; }
         }
-        if (best) { const m = centre(best.x, best.z); v.x = m.x; v.z = m.z; }
+        if (best) { const m = fcentre(best.x, best.z); v.x = m.x; v.z = m.z; }
       }
     }
-    // No way there (walled in, or the river between): do it from here rather than stick.
-    if (task.spot && !route(v, task.spot, !!task.near)) {
+    // No way there (walled in): do it from here rather than stick — but building and carrying
+    // must be done there, so give up and think again (the site is skipped while out of reach).
+    const to = task.via || task.spot;
+    if (to && !route(v, to, !!task.near)) {
       v.way = [];
-      // building and carrying must be done there; give up and think again (the site is
-      // skipped while it is out of reach). Anything else is done from where they stand.
-      if (['build', 'deliver', 'fetch', 'fetchin', 'bringin'].includes(task.k)) {
+      if (['build', 'deliver', 'fetch', 'fetchin', 'bringin', 'fish'].includes(task.k)) {
         v.task = { k: 'idle', ph: 'do', t: 0.5 };
         if (v.carry && v.carry.to) v.carry.to = 0;
         S.lost = (S.lost || 0) + 1;
+        if ((S.lostWhy = S.lostWhy || []).length < 40) S.lostWhy.push(task.k + ' ' + Math.floor(v.x) + ',' + Math.floor(v.z) + '>' + Math.floor(to.x) + ',' + Math.floor(to.z));
         return;
       }
-      v.task.ph = 'do'; S.lost = (S.lost || 0) + 1; (S.lostWhy = S.lostWhy || []).push(task.k + ' ' + Math.floor(v.x / CELL) + ',' + Math.floor(v.z / CELL) + '>' + Math.floor(task.spot.x / CELL) + ',' + Math.floor(task.spot.z / CELL)); arrive(v, v.task); }
+      v.task.ph = 'do'; S.lost = (S.lost || 0) + 1;
+      if ((S.lostWhy = S.lostWhy || []).length < 40) S.lostWhy.push(task.k + ' ' + Math.floor(v.x) + ',' + Math.floor(v.z) + '>' + Math.floor(to.x) + ',' + Math.floor(to.z));
+      arrive(v, v.task);
+    }
   }
   function startCarry(v) {
     const to = v.carry.to ? piece(v.carry.to) : null;
@@ -1035,12 +1020,18 @@ export function createHearthvale({ rnd = Math.random, on = () => {} } = {}) {
         const kind = J.kind === 'trees' ? N.TREE : N.ROCK;
         const target = findNature(v, wp, kind, J.kind === 'trees' ? TREE_REACH : ROCK_REACH);
         if (!target) return start(v, { k: 'idle', at: wp.id, spot: workSpot(v, wp), t: 0.8, short: true });
-        return start(v, { k: 'fell', at: wp.id, cell: target, spot: centre(target.x, target.z), near: true, t: J.hours });
+        return start(v, { k: 'fell', at: wp.id, cell: target, spot: fcentre(target.x, target.z), near: true, t: J.hours });
       }
       case 'plant': {
         const c = plantCell(wp);
         if (!c) return start(v, { k: 'work', at: wp.id, spot: workSpot(v, wp), t: 1 });
-        return start(v, { k: 'plant', at: wp.id, cell: c, spot: { ...centre(c.x, c.z) }, near: true, t: J.hours });
+        return start(v, { k: 'plant', at: wp.id, cell: c, spot: { ...fcentre(c.x, c.z) }, near: true, t: J.hours });
+      }
+      case 'fish': {
+        const spot = fishSpot(v, wp);
+        if (!spot) return start(v, { k: 'idle', at: wp.id, spot: workSpot(v, wp), t: 0.8, short: true });
+        // walk to the boathouse first, then row out to the water
+        return start(v, { k: 'fish', at: wp.id, spot, via: workSpot(v, wp), t: J.hours });
       }
       case 'plot': {
         const cells = cellsOf(wp), c = cells[Math.floor(dice() * cells.length)], m = centre(c.x, c.z);
@@ -1059,7 +1050,7 @@ export function createHearthvale({ rnd = Math.random, on = () => {} } = {}) {
       case 'watch': {
         const built = P.filter((p) => p.built && (isRoom(p) || PLOTS[p.t]));
         const p = built[Math.floor(dice() * built.length)] || wp;
-        const sp = isRoom(p) ? (() => { const d = frontDoor(p.t, p.x, p.z, p.r); const o = { x: d.x + DIRS[d.side][0], z: d.z + DIRS[d.side][1] }; return walkable(o.x, o.z) ? centre(o.x, o.z) : workSpot(v, wp); })() : centre(p.x, p.z);
+        const sp = isRoom(p) ? (() => { const d = frontDoor(p.t, p.x, p.z, p.r); const o = { x: d.x + DIRS[d.side][0], z: d.z + DIRS[d.side][1] }; return inside(o.x, o.z) && walkable(o.x * 4 + 2, o.z * 4 + 2) ? centre(o.x, o.z) : workSpot(v, wp); })() : centre(p.x, p.z);
         return start(v, { k: 'watch', at: wp.id, spot: sp, t: J.hours });
       }
       default:
@@ -1072,87 +1063,141 @@ export function createHearthvale({ rnd = Math.random, on = () => {} } = {}) {
     if (!f) return centre(wp.x, wp.z);
     return useSpot(f);
   }
-  function findNature(v, wp, kind, reach) {
-    const o = { x: wp.x, z: wp.z };
-    const claimed = new Set(V.filter((q) => q !== v && q.task && q.task.cell).map((q) => idx(q.task.cell.x, q.task.cell.z)));
+  // The nearest tree or rock of a kind that anyone can get beside (rowing counts), marks first.
+  function findNature(v, wp, kind, reachR) {
+    const o = { x: wp.x * CELL + 2, z: wp.z * CELL + 2 };   // the workplace cell's fine centre
+    const claimed = new Set(V.filter((q) => q !== v && q.task && q.task.cell).map((q) => fi(q.task.cell.x, q.task.cell.z)));
     let best = null, bd = Infinity;
-    for (let z = Math.max(0, o.z - reach - 6); z <= Math.min(GH - 1, o.z + reach + 6); z++) for (let x = Math.max(0, o.x - reach - 6); x <= Math.min(GW - 1, o.x + reach + 6); x++) {
-      const i = idx(x, z);
+    for (let z = Math.max(0, o.z - reachR - 24); z <= Math.min(FH - 1, o.z + reachR + 24); z++) for (let x = Math.max(0, o.x - reachR - 24); x <= Math.min(FW - 1, o.x + reachR + 24); x++) {
+      const i = fi(x, z);
       if (nature[i] !== kind || claimed.has(i)) continue;
       // only ones you can get beside, not the middle of a wood
-      if (![0, 1, 2, 3].some((s) => reachable(x + DIRS[s][0], z + DIRS[s][1]) && !roomAt(x + DIRS[s][0], z + DIRS[s][1]))) continue;
+      if (![0, 1, 2, 3].some((s) => {
+        const nx = x + DIRS[s][0], nz = z + DIRS[s][1];
+        return fin(nx, nz) && reachable(nx, nz) && !roomAt(nx >> 2, nz >> 2);
+      })) continue;
       const d = Math.hypot(x - o.x, z - o.z);
       const m = marks.has(i);
-      if (d > reach && !(m && d <= reach + 6)) continue;
-      const score = d - (m ? 100 : 0);
+      if (d > reachR && !(m && d <= reachR + 24)) continue;
+      const score = d - (m ? 1000 : 0);
       if (score < bd) { bd = score; best = { x, z }; }
     }
     return best;
   }
+  // A fine cell for a sapling: land, clear, out of the village's way, and never where the
+  // grown tree would cut any doorway off from the village.
   function plantCell(wp) {
-    let trees = 0;
+    let treesNear = 0;
     const opts = [];
-    for (let z = wp.z - PLANT_REACH; z <= wp.z + PLANT_REACH; z++) for (let x = wp.x - PLANT_REACH; x <= wp.x + PLANT_REACH; x++) {
-      if (!inside(x, z)) continue;
-      const i = idx(x, z);
-      if (nature[i] === N.TREE || nature[i] === N.SAPLING) { trees++; continue; }
-      if (ground[i] || occ[i] || nature[i] === N.ROCK) continue;
-      if (Math.abs(x - wp.x) + Math.abs(z - wp.z) < 2) continue;
-      // never beside anything built: a tree grown in front of a doorway walls people in
+    const ox = wp.x * CELL + 2, oz = wp.z * CELL + 2;
+    for (let z = Math.max(0, oz - PLANT_REACH); z <= Math.min(FH - 1, oz + PLANT_REACH); z++) for (let x = Math.max(0, ox - PLANT_REACH); x <= Math.min(FW - 1, ox + PLANT_REACH); x++) {
+      const i = fi(x, z);
+      if (nature[i] === N.TREE || nature[i] === N.SAPLING) { treesNear++; continue; }
+      if (!world.landFine[i] || occ[(z >> 2) * GW + (x >> 2)] || nature[i] === N.ROCK) continue;
+      if (Math.abs(x - ox) + Math.abs(z - oz) < 8) continue;   // clear of the lodge itself
+      // never under or beside anything built: a tree grown in front of a doorway walls people in
+      const bx = x >> 2, bz = z >> 2;
       let crowded = false;
-      for (let dz = -1; dz <= 1 && !crowded; dz++) for (let dx = -1; dx <= 1 && !crowded; dx++) if (pieceAt(x + dx, z + dz)) crowded = true;
+      for (let dz = -1; dz <= 1 && !crowded; dz++) for (let dx = -1; dx <= 1 && !crowded; dx++) {
+        const px = bx + dx, pz = bz + dz;
+        if (inside(px, pz) && pieceAt(px, pz)) crowded = true;
+      }
       if (crowded) continue;
-      if (Math.hypot(x - GREEN.x, z - GREEN.z) < 5) continue;
-      opts.push({ x, z, s: (nature[i] === N.STUMP ? -3 : 0) + Math.hypot(x - wp.x, z - wp.z) + hash2(x, z, S.day) * 2 });
+      if (Math.hypot(x - GREEN.x * CELL - 2, z - GREEN.z * CELL - 2) < 20) continue;
+      opts.push({ x, z, s: (nature[i] === N.STUMP ? -12 : 0) + Math.hypot(x - ox, z - oz) + hash2(x, z, S.day) * 8 });
     }
-    if (trees >= PLANT_TARGET || !opts.length) return null;
+    if (treesNear >= PLANT_TARGET || !opts.length) return null;
     opts.sort((a, b) => a.s - b.s);
     // and never where the tree would cut anywhere off from the village
     const g = reach();
     let all = 0; for (let i = 0; i < g.length; i++) all += g[i];
-    for (const o of opts.slice(0, 6)) if (reachCountWithout(o.x, o.z) >= all - (g[idx(o.x, o.z)] ? 1 : 0)) return o;
+    for (const o of opts.slice(0, 6)) if (reachCountWithout(o.x, o.z) >= all - (g[fi(o.x, o.z)] ? 1 : 0)) return o;
     return null;
+  }
+  // The fisher's water: the deepest there is to row to, else the nearest open water.
+  // Deep means a fine cell of water DEEP_WATER or more from any bank.
+  function fishSpot(v, wp) {
+    const g = reach();
+    const deep = [], open = [];
+    for (let z = 0; z < FH; z++) for (let x = 0; x < FW; x++) {
+      const i = z * FW + x;
+      if (world.landFine[i] === 1 || g[i] !== 1) continue;   // only water the village can reach
+      (world.waterDist[i] >= DEEP_WATER ? deep : open).push({ x, z });
+    }
+    const o = { x: wp.x * CELL + 2, z: wp.z * CELL + 2 };
+    const byNear = (a, b) => Math.hypot(a.x - o.x, a.z - o.z) - Math.hypot(b.x - o.x, b.z - o.z);
+    const a = fcellOf(v.x, v.z);
+    let path = deep.length ? findPath(a.x, a.z, deep.sort(byNear).slice(0, 60)) : null;
+    if (!path && open.length) path = findPath(a.x, a.z, open.sort(byNear).slice(0, 60));
+    if (!path) return null;
+    const e = path[path.length - 1];
+    return fcentre(e.x, e.z);
   }
 
   // A stint of work, done.
   function stintDone(v, wp, task) {
     const J = JOBS[v.job];
     if (!J || !wp) return;
-    let made = 1;
     switch (J.kind) {
       case 'plot': case 'craft':
         if (task.use) for (const [g, n] of Object.entries(task.use)) wp.inp[g] = Math.max(0, (wp.inp[g] || 0) - n);
-        if (J.kind === 'craft' && !task.use) { made = 0; break; }
+        if (J.kind === 'craft' && !task.use) break;
         for (const [g, n] of Object.entries(J.make)) wp.out[g] = (wp.out[g] || 0) + n;
         break;
-      case 'trees': case 'rocks': {
-        const i = idx(task.cell.x, task.cell.z);
-        if (J.kind === 'trees') {
-          if (nature[i] !== N.TREE) { made = 0; break; }
-          nature[i] = N.STUMP; hp[i] = 0; marks.delete(i);
-          v.carry = { goods: { ...J.make }, to: 0 };
-        } else {
-          if (nature[i] !== N.ROCK) { made = 0; break; }
-          hp[i] -= 2;
-          if (hp[i] <= 0) { nature[i] = N.NONE; hp[i] = 0; marks.delete(i); }
-          v.carry = { goods: { ...J.make }, to: 0 };
+      case 'trees': {
+        const i = fi(task.cell.x, task.cell.z);
+        const list = atTree.get(i);
+        if (nature[i] !== N.TREE || !list || !list.length) break;
+        const t = nearestOf(list, v);
+        list.splice(list.indexOf(t), 1);
+        trees.splice(trees.indexOf(t), 1);
+        if (!list.length) {
+          atTree.delete(i);
+          nature[i] = (atRock.get(i) || []).some((r) => r.left > 0) ? N.ROCK : N.STUMP;   // the felled tree frees its ground
+          hp[i] = 0;
         }
-        S.natureV++; colliders = null; emit('nature');
+        marks.delete(i);
+        v.carry = { goods: { ...J.make }, to: 0 };
+        S.natureV++; emit('nature');
+        break;
+      }
+      case 'rocks': {
+        const i = fi(task.cell.x, task.cell.z);
+        const left = (atRock.get(i) || []).filter((r) => r.left > 0);
+        if (nature[i] !== N.ROCK || !left.length) break;
+        const r = nearestOf(left, v);
+        r.left -= MINER_STINT;
+        if (r.left <= 0) {
+          const list = atRock.get(i);
+          list.splice(list.indexOf(r), 1);
+          rocks.splice(rocks.indexOf(r), 1);
+          if (!list.length) {
+            atRock.delete(i);
+            nature[i] = (atTree.get(i) || []).length ? N.TREE : N.NONE;
+            hp[i] = 0;
+            marks.delete(i);
+          }
+        }
+        v.carry = { goods: { ...J.make }, to: 0 };
+        S.natureV++; emit('nature');
         break;
       }
       case 'plant': {
-        if (!task.cell) { made = 0; break; }
-        const i = idx(task.cell.x, task.cell.z);
-        if (occ[i] || ground[i] || nature[i] === N.TREE || nature[i] === N.ROCK) { made = 0; break; }
+        if (!task.cell) break;
+        const i = fi(task.cell.x, task.cell.z);
+        if (occ[(task.cell.z >> 2) * GW + (task.cell.x >> 2)] || !world.landFine[i] || nature[i] === N.TREE || nature[i] === N.ROCK) break;
         nature[i] = N.SAPLING; hp[i] = 0; S.natureV++; emit('nature');
         break;
       }
+      case 'fish':
+        v.carry = { goods: { ...J.make }, to: 0 };   // the catch rides to the nearest store
+        break;
       case 'tidy':
         for (const r of homeRooms(task.house)) r.tidy = 100;
         break;
       case 'cut': {
         const pool = V.filter((q) => q !== v);
-        if (!pool.length) { made = 0; break; }
+        if (!pool.length) break;
         pool.sort((a, b) => (a.cut || 0) - (b.cut || 0));
         const q = pool[0];
         q.cut = S.day; q.look.hairdo = (q.look.hairdo + 1 + Math.floor(dice() * (HAIRDOS - 1))) % HAIRDOS;
@@ -1163,24 +1208,21 @@ export function createHearthvale({ rnd = Math.random, on = () => {} } = {}) {
         const tradeable = GOOD_KEYS.filter((g) => g !== 'stew');
         const most = tradeable.reduce((a, b) => ((S.stock[b] || 0) > (S.stock[a] || 0) ? b : a));
         const least = tradeable.filter((g) => g !== most).reduce((a, b) => ((S.stock[b] || 0) < (S.stock[a] || 0) ? b : a));
-        if ((S.stock[most] || 0) < 12) { made = 0; break; }
+        if ((S.stock[most] || 0) < 12) break;
         S.stock[most] -= 3; S.stock[least] = (S.stock[least] || 0) + 1;
         break;
       }
-      case 'renown':
-        S.renown += J.renown;
-        break;
-      case 'watch':
+      case 'renown': case 'watch':   // no renown: the work just stands
         break;
     }
-    if (made) S.renown += RENOWN_STINT;
   }
 
-  // Walk along the waypoints. Returns true once there.
+  // Walk along the waypoints, on foot or by skiff as the leg asks.
   function walk(v, dt) {
     if (!v.way || !v.way.length) return true;
-    const c = cellOf(v.x, v.z);
-    let left = (onPath(c.x, c.z) ? PATH_SPEED : WALK_SPEED) * dt;
+    const c = fcellOf(v.x, v.z);
+    const mode = legMode(c.x, c.z) || 'walk';
+    let left = (mode === 'row' ? ROW_SPEED : onPath(c.x, c.z) ? PATH_SPEED : WALK_SPEED) * dt;
     while (left > 0 && v.way.length) {
       const t = v.way[0];
       const dx = t.x - v.x, dz = t.z - v.z, d = Math.hypot(dx, dz);
@@ -1203,6 +1245,15 @@ export function createHearthvale({ rnd = Math.random, on = () => {} } = {}) {
     if (!t) return decide(v);
     if (t.ph === 'go') {
       if (!walk(v, dt)) return;
+      if (t.via) {   // the fisher stops at the boathouse before rowing out
+        t.via = null;
+        if (t.spot && !route(v, t.spot, !!t.near)) {
+          v.way = [];
+          v.task = { k: 'idle', ph: 'do', t: 0.5 };
+          S.lost = (S.lost || 0) + 1;
+        }
+        return;
+      }
       t.ph = 'do';
       if (t.spot && t.spot.face != null && !t.near) v.face = faceAngle(t.spot.face);
       arrive(v, t);
@@ -1237,10 +1288,10 @@ export function createHearthvale({ rnd = Math.random, on = () => {} } = {}) {
         if (t.t <= 0 || !workTime(S.hour)) v.task = null;
         return;
       }
-      case 'work': case 'fell': case 'plant': case 'tidy': case 'watch': {
+      case 'work': case 'fell': case 'plant': case 'tidy': case 'watch': case 'fish': {
         const wp = piece(t.at);
         if (!wp || !wp.built) { v.task = null; return; }
-        v.act = t.k === 'watch' ? 'watch' : t.k === 'fell' ? (JOBS[v.job].kind === 'rocks' ? 'mine' : 'chop') : t.k === 'tidy' ? 'sweep' : 'work';
+        v.act = t.k === 'watch' ? 'watch' : t.k === 'fish' ? 'fish' : t.k === 'fell' ? (JOBS[v.job].kind === 'rocks' ? 'mine' : 'chop') : t.k === 'tidy' ? 'sweep' : 'work';
         v.prog = 1 - t.t / (JOBS[v.job] ? JOBS[v.job].hours : 1);
         t.t -= dh * sp;
         if (t.t <= 0) { stintDone(v, wp, t); v.task = null; v.prog = 0; }
@@ -1312,7 +1363,7 @@ export function createHearthvale({ rnd = Math.random, on = () => {} } = {}) {
 
   // A chat when two people at a loose end meet.
   function chats() {
-    const loose = V.filter((v) => v.id !== S.walker && v.task && v.task.ph === 'do' && ['leisure', 'potter', 'idle'].includes(v.task.k));
+    const loose = V.filter((v) => v.task && v.task.ph === 'do' && ['leisure', 'potter', 'idle'].includes(v.task.k));
     for (let i = 0; i < loose.length; i++) for (let j = i + 1; j < loose.length; j++) {
       const a = loose[i], b = loose[j];
       if (Math.hypot(a.x - b.x, a.z - b.z) > CHAT_RANGE * 1.6) continue;
@@ -1330,13 +1381,14 @@ export function createHearthvale({ rnd = Math.random, on = () => {} } = {}) {
     b.rel[a.id] = Math.max(-50, Math.min(100, (b.rel[a.id] || 0) + n));
   }
 
-  // Once a day, at dawn: trees grow, homes get untidy, housemates and workmates warm.
+  // Once a day, at dawn: saplings grow, stumps rot away, homes get untidy, housemates and
+  // workmates warm.
   function dawn() {
     for (let i = 0; i < nature.length; i++) {
-      if (nature[i] === N.SAPLING) { hp[i] += 24; if (hp[i] >= SAPLING_HOURS) { nature[i] = N.TREE; hp[i] = 0; } }
+      if (nature[i] === N.SAPLING) { hp[i] += 24; if (hp[i] >= SAPLING_HOURS) growTree(i); }
       else if (nature[i] === N.STUMP) { hp[i] += 24; if (hp[i] >= STUMP_HOURS) { nature[i] = N.NONE; hp[i] = 0; } }
     }
-    S.natureV++; colliders = null; emit('nature');
+    S.natureV++; emit('nature');
     for (const p of P) if (isRoom(p) && ROOMS[p.t].kind === 'home') p.tidy = Math.max(0, p.tidy - TIDY_DECAY);
     for (let i = 0; i < V.length; i++) for (let j = i + 1; j < V.length; j++) {
       const a = V[i], b = V[j];
@@ -1345,6 +1397,13 @@ export function createHearthvale({ rnd = Math.random, on = () => {} } = {}) {
       else if (a.work && a.work === b.work) befriend(a, b, 2);
     }
     emit('save');
+  }
+  // A sapling the forester planted becomes a tree on the fine cell it stood on.
+  function growTree(i) {
+    const x = i % FW, z = (i / FW) | 0;
+    nature[i] = N.TREE; hp[i] = 0;
+    const h = hash2(x, z, S.seed + 7);
+    addTree({ x: x + 0.5, z: z + 0.5, kind: h < 0.4 ? 'oak' : h < 0.75 ? 'birch' : 'pine', s: 0.9 + hash2(x, z, S.seed + 11) * 0.3 });
   }
   // The evening notice: what the village is short of.
   function notice() {
@@ -1355,200 +1414,18 @@ export function createHearthvale({ rnd = Math.random, on = () => {} } = {}) {
     const homeless = V.filter((v) => !v.bed).length;
     if (homeless) out.push(`${homeless} sleeping by the cart: build a bedroom.`);
     const idle = V.filter((v) => !v.job || !v.work).length;
-    if (idle && !sites().length) out.push(`${idle} with nothing to do: give them a job, or lay something out to build.`);
+    if (idle && !sites().length) out.push(`${idle} with nothing to do: give them a trade, or lay something out to build.`);
     const full = GOOD_KEYS.filter((g) => (S.stock[g] || 0) >= capacity() - 2);
     if (full.length) out.push(`No room for more ${full.map((g) => GOODS[g].name.toLowerCase()).join(', ')}: build another barn.`);
     S.notice = out;
     emit('notice', out);
   }
 
-  // ---------- walking as someone ----------
-  function possess(id) {
-    const v = V.find((q) => q.id === id);
-    if (!v) return { ok: false };
-    if (S.walker && S.walker !== id) release();
-    S.walker = id;
-    if (v.task && v.task.k === 'fetch') v.task = null;
-    v.task = null; v.way = []; v.act = 'stand'; v.sitting = null;
-    return { ok: true };
-  }
-  function release() {
-    const v = V.find((q) => q.id === S.walker);
-    S.walker = 0;
-    if (v) { v.task = null; v.way = []; v.sitting = null; v.handT = 0; }
-    return { ok: true };
-  }
-  const walker = () => V.find((q) => q.id === S.walker) || null;
-  // Move the walker by (dx, dz) (a direction, length up to 1) for dt real seconds.
-  function steer(dx, dz, dt, run = false) {
-    const v = walker();
-    if (!v) return;
-    const len = Math.hypot(dx, dz);
-    if (len < 0.05) { if (v.act === 'walk') v.act = 'stand'; return; }
-    if (v.sitting) { v.sitting = null; }
-    if (v.act === 'sleep') v.act = 'stand';
-    const k = Math.min(1, len) * PLAYER_SPEED * (run ? 1.5 : 1) * dt / len;
-    const pos = { x: v.x + dx * k, z: v.z + dz * k };
-    collide(pos);
-    v.x = pos.x; v.z = pos.z;
-    v.face = Math.atan2(dx, dz);
-    v.act = v.carry ? 'carry' : 'walk';
-  }
-  // What the walker can do from where they stand, best first.
-  function prompts() {
-    const v = walker();
-    if (!v) return [];
-    const out = [];
-    const ahead = { x: v.x + Math.sin(v.face) * 0.9, z: v.z + Math.cos(v.face) * 0.9 };
-    const score = (pt) => Math.min(dist(v, pt), dist(ahead, pt));
-    if (v.sitting) out.push({ act: 'stand', label: 'Stand up', d: 0 });
-    // people
-    for (const q of V) {
-      if (q === v) continue;
-      const d = dist(v, q);
-      if (d < 2.2) out.push({ act: 'talk', label: `Talk to ${q.name}`, who: q.id, d: score(q) + 0.3 });
-    }
-    const c = cellOf(v.x, v.z);
-    const here = pieceAt(c.x, c.z);
-    if (here && !here.built && !SINGLES[here.t]?.deco) {
-      out.push({ act: 'build', label: delivered(here) ? `Build the ${specOf(here.t).name.toLowerCase()}` : `The ${specOf(here.t).name.toLowerCase()} is waiting on materials`, site: here.id, d: 0.5 });
-    }
-    if (here && here.built && PLOTS[here.t] && v.work === here.id) out.push({ act: 'work', label: JOBS[v.job].task, at: here.id, d: 0.4 });
-    const roomsNear = new Set();
-    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
-      const x = c.x + dx, z = c.z + dz;
-      if (!inside(x, z)) continue;
-      const i = idx(x, z), m = centre(x, z);
-      if (nature[i] === N.TREE && dist(v, m) < 2.2) out.push({ act: 'chop', label: 'Fell the tree', cell: { x, z }, d: score(m) });
-      if (nature[i] === N.ROCK && dist(v, m) < 2.8) out.push({ act: 'mine', label: 'Break up the rock', cell: { x, z }, d: score(m) });
-      const p = pieceAt(x, z);
-      if (p && p.built && isRoom(p) && !roomsNear.has(p.id)) {
-        roomsNear.add(p.id);
-        for (const f of fixtures(p)) {
-          const sp = useSpot(f);
-          if (dist(v, f) > 2.0 && dist(v, sp) > 1.2) continue;
-          const d = score(f);
-          if (f.use === 'work' && v.work === p.id) out.push({ act: 'work', label: JOBS[v.job].task, at: p.id, d: d - 0.2 });
-          if (f.use === 'sleep' && v.bed && v.bed.id === p.id && v.bed.i === f.i) out.push({ act: 'sleep', label: S.hour >= 20 || S.hour < WAKE ? 'Sleep till morning' : 'Lie down', at: p.id, f: f.i, d });
-          if (f.use === 'sit' || (f.use === 'eat' && (f.k === 'chair' || f.k === 'bench'))) {
-            if (!V.some((q) => q !== v && q.task && q.task.spot && q.task.spot.key === p.id + ':' + f.i && q.task.ph === 'do')) {
-              out.push({ act: 'sit', label: 'Sit down', at: p.id, f: f.i, d: d + 0.1 });
-              if (f.use === 'eat' && S.day * 24 + S.hour - v.ate > 4) out.push({ act: 'eat', label: 'Eat', at: p.id, f: f.i, d: d });
-            }
-          }
-        }
-      }
-    }
-    out.sort((a, b) => a.d - b.d);
-    return out;
-  }
-  // Do one of the prompts (by act name, or the best one).
-  function act(which) {
-    const v = walker();
-    if (!v) return { ok: false };
-    const list = prompts();
-    const p = which ? list.find((q) => q.act === which) : list[0];
-    if (!p) return { ok: false, why: 'Nothing to do here' };
-    switch (p.act) {
-      case 'stand': v.sitting = null; v.act = 'stand'; return { ok: true, said: '' };
-      case 'talk': {
-        const q = V.find((x) => x.id === p.who);
-        const first = q.chat[v.id] !== S.day;
-        if (first) { befriend(v, q, 8); q.chat[v.id] = v.chat[q.id] = S.day; }
-        q.face = Math.atan2(v.x - q.x, v.z - q.z); v.face = Math.atan2(q.x - v.x, q.z - v.z);
-        q.act = v.act = 'talk'; q.talkT = v.talkT = 0.3;
-        if (q.task && q.task.ph === 'do') q.task.t = Math.max(q.task.t || 0, 0.2);
-        emit('sfx', 'talk');
-        return { ok: true, said: greeting(q, v, first) };
-      }
-      case 'chop': case 'mine': {
-        const i = idx(p.cell.x, p.cell.z);
-        v.act = p.act; v.handT = 0.5;
-        v.face = Math.atan2((p.cell.x + 0.5) * CELL - v.x, (p.cell.z + 0.5) * CELL - v.z);
-        hp[i] += p.act === 'chop' ? 1 : 0;
-        emit('sfx', p.act);
-        if (p.act === 'chop') {
-          if (hp[i] >= 3) { nature[i] = N.STUMP; hp[i] = 0; marks.delete(i); give({ logs: 3 }); S.natureV++; colliders = null; emit('nature'); return { ok: true, said: 'Timber! Three logs to the barn.' }; }
-          return { ok: true, said: `Chop... (${hp[i]} of 3)` };
-        }
-        hp[i] -= 1;
-        give({ stone: 1 });
-        if (hp[i] <= 0) { nature[i] = N.NONE; hp[i] = 0; marks.delete(i); S.natureV++; colliders = null; emit('nature'); return { ok: true, said: 'The rock is gone. One stone to the barn.' }; }
-        return { ok: true, said: 'One stone to the barn.' };
-      }
-      case 'build': {
-        const s = piece(p.site);
-        if (!delivered(s)) {
-          const need = Object.entries(siteNeeds(s)).map(([g, n]) => n + ' ' + GOODS[g].name.toLowerCase()).join(', ');
-          return { ok: false, why: need ? `Still to carry over: ${need}` : 'The rest is on its way' };
-        }
-        v.act = 'build'; v.handT = 0.6;
-        s.left -= 0.35;
-        emit('sfx', 'hammer');
-        if (s.left <= 0) { finishSite(s); return { ok: true, said: 'Finished!' }; }
-        return { ok: true, said: `${Math.max(0, Math.ceil(s.left * 10) / 10)} hours of work left` };
-      }
-      case 'work': {
-        const wp = piece(p.at), J = JOBS[v.job];
-        v.act = J.kind === 'tidy' ? 'sweep' : 'work'; v.handT = 0.6;
-        v.prog = (v.prog || 0) + 0.34;
-        emit('sfx', 'work');
-        if (v.prog >= 1) {
-          v.prog = 0;
-          const t = { cell: null };
-          if (J.kind === 'craft') {
-            const use = has(J.use) ? J.use : (J.alt && has(J.alt) ? J.alt : null);
-            if (!use) return { ok: false, why: 'The barn is out of ' + Object.keys(J.use).map((g) => GOODS[g].name.toLowerCase()).join(' and ') };
-            take(use);
-            for (const [g, n] of Object.entries(J.make)) wp.out[g] = (wp.out[g] || 0) + n;
-            const left = give(wp.out); wp.out = left;
-            S.renown += RENOWN_STINT;
-            return { ok: true, said: 'Made ' + Object.entries(J.make).map(([g, n]) => n + ' ' + GOODS[g].name.toLowerCase()).join(', ') + '.' };
-          }
-          if (J.kind === 'trees' || J.kind === 'rocks' || J.kind === 'plant') return { ok: true, said: 'Tidied up the yard.' };
-          if (J.kind === 'tidy') { const homes = [...new Set([...houseOf.values()])]; t.house = homes[0]; }
-          stintDone(v, wp, t);
-          if (J.kind === 'plot') { const left = give(wp.out); wp.out = left; }
-          return { ok: true, said: 'Done: ' + J.task.toLowerCase() + '.' };
-        }
-        return { ok: true, said: J.task + '...' };
-      }
-      case 'sit': case 'eat': {
-        const r = piece(p.at), f = fixtures(r)[p.f], sp = useSpot(f);
-        v.x = sp.x; v.z = sp.z; v.face = faceAngle(sp.face); v.sitting = { id: r.id, i: f.i }; v.act = 'sit';
-        if (p.act === 'eat') {
-          if (!eat(v, { home: ROOMS[r.t].kind === 'home' })) return { ok: false, why: 'The barn has no food' };
-          if (r.t === 'tavern') v.night = S.day;
-          emit('sfx', 'eat');
-          return { ok: true, said: 'That was good.' };
-        }
-        if (r.t === 'library') v.read = S.day;
-        return { ok: true, said: '' };
-      }
-      case 'sleep': {
-        const r = piece(p.at), f = fixtures(r)[p.f];
-        v.x = f.x; v.z = f.z; v.face = faceAngle(f.face); v.act = 'sleep'; v.sitting = { id: r.id, i: f.i, bed: true };
-        return { ok: true, said: S.hour >= 20 || S.hour < WAKE ? 'Goodnight.' : 'A little rest.' };
-      }
-    }
-    return { ok: false };
-  }
-  function greeting(q, v, first) {
-    const r = q.rel[v.id] || 0;
-    const job = q.job ? JOBS[q.job].name.toLowerCase() : null;
-    const lines = [
-      r >= 60 ? `${v.name}! Just the person.` : r >= 30 ? `Hello, ${v.name}.` : r < 0 ? 'Oh. It’s you.' : 'Good day.',
-      job ? `Busy, busy: I’m the ${job} here.` : 'I’m helping wherever I’m wanted.',
-      moodOf(q).mood >= 70 ? 'Lovely valley, this.' : moodOf(q).mood < 40 ? 'It’s been a long day.' : 'Can’t complain.',
-    ];
-    return `${q.name}: “${lines[0]} ${first ? lines[1] : lines[2]}”`;
-  }
-
   // ---------- the step ----------
   function step(dt) {
-    // the small hours go fast once everyone is abed (and you, if you are walking)
+    // the small hours go fast once everyone is abed
     const night = S.hour >= BED || S.hour < WAKE;
-    const allAsleep = V.length > 0 && V.every((v) => (v.id === S.walker ? v.act === 'sleep' : v.act === 'sleep' || v.act === 'doze'));
+    const allAsleep = V.length > 0 && V.every((v) => v.act === 'sleep' || v.act === 'doze');
     S.warp = night && allAsleep ? NIGHT_SPEED : 1;
     const gdt = dt * S.warp;
     const dh = gdt / SEC_PER_HOUR;
@@ -1561,66 +1438,85 @@ export function createHearthvale({ rnd = Math.random, on = () => {} } = {}) {
     if (Math.floor(before) !== Math.floor(S.hour) || dirty) { for (const v of V) v.mood = moodOf(v).mood; dirty = false; }
     for (const v of V) {
       if (v.talkT > 0) { v.talkT -= dh; if (v.talkT <= 0 && v.act === 'talk') v.act = 'stand'; }
-      if (v.handT > 0) { v.handT -= dt; if (v.handT <= 0 && ['chop', 'mine', 'build', 'work', 'sweep'].includes(v.act) && v.id === S.walker) v.act = 'stand'; }
-      if (v.id === S.walker) {
-        // the walker eats when hungry only by hand; a walker asleep in bed wakes at six
-        if (v.act === 'sleep' && S.hour >= WAKE && S.hour < BED && before < WAKE) { v.act = 'stand'; v.sitting = null; }
-        continue;
-      }
       if (v.talkT > 0) continue;
       runTask(v, gdt, dh);
+      // afloat on a water leg (the view draws a skiff under them); dry on a bridge
+      const c = fcellOf(v.x, v.z);
+      v.afloat = legMode(c.x, c.z) === 'row';
     }
     if (Math.floor(before * 4) !== Math.floor(S.hour * 4)) chats();
   }
 
   // ---------- new game, save and restore ----------
+  function loadNature() {
+    nature.fill(0); hp.fill(0); marks.clear();
+    trees.length = 0; rocks.length = 0; atTree.clear(); atRock.clear();
+    for (const t of world.trees) addTree({ x: t.x, z: t.z, kind: t.kind, s: t.s });
+    for (const r of world.rocks) addRock({ x: r.x, z: r.z, s: r.s, left: r.left });
+    clearGreen();
+  }
   function newGame(seed) {
     S.seed = seed >>> 0;
-    S.day = 1; S.hour = 8; S.renown = 0; S.nextId = 1; S.walker = 0; S.notice = null; S.lastNotice = 0;
+    S.day = 1; S.hour = 8; S.nextId = 1; S.notice = null; S.lastNotice = 0;
+    S.lost = 0; S.lostWhy = []; S.fullWarned = 0;
     S.stock = {}; for (const g of GOOD_KEYS) S.stock[g] = 0;
     Object.assign(S.stock, START_STOCK);
     P.length = 0; V.length = 0; edges.clear();
-    const riverX = genValley(S.seed);
-    const cart = newPiece('cart', GREEN.x, GREEN.z, { built: true });
-    P.push(cart);
-    // one bridge where the river passes the green
-    const z = GREEN.z;
-    for (let x = 0; x < GW; x++) if (ground[idx(x, z)] === 1) P.push(newPiece('bridge', x, z, { built: true }));
-    void riverX;
+    world = createWorld({ rnd: streamFor(S.seed, 'land') });
+    GREEN.x = world.green.x; GREEN.z = world.green.z;
+    loadNature();
+    P.push(newPiece('cart', GREEN.x, GREEN.z, { built: true }));
     reindex();
+    assignWork();
     S.layoutV++; S.natureV++;
     emit('layout'); emit('nature');
   }
   function serialize() {
-    const natureStr = Array.from(nature).join('');
     const hps = [];
     for (let i = 0; i < hp.length; i++) if (hp[i]) hps.push([i, Math.round(hp[i] * 100) / 100]);
     return {
-      v: 1, seed: S.seed, day: S.day, hour: Math.round(S.hour * 1e4) / 1e4, renown: Math.round(S.renown * 100) / 100,
-      stock: { ...S.stock }, nextId: S.nextId, lastNotice: S.lastNotice,
+      v: 2, seed: S.seed, day: S.day, hour: Math.round(S.hour * 1e4) / 1e4,
+      stock: { ...S.stock }, nextId: S.nextId, lastNotice: S.lastNotice, lost: S.lost || 0,
       pieces: P.map((p) => ({ id: p.id, t: p.t, x: p.x, z: p.z, r: p.r, w: p.w, h: p.h, built: p.built, got: p.got, left: Math.round(p.left * 1e4) / 1e4, decor: p.decor, out: p.out, inp: p.inp, tidy: Math.round(p.tidy * 100) / 100 })),
       edges: [...edges.entries()].sort(),
       people: V.map((v) => ({ id: v.id, name: v.name, job: v.job, work: v.work, bed: v.bed, look: v.look,
         x: Math.round(v.x * 1000) / 1000, z: Math.round(v.z * 1000) / 1000, face: Math.round(v.face * 1000) / 1000,
         ate: Math.round(v.ate * 1e4) / 1e4, lunch: v.lunch, supper: v.supper, fine: v.fine, dined: v.dined, night: v.night, read: v.read, cut: v.cut,
         rel: v.rel, chat: v.chat, carry: v.carry })),
-      nature: natureStr, hp: hps, marks: [...marks].sort((a, b) => a - b),
+      nature: Array.from(nature).join(''), hp: hps, marks: [...marks].sort((a, b) => a - b),
+      trees: trees.map((t) => [Math.round(t.x * 10) / 10, Math.round(t.z * 10) / 10, t.kind, Math.round(t.s * 100) / 100]),
+      rocks: rocks.map((r) => [Math.round(r.x * 10) / 10, Math.round(r.z * 10) / 10, Math.round(r.s * 100) / 100, r.left]),
     };
   }
   function restore(d) {
-    if (!d || d.v !== 1) return false;
-    genValley(d.seed >>> 0);
-    S.seed = d.seed >>> 0; S.day = d.day; S.hour = d.hour; S.renown = d.renown; S.nextId = d.nextId; S.lastNotice = d.lastNotice || 0;
+    if (!d || d.v !== 2) return false;
+    S.seed = d.seed >>> 0;
+    world = createWorld({ rnd: streamFor(S.seed, 'land') });
+    GREEN.x = world.green.x; GREEN.z = world.green.z;
+    S.day = d.day; S.hour = d.hour; S.nextId = d.nextId; S.lastNotice = d.lastNotice || 0;
+    S.lost = d.lost || 0; S.lostWhy = []; S.fullWarned = 0;
     S.stock = {}; for (const g of GOOD_KEYS) S.stock[g] = d.stock[g] || 0;
-    S.walker = 0; S.notice = null;
-    for (let i = 0; i < nature.length && i < d.nature.length; i++) nature[i] = +d.nature[i];
-    hp.fill(0); for (const [i, n] of d.hp) hp[i] = n;
-    marks.clear(); for (const i of d.marks || []) marks.add(i);
+    S.notice = null;
+    nature.fill(0); hp.fill(0); marks.clear();
+    trees.length = 0; rocks.length = 0; atTree.clear(); atRock.clear();
+    for (const [x, z, kind, s] of d.trees || []) addTree({ x, z, kind, s });
+    for (const [x, z, s, left] of d.rocks || []) addRock({ x, z, s, left });
+    const ns = d.nature || '';
+    for (let i = 0; i < nature.length && i < ns.length; i++) nature[i] = +ns[i];
+    // the woods stand for themselves; the string only carries saplings and stumps
+    for (let i = 0; i < nature.length; i++) {
+      if ((atTree.get(i) || []).length) nature[i] = N.TREE;
+      else if ((atRock.get(i) || []).some((r) => r.left > 0)) nature[i] = N.ROCK;
+      else if (nature[i] === N.TREE) nature[i] = N.STUMP;
+      else if (nature[i] === N.ROCK) nature[i] = N.NONE;
+    }
+    hp.fill(0); for (const [i, n] of d.hp || []) hp[i] = n;
+    for (const i of d.marks || []) marks.add(i);
     P.length = 0;
     for (const p of d.pieces) P.push({ decor: [], out: {}, inp: {}, got: {}, tidy: 100, r: 0, left: 0, ...JSON.parse(JSON.stringify(p)) });
     edges.clear(); for (const [k, v] of d.edges) edges.set(k, v);
     V.length = 0;
-    for (const q of d.people) V.push({ ...JSON.parse(JSON.stringify(q)), mood: 60, act: 'stand', task: null, way: [], prog: 0, talkT: 0, handT: 0 });
+    for (const q of d.people) V.push({ ...JSON.parse(JSON.stringify(q)), afloat: false, mood: 60, act: 'stand', task: null, way: [], prog: 0, talkT: 0 });
     reindex();
     for (const v of V) v.mood = moodOf(v).mood;
     S.layoutV++; S.natureV++;
@@ -1652,18 +1548,21 @@ export function createHearthvale({ rnd = Math.random, on = () => {} } = {}) {
     return out;
   }
   const stats = () => ({
-    day: S.day, hour: S.hour, renown: Math.floor(S.renown), people: V.length, beds: beds().length,
+    day: S.day, hour: S.hour, people: V.length, beds: beds().length,
     stock: { ...S.stock }, total: stockTotal(), cap: capacity(), sites: sites().length, wells: wells(), warp: S.warp,
   });
-  const text = () => JSON.stringify({ ...stats(), V: V.map((v) => `${v.name}:${v.job || '-'}:${v.task ? v.task.k + '/' + v.task.ph : '-'}:${Math.round(v.mood)}`) });
+  const text = () => JSON.stringify({ ...stats(),
+    V: V.map((v) => `${v.name}:${v.job || '-'}:${v.task ? v.task.k + '/' + v.task.ph : '-'}${v.afloat ? '~' : ''}:${Math.round(v.mood)}`) });
+
+  if (saved) { if (!restore(saved)) newGame(1); } else newGame(1);
 
   return {
-    S, P, V, ground, nature, hp, marks, edges, GREEN,
+    S, P, V, nature, hp, marks, edges, trees, rocks, GREEN,
+    get world() { return world; },   // live: newGame and restore swap the world out
     newGame, serialize, restore, step, seedDice: (n) => { dice = mulberry32(n); },
     fits, place, plotFits, paint, remove, mark, edgeFits, setEdge, clearEdge, furnish, unfurnish, freeSlots, slots,
-    addPerson, setJob, dismiss, openings, room, moodOf, comfort, household, homeRooms,
-    possess, release, steer, prompts, act, walker,
-    piece, pieceAt, cellsOf, fixtures, useSpot, walls, walkable, findPath, stats, text, siteNeeds, delivered, jobsAt,
-    unlocked, capacity, stockTotal, collide, frontDoor,
+    placePerson, setTrade, dismiss, openings, room, moodOf, comfort, household, homeRooms,
+    piece, pieceAt, cellsOf, fixtures, useSpot, walls, walkable, rowable, reachable, reachCell, findPath, fishSpot,
+    stats, text, siteNeeds, delivered, jobsAt, unlocked, capacity, stockTotal, frontDoor,
   };
 }

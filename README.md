@@ -49,7 +49,7 @@ front page agree. The game folders:
 
 `backing-band`, `blackout`, `creator-rooms`, `donut-works`, `glowbound`, `hearthvale`,
 `hollowmarch`, `lantern-deep`, `marble-run`, `neon-roll`,
-`pocket-express`, `reedwater`, `the-garden-shed`, `the-wizards-muddle`, `toy-racers`,
+`pocket-express`, `the-garden-shed`, `the-wizards-muddle`, `toy-racers`,
 `willow-mere`, `wizz-delivery`
 
 Plus three tools: `photo-splats/` (photos you can turn round in 3D), `machine-imaginaire/`

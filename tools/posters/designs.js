@@ -17,21 +17,34 @@ const line = (host, text, css) => box(host, `left:0;width:100%;text-align:center
 const rand = (seed) => () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 
 export default {
-  // ---------- Hearthvale: a toy-brick village; a painted wooden sign over the valley ----------
+  // ---------- Hearthvale: a pink dawn mist over the lake village, the title in lake blue
+  // between two clumps of reeds (the old Reedwater poster's look, renamed with the game) ----------
   'hearthvale': {
-    fonts: ['100px "Lilita One"', '600 30px Fredoka'],
+    fonts: ['600 100px "Fraunces Variable"', '30px "Patrick Hand"'],
     async draw(host, { plate }) {
-      img(host, plate(), 'left:0;top:0;width:100%;height:100%;object-fit:cover;filter:saturate(1.08) brightness(1.04)');
-      box(host, 'inset:0;background:linear-gradient(180deg,rgba(255,244,214,.97) 0%,rgba(255,240,205,.85) 19%,rgba(255,236,196,0) 34%)');
-      box(host, 'inset:0;background:radial-gradient(ellipse at 50% 60%,transparent 60%,rgba(40,22,8,.35) 100%)');
+      img(host, plate(), 'left:0;top:0;width:100%;height:100%;object-fit:cover;filter:saturate(1.05)');
+      box(host, 'inset:0;background:linear-gradient(180deg,#f7e3dc 0%,rgba(247,227,220,.9) 19%,rgba(247,227,220,.5) 30%,rgba(247,227,220,0) 40%,rgba(0,0,0,0) 86%,rgba(30,50,50,.3) 100%)');
       const svg = sheet(host);
+      // reeds and bulrushes at both sides of the title, and a heron's flight line
+      const reeds = (x0, flip) => {
+        let s = '';
+        for (let i = 0; i < 7; i++) {
+          const x = x0 + flip * i * 11, h = 120 + ((i * 37) % 60), lean = flip * (6 + (i % 3) * 5);
+          s += `<path d="M ${x} 330 q ${lean * 0.4} ${-h * 0.5} ${lean} ${-h}" stroke="#4f6e3a" stroke-width="5" fill="none" stroke-linecap="round"/>`;
+          if (i % 2 === 0) s += `<rect x="${x + lean - 6}" y="${330 - h - 4}" width="12" height="34" rx="6" fill="#6b4a2e" transform="rotate(${lean * 0.5} ${x + lean} ${330 - h})"/>`;
+        }
+        return s;
+      };
+      svg.insertAdjacentHTML('beforeend', `<g opacity=".92">${reeds(28, 1)}${reeds(692, -1)}</g>
+        <g fill="none" stroke="#4a5a62" stroke-width="3" stroke-linecap="round"><path d="M 470 64 q 12 -12 24 0 q 12 -12 24 0"/><path d="M 520 92 q 8 -8 16 0 q 8 -8 16 0"/></g>`);
+      const soft = "'SOFT' 100, 'WONK' 0, 'opsz' 144";
       lettering(svg, {
-        text: 'Hearthvale', font: 'Lilita One', x: 360, y: 170, width: 610, arc: 1100,
-        fill: ['#fffbe8', '#ffe08a', '#f2a93b'],
-        outline: [[30, '#fff4d8'], [17, '#5a3216']],
-        extrude: { depth: 11, dx: 0, dy: 1, from: '#5a3216', to: '#2e170a' },
-        shadow: { dy: 6, blur: 10, color: 'rgba(60,30,10,.45)' },
-        sheen: 0.5,
+        text: 'Hearthvale', font: 'Fraunces Variable', weight: 600, variation: soft, x: 360, y: 190, width: 620,
+        fill: ['#e9f4f2', '#9cc8cf', '#3f7f95'],
+        outline: [[20, '#fbf4ee'], [10, '#24485a']],
+        extrude: { depth: 8, dx: 0, dy: 1, from: '#24485a', to: '#12242e' },
+        shadow: { dy: 6, blur: 10, color: 'rgba(20,40,50,.35)' },
+        sheen: 0.45,
       });
     },
   },
@@ -377,37 +390,6 @@ export default {
         },
       });
       lettering(svg, { text: 'imaginaire', font: 'Syne Variable', weight: 500, x: 360, y: 238, width: 560, spacing: 6, fill: rust });
-    },
-  },
-
-  // ---------- Reedwater: a pink dawn mist, the title in lake blue between two clumps of reeds ----------
-  'reedwater': {
-    fonts: ['600 100px "Fraunces Variable"', '30px "Patrick Hand"'],
-    async draw(host, { plate }) {
-      img(host, plate(), 'left:0;top:0;width:100%;height:100%;object-fit:cover;filter:saturate(1.05)');
-      box(host, 'inset:0;background:linear-gradient(180deg,#f7e3dc 0%,rgba(247,227,220,.9) 19%,rgba(247,227,220,.5) 30%,rgba(247,227,220,0) 40%,rgba(0,0,0,0) 86%,rgba(30,50,50,.3) 100%)');
-      const svg = sheet(host);
-      // reeds and bulrushes at both sides of the title, and a heron's flight line
-      const reeds = (x0, flip) => {
-        let s = '';
-        for (let i = 0; i < 7; i++) {
-          const x = x0 + flip * i * 11, h = 120 + ((i * 37) % 60), lean = flip * (6 + (i % 3) * 5);
-          s += `<path d="M ${x} 330 q ${lean * 0.4} ${-h * 0.5} ${lean} ${-h}" stroke="#4f6e3a" stroke-width="5" fill="none" stroke-linecap="round"/>`;
-          if (i % 2 === 0) s += `<rect x="${x + lean - 6}" y="${330 - h - 4}" width="12" height="34" rx="6" fill="#6b4a2e" transform="rotate(${lean * 0.5} ${x + lean} ${330 - h})"/>`;
-        }
-        return s;
-      };
-      svg.insertAdjacentHTML('beforeend', `<g opacity=".92">${reeds(28, 1)}${reeds(692, -1)}</g>
-        <g fill="none" stroke="#4a5a62" stroke-width="3" stroke-linecap="round"><path d="M 470 64 q 12 -12 24 0 q 12 -12 24 0"/><path d="M 520 92 q 8 -8 16 0 q 8 -8 16 0"/></g>`);
-      const soft = "'SOFT' 100, 'WONK' 0, 'opsz' 144";
-      lettering(svg, {
-        text: 'Reedwater', font: 'Fraunces Variable', weight: 600, variation: soft, x: 360, y: 190, width: 560,
-        fill: ['#e9f4f2', '#9cc8cf', '#3f7f95'],
-        outline: [[20, '#fbf4ee'], [10, '#24485a']],
-        extrude: { depth: 8, dx: 0, dy: 1, from: '#24485a', to: '#12242e' },
-        shadow: { dy: 6, blur: 10, color: 'rgba(20,40,50,.35)' },
-        sheen: 0.45,
-      });
     },
   },
 

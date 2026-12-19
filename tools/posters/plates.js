@@ -12,15 +12,22 @@ const tick = (ms) => `await new Promise((r) => setTimeout(r, ${ms}));`;
 module.exports = {
   'hearthvale': {
     canvas: '#screen',
-    // a small village round the green, grown for a couple of days
+    // a small village round the green on the lake, grown for a few days
     before: `const H = window.__hearthvale, w = H.w;
       w.newGame(4242);
       const G = w.GREEN;
       const put = (t, x, z, r = 0) => w.place(t, G.x + x, G.z + z, r);
-      w.S.renown = 60;
       const fails = [];
-      // each building on the nearest open ground to the green, spiralling out
-      for (const t of ['bedroom', 'bedroom', 'bedroom', 'kitchen', 'dining', 'woodcutter', 'bakery', 'forge', 'tavern', 'barn', 'well']) {
+      // the first home goes up at once while nobody lives here, and the first folk take its beds
+      let first = false;
+      for (let ring = 1; ring < 4 && !first; ring++) for (let dz = -ring; dz <= ring && !first; dz++) for (let dx = -ring; dx <= ring && !first; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dz)) !== ring) continue;
+        for (let r = 0; r < 4 && !first; r++) if (put('bedroom', dx, dz, r).ok) first = true;
+      }
+      if (!first) fails.push('first bedroom');
+      w.placePerson(null); w.placePerson(null);
+      // the rest on the nearest open ground to the green, spiralling out
+      for (const t of ['bedroom', 'kitchen', 'dining', 'woodcutter', 'bakery', 'tavern', 'barn', 'well']) {
         let ok = false;
         for (let ring = 2; ring < 14 && !ok; ring++) for (let dx = -ring; dx <= ring && !ok; dx++) for (const dz of [-ring, ring]) {
           if (ok) break;
@@ -31,17 +38,24 @@ module.exports = {
       }
       window.__posterFails = fails;
       put('flowers', -1, 1); put('flowers', 1, 1); put('bench', 2, 2); put('lamp', -2, 2);
-      for (let i = 0; i < 4; i++) w.addPerson(null);
       let done = false;
       for (let dz = 3; dz < 10 && !done; dz++) for (let dx = -9; dx < 4 && !done; dx++)
         if (w.plotFits('field', G.x + dx, G.z + dz, G.x + dx + 3, G.z + dz + 3).ok) { w.paint('field', G.x + dx, G.z + dz, G.x + dx + 3, G.z + dz + 3); done = true; }
-      w.grant && w.grant(500);
-      H.fast(24 * 4); H.fast(((13 - JSON.parse(H.text()).hour) % 24 + 24) % 24); H.roofs(true);`,
-    drive: `const H = window.__hearthvale, G = H.w.GREEN;
+      H.fast(24 * 4); H.fast(((13 - JSON.parse(H.text()).hour) % 24 + 24) % 24); H.roofs(true);
+      for (let i = 0; i < 2; i++) w.placePerson(null);`,
+    drive: `const H = window.__hearthvale, land = H.w.world.landFine;
       const b = H.w.P.filter((p) => p.built && p.t !== 'cart');
-      const mx = b.reduce((a, p) => a + p.x, 0) / b.length, mz = b.reduce((a, p) => a + p.z, 0) / b.length;
-      H.look(mx + 1, mz + 2, 44, 0.65, 0.68); ${tick(1500)}
-      return H.w.P.filter((p) => p.built).length + ' built of ' + H.w.P.length + '; ' + window.__posterFails.join(', ');`,
+      const mx = b.reduce((a, p) => a + p.x * 4 + 2, 0) / b.length, mz = b.reduce((a, p) => a + p.z * 4 + 2, 0) / b.length;
+      // the bearing from the village to the nearest open water, so the lake fills the frame
+      let a0 = null;
+      for (let r = 6; r <= 44 && a0 === null; r += 3) for (let a = 0; a < 6.283 && a0 === null; a += 0.15) {
+        const ix = Math.round(mx + Math.sin(a) * r * 4), iz = Math.round(mz + Math.cos(a) * r * 4);
+        if (ix < 0 || iz < 0 || ix >= 160 || iz >= 146) continue;
+        if (!land[iz * 160 + ix]) a0 = a;
+      }
+      const yaw = (a0 === null ? 0.65 : a0);
+      H.look(mx + (a0 === null ? 0 : Math.sin(a0) * 14), mz + (a0 === null ? 0 : Math.cos(a0) * 14), 52, yaw + 0.55, 0.88); ${tick(1500)}
+      return H.w.P.filter((p) => p.built).length + ' built of ' + H.w.P.length + '; bearing ' + (a0 === null ? 'none' : a0.toFixed(2));`,
     wait: 1500,
   },
   'neon-roll': {
@@ -240,41 +254,6 @@ module.exports = {
       M.render({ seed: 'poster-3', style: 'dunham' }); ${tick(300)}
       return out;`,
     drive: `document.getElementById('art').style.objectFit = 'cover';`,
-  },
-  'reedwater': {
-    canvas: '#screen',
-    // a pink dawn out on the long lake: Isla rowing home with a line of ducklings behind her,
-    // the duck waiting by the reeds, a hedgehog adrift on its log, the far shore's pines
-    before: `const L = window.__reed, w = L.w;
-      document.getElementById('dl-help').close();
-      w.newGame(4242);
-      for (const [k, n] of Object.entries({ wood: 80, nails: 60 })) w.give(k, n);
-      w.S.money = 500;
-      const c = w.S.camp, cands = [];
-      for (let z = 3; z < w.H - 3; z++) for (let x = 3; x < w.W - 3; x++) if (w.ground[w.idx(x, z)] === 0 && w.landDist[w.idx(x, z)] <= 1 && w.region[w.idx(x, z)] === 1) cands.push({ x: x + 0.5, z: z + 0.5, d: Math.hypot(x - c.x, z - c.z) });
-      cands.sort((a, b) => a.d - b.d);
-      const spot = cands.find((q) => w.fits('dock', q.x, q.z).ok);
-      const up = () => { for (const o of w.builds()) { if (!o.done) { o.left = 0.01; for (let i = 0; i < 300 && !o.done; i++) { if (!w.P.cur && !w.P.queue.length) w.act('build', o.id); w.step(0.1); } } } };
-      w.place('dock', spot.x, spot.z); up(); const boat = w.place('boat', 0, 0).thing; up();
-      w.act('row', boat.id); for (let i = 0; i < 300 && !w.P.inBoat; i++) w.step(0.1);
-      // out by the duck's nest, rowing toward it with three ducklings in her wake
-      const n = w.S.nests.duck;
-      let p = null;
-      for (let r = 9; r < 20 && !p; r++) for (let a = 0; a < 6.28 && !p; a += 0.3) { const x = n.x + Math.cos(a) * r, z = n.z + Math.sin(a) * r; if (w.sdAt(x, z) > 3.5) p = { x, z }; }
-      Object.assign(w.P, { x: p.x, z: p.z }); Object.assign(w.P.b, { a: Math.atan2(n.z - p.z, n.x - p.x), vx: 0, vz: 0, w: 0 });
-      const ys = w.S.young.filter((y) => y.kind === 'duckling');
-      ys.forEach((y, i) => { y.state = 'follow'; y.x = p.x - Math.cos(w.P.b.a) * (2 + i); y.z = p.z - Math.sin(w.P.b.a) * (2 + i); w.S.chain.push(y.id); });
-      const f = w.S.friends[0]; f.rx = p.x + 4; f.rz = p.z + 3;
-      w.S.t = Math.floor(w.S.t / 24) * 24 + 24 + 6.6;
-      w.row({ L: true, R: true });
-      for (let i = 0; i < 60; i++) w.step(1 / 30);
-      L.loop.stop();
-      L.rebuild(true);`,
-    drive: `const L = window.__reed;
-      L.cam.yaw = L.w.P.face + Math.PI + 0.5; L.cam.dist = 22; L.cam.pitch = 0.55;
-      for (let i = 0; i < 80; i++) L.frame(0.05); ${tick(500)}
-      return L.text();`,
-    wait: 400,
   },
   'the-garden-shed': {
     canvas: '#scene',

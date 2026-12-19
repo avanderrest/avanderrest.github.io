@@ -1,4 +1,4 @@
-/* Reedwater: the seeded land, lake and nature, with no page access, so the tests can build
+/* Hearthvale: the seeded land, lake and nature, with no page access, so the tests can build
    whole worlds of it in Node. The map is the old Reedwater's: 160 x 146 fine cells of one
    unit, a wobbly lake (a radius wandering with harmonics 2-6) with bays round the north, a
    channel that runs off the map at both ends, and two islands — so the land is cut in two:
