@@ -238,7 +238,8 @@ function render(data) {
     </header>
     <div class="sb-shelves">
       <h2 class="sb-h">Games</h2>
-${indent(shelf('games', 'Games', data.games.map(unifiedCard)), 6)}
+${indent(shelf('games', 'Games', data.games.filter((t) => !(t.toy || t.app)).map(postcard)), 6)}
+${indent(shelf('play', 'Toys and tools', data.games.filter((t) => t.toy || t.app).map((t) => playCard(t))), 6)}
       ${more('games.html', 'More games')}
       <h2 class="sb-h sb-h-photos">Photos</h2>
 ${indent(photoRows, 6)}
