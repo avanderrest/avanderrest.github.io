@@ -58,14 +58,6 @@
    "title": "Hollowmarch"
   },
   {
-   "game": "airport-sim",
-   "title": "Mini Airport Manager"
-  },
-  {
-   "game": "snowman-yard",
-   "title": "Snowman Yard"
-  },
-  {
    "game": "glowbound",
    "title": "Glowbound"
   },
@@ -80,6 +72,18 @@
   {
    "game": "hearthvale",
    "title": "Hearthvale"
+  },
+  {
+   "game": "airport-sim",
+   "title": "Mini Airport Manager"
+  },
+  {
+   "game": "snowman-yard",
+   "title": "Snowman Yard"
+  },
+  {
+   "game": "weekly-shop",
+   "title": "Meal Budget"
   }
  ],
  "toys": [
@@ -126,12 +130,6 @@
    "line": "restyle a photo in one click",
    "img": "images/posters/image-studio.jpg",
    "phone": false
-  },
-  {
-   "app": "weekly-shop",
-   "title": "Weekly Shop",
-   "line": "plan meals, calories and a Sainsbury's list",
-   "img": "images/posters/weekly-shop.jpg"
   }
  ],
  "side": {
