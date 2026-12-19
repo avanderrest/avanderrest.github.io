@@ -81,7 +81,7 @@
       position: absolute;
       top: 60px;
       right: 12px;
-      bottom: 120px; /* hard stop above the toolbar */
+      bottom: 140px; /* hard stop well above the bottom toolbar */
       display: flex;
       flex-direction: column;
       gap: 8px;
@@ -175,14 +175,14 @@
       font-size: 16px;
       padding: 0;
     }
-    /* Transient toasts (bottom centre) */
+    /* Transient toasts: always parked above the build toolbar, never on the buttons */
     #toasts {
       position: absolute;
-      bottom: 26px;
+      bottom: 104px;
       left: 50%;
       transform: translateX(-50%);
       display: flex;
-      flex-direction: column;
+      flex-direction: column-reverse;
       gap: 6px;
       align-items: center;
       z-index: 25;
@@ -198,7 +198,7 @@
       color: #d7e3f1;
       box-shadow: 0 4px 14px rgba(0,0,0,0.3);
       animation: slideIn 0.2s ease;
-      max-width: 70vw;
+      max-width: 480px;
     }
     .toast.good { border-left-color: var(--green); }
     .toast.bad { border-left-color: var(--red); }
@@ -610,10 +610,13 @@
     missedOfferRepPenalty: 2,
     departBonusRep: 2,
     emergencyChancePerMinute: 0.08, // evaluated on takeoff/landing events
-    emergencyClearTime: 10,
-    emergencyClearTimeWithTruck: 4,
+    emergencyClearTime: 25, // runway stays closed this long without a fire truck
+    emergencyOnsiteTime: 3, // on-scene response once the truck arrives
     approachAltitude: 140,
-    gateServiceRadius: 26
+    gateServiceRadius: 26,
+    inboundBagFraction: 0.5, // share of pax whose bags arrive at the claim belt
+    claimUnloadInterval: 0.35,
+    claimBagLife: 16
   };
 
   const FlightState = Object.freeze({
@@ -696,13 +699,23 @@
         { id: 'G3', name: 'Gate 3', x: 700, y: 360, w: 110, h: 70, unlocked: false, flightId: null, buildCost: 900 }
       ],
       terminal: { x: 180, y: 470, w: 760, h: 190 },
-      entrance: { x: 560, y: 640 },
-      security: { x: 312, y: 545, w: 248, h: 34 },
-      checkin: { x: 415, y: 604, w: 140, h: 26, desks: 2 },
+      // Two landside doors: departures in at the centre, arrivals out at the
+      // east end next to baggage claim.
+      entrance: { x: 500, y: 648 },
+      arrivalsExit: { x: 880, y: 648 },
+      // Wide screening chokepoint across the terminal: landside queue south,
+      // one-way lanes through, airside concourse north (lanes west→east order).
+      security: { x: 300, y: 548, w: 490, h: 32 },
+      securityLanes: [740, 660, 580, 500, 420],
+      checkin: { x: 360, y: 610, w: 300, h: 22, desks: 3 },
       shops: [
-        { id: 'S1', name: 'Shop 1', x: 560, y: 525, w: 100, h: 75, unlocked: true },
-        { id: 'S2', name: 'Shop 2', x: 700, y: 525, w: 100, h: 75, unlocked: false, buildCost: 700 }
+        { id: 'S1', name: 'Shop 1', x: 540, y: 488, w: 100, h: 40, unlocked: true },
+        { id: 'S2', name: 'Shop 2', x: 680, y: 488, w: 100, h: 40, unlocked: false, buildCost: 700 }
       ],
+      // East airside arrivals wing: truck dock on the apron, carousel inside.
+      baggageClaim: { x: 820, y: 488, w: 115, h: 72, cx: 878, cy: 528, dock: { x: 862, y: 452 } },
+      // Baggage handling room behind the check-in row (landside west).
+      depot: { x: 210, y: 580, w: 144, h: 52, beltY: 606, beltEastX: 360, beltWestX: 260 },
       fireStation: { x: 980, y: 500, w: 100, h: 90, hasTruck: false, buildCost: 600 },
       staff: {
         securityOfficers: 1,
@@ -744,6 +757,8 @@
       this.emergencySmoke = false;
       this.alertFlash = 0;
       this.heading = 0;
+      this.inboundPending = 0; // arrival bags still to be trucked to the claim hall
+      this._inboundAcc = 0;
     }
 
     get turnaroundDone() {
@@ -837,10 +852,20 @@
       this.flights = [];
       this.passengers = [];
       this.bags = [];
+      this.inboundBags = []; // arrival bags waiting at the stand for a truck
+      this.claimBags = []; // bags riding the arrivals carousel
       this.trucks = [];
       for (let i = 0; i < 3; i++) {
-        this.trucks.push(new BagTruck(i, { x: 330 + i * 36, y: 548 }));
+        this.trucks.push(new BagTruck(i, { x: 220 + i * 30, y: 448 }));
       }
+      // Fire truck entity (drives to the runway for emergencies once purchased)
+      const fs0 = this.world.fireStation;
+      this.fireTruck = {
+        state: 'station', // station | responding | onsite | returning
+        pos: { x: fs0.x + fs0.w / 2, y: fs0.y + fs0.h / 2 },
+        path: [],
+        timer: 0
+      };
       this.logEntries = [];
       this.nextOfferIn = 4;
       this.flightCounter = 100;
@@ -1221,15 +1246,18 @@
 
     syncNotifications() {
       const offers = this.flights.filter(f => f.state === FlightState.OFFER);
-      const sig = offers.map(o => o.id).join('|');
+      // Only one aircraft may hold for landing at a time: while an arrival is
+      // circling, other offers cannot be accepted.
+      const holding = this.flights.some(f => f.state === FlightState.APPROACHING || f.state === FlightState.GO_AROUND);
+      const sig = offers.map(o => o.id).join('|') + '#' + holding;
       if (sig === this._notifSig) return;
       this._notifSig = sig;
       this.ui.notifications.innerHTML = offers.map(o => `
         <div class="notif">
           <div class="notif-title">✈ New flight ${o.flightNo}</div>
-          <div class="notif-sub">${o.passengerCount} pax · pays ${formatMoney(o.payout)}<br>Arrives ${formatTime(o.arrivalTime)} · due ${formatTime(o.departureDue)}</div>
+          <div class="notif-sub">${o.passengerCount} pax · pays ${formatMoney(o.payout)}<br>Arrives ${formatTime(o.arrivalTime)} · due ${formatTime(o.departureDue)}${holding ? '<br><span style="color:#ffc9a6;">Landing slot busy — land the current arrival first</span>' : ''}</div>
           <div class="actions">
-            <button class="small good" data-action="accept" data-id="${o.id}">Accept</button>
+            <button class="small good" data-action="accept" data-id="${o.id}" ${holding ? 'disabled title="Only one aircraft can hold for landing at a time."' : ''}>Accept</button>
             <button class="small" data-action="decline" data-id="${o.id}">Decline</button>
           </div>
         </div>`).join('');
@@ -1460,6 +1488,17 @@
 
     acceptOffer(flight) {
       if (flight.state !== FlightState.OFFER) return;
+      // Enforce a single arrival in the hold: only one plane is ever
+      // available to land at a time.
+      const holding = this.flights.some(f =>
+        (f.state === FlightState.APPROACHING || f.state === FlightState.GO_AROUND) && f.id !== flight.id);
+      if (holding) {
+        const msg = 'Only one aircraft can hold for landing at a time — land the current arrival first.';
+        this.addLog(`${flight.flightNo} accept blocked: ${msg}`, 'warn');
+        this.showToast(msg, '');
+        this.syncUI();
+        return;
+      }
       flight.state = FlightState.APPROACHING;
       flight.stateTime = 0;
       flight.visible = true;
@@ -1654,6 +1693,10 @@
       flight.turnaround.boardedCount = flight.turnaround.boardedCount || 0;
       flight.turnaround.spawnedPassengers = flight.turnaround.spawnedPassengers || 0;
 
+      // Schedule the arrival bags for the claim hall.
+      flight.inboundPending = Math.ceil(flight.passengerCount * CONFIG.inboundBagFraction);
+      flight._inboundAcc = 0;
+
       // Ensure any pre-spawned passengers know the assigned gate.
       for (const p of this.passengers) {
         if (p.flightId === flight.id) p.gateId = flight.gateId;
@@ -1717,11 +1760,13 @@
     }
 
     _securityLineSpot(i) {
+      // Queue snakes across the landside face of the screening hall; the front
+      // of the line sits at the east end beside the first lane.
       const s = this.world.security;
-      const row = Math.floor(i / 20);
-      const c = i - row * 20;
-      const x = row % 2 === 0 ? s.x + 20 - c * 8 : s.x - 132 + c * 8;
-      return { x, y: s.y - 2 - row * 9 };
+      const row = Math.floor(i / 26);
+      const c = i - row * 26;
+      const x = row % 2 === 0 ? s.x + s.w - 16 - c * 9 : s.x + 16 + c * 9;
+      return { x, y: s.y + s.h + 12 + row * 9 };
     }
 
     updatePassengers(dt) {
@@ -1817,9 +1862,18 @@
           }
           case 'screening': {
             // Walk to their assigned lane and stay there while screening.
-            moveToward(p.pos, { x: sec.x + 22 + p.laneIdx * 24, y: sec.y + 48 }, p.speed, dt, p);
+            moveToward(p.pos, { x: this.world.securityLanes[p.laneIdx], y: sec.y + 18 }, p.speed, dt, p);
             p.screeningTimer -= dt;
             if (p.screeningTimer <= 0) {
+              // One-way output: leave the lane north into the airside concourse
+              // before deciding to shop or head for the gate.
+              p.state = 'exitSecurity';
+              p.exitX = this.world.securityLanes[p.laneIdx];
+            }
+            break;
+          }
+          case 'exitSecurity': {
+            if (moveToward(p.pos, { x: p.exitX, y: sec.y - 16 }, p.speed, dt, p)) {
               // Through security before their plane is ready for boarding?
               // Then they have time to visit a shop. Once the plane is docked
               // they head straight to the gate.
@@ -1863,9 +1917,11 @@
             break;
           }
           case 'toGate': {
-            // Wait in a post-security lounge inside the terminal until a gate is assigned.
+            // Wait in an airside holding pocket inside the terminal until a gate is assigned.
             if (!gateTarget) {
-              const lounge = { x: this.world.terminal.x + 520 + ((parseInt(p.id, 36) % 12) * 8), y: this.world.terminal.y + 100 + ((parseInt(p.id, 36) % 5) * 6) };
+              const h = parseInt(p.id, 36);
+              const pocket = h % 2 === 0 ? { x0: 205, x1: 292 } : { x0: 420, x1: 492 };
+              const lounge = { x: pocket.x0 + (h % 10) * ((pocket.x1 - pocket.x0) / 10), y: 482 + (h % 3) * 7 };
               moveToward(p.pos, lounge, p.speed, dt, p);
               break;
             }
@@ -2001,6 +2057,98 @@
           }
         }
       }
+
+      // 6) Arrivals: docked aircraft shed inbound bags beside the stand; idle
+      // trucks (only when no outbound work waits) shuttle them to the claim
+      // hall, where they ride the carousel and roll back to the exit.
+      for (const f of this.flights) {
+        if (f.state !== FlightState.AT_GATE || !(f.inboundPending > 0)) continue;
+        const gate = this.world.gates.find(g => g.id === f.gateId);
+        if (!gate) continue;
+        f._inboundAcc += dt * 0.8;
+        while (f._inboundAcc >= 1 && f.inboundPending > 0) {
+          f._inboundAcc -= 1;
+          f.inboundPending--;
+          const b = new Bag(f.id);
+          b.state = 'atPlane';
+          b.pos = { x: gate.x + gate.w + 26 + rand(-6, 6), y: gate.y + 35 + rand(-6, 6) };
+          this.inboundBags.push(b);
+        }
+      }
+
+      for (const truck of this.trucks) {
+        if (truck.state !== 'idle') continue;
+        // Outbound bags always come first: only help with arrivals when the
+        // check-in belt is not already backed up.
+        if (this.bags.length > 4) continue;
+        const f = this.flights.find(fl => fl.state === FlightState.AT_GATE &&
+          this.inboundBags.some(b => b.flightId === fl.id));
+        if (!f) continue;
+        const gate = this.world.gates.find(g => g.id === f.gateId);
+        if (!gate) continue;
+        const sx = gate.x + gate.w + 26, sy = gate.y + 35;
+        truck.state = 'toPlaneIn';
+        truck.mode = 'inbound';
+        truck.flightId = f.id;
+        truck.path = [{ x: truck.pos.x, y: 380 }, { x: sx, y: 380 }, { x: sx, y: sy }];
+      }
+
+      for (const truck of this.trucks) {
+        if (truck.state === 'toPlaneIn' || truck.state === 'toClaim') {
+          if (truck.path.length > 0) {
+            const next = truck.path[0];
+            if (moveToward(truck.pos, next, CONFIG.truckSpeed, dt, truck)) truck.path.shift();
+          } else if (truck.state === 'toPlaneIn') {
+            truck.state = 'loadingIn';
+            truck.unloadTimer = 0.5;
+          } else {
+            truck.state = 'claimIn';
+            truck.unloadTimer = CONFIG.claimUnloadInterval;
+          }
+        } else if (truck.state === 'loadingIn') {
+          truck.unloadTimer -= dt;
+          if (truck.unloadTimer <= 0) {
+            const idx = this.inboundBags.findIndex(b => b.flightId === truck.flightId);
+            if (idx !== -1 && truck.bags.length < CONFIG.truckCapacity) {
+              this.inboundBags.splice(idx, 1);
+              truck.bags.push(truck.flightId);
+              truck.unloadTimer = 0.5;
+            } else if (truck.bags.length > 0) {
+              const dock = this.world.baggageClaim.dock;
+              truck.state = 'toClaim';
+              truck.path = [{ x: truck.pos.x, y: 380 }, { x: dock.x, y: 380 }, { x: dock.x, y: dock.y }];
+            } else {
+              truck.state = 'idle';
+              truck.flightId = null;
+              truck.mode = null;
+            }
+          }
+        } else if (truck.state === 'claimIn') {
+          truck.unloadTimer -= dt;
+          if (truck.unloadTimer <= 0 && truck.bags.length > 0) {
+            truck.unloadTimer = CONFIG.claimUnloadInterval;
+            truck.bags.pop();
+            this.claimBags.push({ id: uid(), angle: rand(0, Math.PI * 2), life: CONFIG.claimBagLife });
+            while (this.claimBags.length > 26) this.claimBags.shift();
+          }
+          if (truck.bags.length === 0) {
+            truck.path = [
+              { x: truck.pos.x, y: 380 },
+              { x: truck.dock.x, y: 380 },
+              { x: truck.dock.x, y: truck.dock.y }
+            ];
+            truck.state = 'returning';
+          }
+        }
+      }
+    }
+
+    updateClaimBags(dt) {
+      for (const b of this.claimBags) {
+        b.angle += dt * 1.1;
+        b.life -= dt;
+      }
+      this.claimBags = this.claimBags.filter(b => b.life > 0);
     }
 
     // ---------------------- Flight state machine ----------------------
@@ -2263,6 +2411,7 @@
               }
               // Cleanup
               this.passengers = this.passengers.filter(p => p.flightId !== f.id);
+              this.inboundBags = this.inboundBags.filter(b => b.flightId !== f.id);
             }
             break;
           }
@@ -2296,32 +2445,93 @@
       if (rw.emergency) return;
       flight.emergencySmoke = true;
       const hasTruck = this.world.fireStation.hasTruck;
-      const total = hasTruck ? CONFIG.emergencyClearTimeWithTruck : CONFIG.emergencyClearTime;
-      rw.emergency = { flightId: flight.id, timer: total, total };
+      rw.emergency = { flightId: flight.id, timer: CONFIG.emergencyClearTime, total: CONFIG.emergencyClearTime, truckDispatched: hasTruck };
       rw.occupiedMode = 'emergency';
+      if (hasTruck) this.dispatchFireTruck(flight);
       this.addLog(
-        `Engine smoke reported for ${flight.flightNo}! It continues its ${flight.state === FlightState.TAKEOFF ? 'departure' : 'landing'} while the runway is closed for the response. ${hasTruck ? 'Fire truck responding.' : 'No fire truck — clearing takes longer.'}`,
+        `Engine smoke reported for ${flight.flightNo}! It continues its ${flight.state === FlightState.TAKEOFF ? 'departure' : 'landing'} while the runway is closed for the response. ${hasTruck ? 'Fire truck dispatched.' : 'No fire truck — crews take much longer to clear it.'}`,
         'bad'
       );
     }
 
-    // Global emergency clock: the affected plane keeps operating, but the runway
-    // stays closed until the response finishes (shorter with a fire truck).
+    // Global emergency clock: without a truck the closure simply runs its
+    // timer. With a truck dispatched, the clock is suspended and the
+    // emergency only clears once the crew has driven to the runway and
+    // worked the scene.
+    clearEmergencyRunway(message) {
+      const rw = this.world.runway;
+      if (!rw.emergency) return;
+      const f = this.flights.find(x => x.id === rw.emergency.flightId);
+      if (f) f.emergencySmoke = false;
+      if (rw.occupiedBy === rw.emergency.flightId) {
+        rw.occupiedBy = null;
+        rw.occupiedMode = null;
+      }
+      rw.emergency = null;
+      // Reset per-flight hold notices so the next emergency announces again.
+      for (const fl of this.flights) fl._emHoldAnnounced = false;
+      this.addLog(message, 'good');
+    }
+
     updateRunwayEmergency(dt) {
       const rw = this.world.runway;
       if (!rw.emergency) return;
+      if (rw.emergency.truckDispatched) return; // the fire truck controls the clock
       rw.emergency.timer -= dt;
-      if (rw.emergency.timer <= 0) {
-        const f = this.flights.find(x => x.id === rw.emergency.flightId);
-        if (f) f.emergencySmoke = false;
-        if (rw.occupiedBy === rw.emergency.flightId) {
-          rw.occupiedBy = null;
-          rw.occupiedMode = null;
+      if (rw.emergency.timer <= 0) this.clearEmergencyRunway('Emergency cleared. Runway reopened.');
+    }
+
+    dispatchFireTruck(flight) {
+      const t = this.fireTruck;
+      const rw = this.world.runway;
+      const tx = clamp(flight ? flight.pos.x : rw.x + rw.w / 2, rw.x + 60, rw.x + rw.w - 60);
+      const ty = rw.y + rw.h + 24; // staging point just south of the runway
+      t.state = 'responding';
+      t.path = [
+        { x: t.pos.x, y: 460 },
+        { x: tx, y: 460 },
+        { x: tx, y: ty }
+      ];
+      this.addLog('Fire truck rolling to the runway.', 'warn');
+    }
+
+    updateFireTruck(dt) {
+      const t = this.fireTruck;
+      if (!this.world.fireStation.hasTruck) return;
+      switch (t.state) {
+        case 'responding': {
+          if (t.path.length > 0) {
+            const next = t.path[0];
+            if (moveToward(t.pos, next, CONFIG.truckSpeed * 1.5, dt, t)) t.path.shift();
+          } else {
+            t.state = 'onsite';
+            t.timer = CONFIG.emergencyOnsiteTime;
+          }
+          break;
         }
-        rw.emergency = null;
-        // Reset per-flight hold notices so the next emergency announces again.
-        for (const fl of this.flights) fl._emHoldAnnounced = false;
-        this.addLog('Emergency cleared. Runway reopened.', 'good');
+        case 'onsite': {
+          t.timer -= dt;
+          if (t.timer <= 0) {
+            this.clearEmergencyRunway('Fire crews on scene — emergency cleared. Runway reopened.');
+            t.state = 'returning';
+            const home = this.world.fireStation;
+            t.path = [
+              { x: t.pos.x, y: 460 },
+              { x: home.x + home.w / 2, y: 460 },
+              { x: home.x + home.w / 2, y: home.y + home.h / 2 }
+            ];
+          }
+          break;
+        }
+        case 'returning': {
+          if (t.path.length > 0) {
+            const next = t.path[0];
+            if (moveToward(t.pos, next, CONFIG.truckSpeed, dt, t)) t.path.shift();
+          } else {
+            t.state = 'station';
+          }
+          break;
+        }
       }
     }
 
@@ -2346,15 +2556,19 @@
       // plane departs and frees a slot.
       this.nextOfferIn -= dt;
       if (this.nextOfferIn <= 0) {
+        // One offer at a time: nothing new spawns until the current offer is
+        // accepted, declined or expired.
         const cap = this.world.gates.filter(g => g.unlocked).length * 2;
         const active = this.flights.filter(f =>
           f.state !== FlightState.OFFER && f.state !== FlightState.DEPARTED && f.state !== FlightState.EXPIRED
         ).length;
-        if (active < cap) {
+        const pending = this.flights.some(f => f.state === FlightState.OFFER);
+        const holding = this.flights.some(f => f.state === FlightState.APPROACHING || f.state === FlightState.GO_AROUND);
+        if (active < cap && !pending && !holding) {
           this.spawnOffer();
           this.nextOfferIn = rand(CONFIG.offerIntervalMin, CONFIG.offerIntervalMax);
         } else {
-          // At capacity: check again shortly.
+          // At capacity, an offer pending, or an arrival already holding: check again shortly.
           this.nextOfferIn = 4;
         }
       }
@@ -2369,6 +2583,8 @@
       this.updateFlights(dt);
       this.updatePassengers(dt);
       this.updateBagsAndTrucks(dt);
+      this.updateClaimBags(dt);
+      this.updateFireTruck(dt);
 
       // Keep reputation/cash sane
       this.reputation = clamp(this.reputation, 0, 100);
@@ -2466,6 +2682,8 @@
       this._paxMeshes = new Map();
       this._truckMeshes = new Map();
       this._bagMeshes = new Map();
+      this._inboundBagMeshes = new Map();
+      this._claimBagMeshes = new Map();
       this._dragLine = null;
       this._hlMesh = null;
       this._hlBase = 0xffffff;
@@ -2621,8 +2839,8 @@
       }
 
       // Apron slab under the gates and the holding area (one flush surface,
-      // extended south so baggage trucks can drive from the terminal onto it)
-      box(550, 1.2, 146, 555, 0.6, 397, M(0xc9ced6), false, true);
+      // extended west for the baggage-truck docks and east to the claim dock)
+      box(670, 1.2, 146, 545, 0.6, 397, M(0xc9ced6), false, true);
 
       // Holding pad: outline strips only (no slab, so it can't clip the apron)
       const pad = w.taxiway.holdingPad;
@@ -2648,42 +2866,70 @@
       termLabel.position.set(t.x + 90, 40, t.y + 6);
       s.add(termLabel);
 
-      // Baggage depot room (inside terminal, top-left)
-      const bx = t.x + 24, by = t.y + 40, bw = 104, bh = 58;
-      box(bw, 0.3, bh, bx + bw / 2, 1.35, by + bh / 2, M(0xead9b8), false, true);
-      box(bw - 20, 4, 12, bx + bw / 2, 3.4, by + 30, M(0x5a5f6a), false, false);
+      // Baggage handling room behind the check-in row: the conveyor runs west
+      // from the desks into the depot where the bag trucks are loaded.
+      const dep = w.depot;
+      box(dep.w, 0.3, dep.h, dep.x + dep.w / 2, 1.35, dep.y + dep.h / 2, M(0xead9b8), false, true);
+      box(dep.beltEastX - dep.beltWestX, 1, 6, (dep.beltEastX + dep.beltWestX) / 2, 2.2, dep.beltY, M(0x3a414c), false, false);
+      box(dep.beltEastX - dep.beltWestX, 1.6, 1.2, (dep.beltEastX + dep.beltWestX) / 2, 2.4, dep.beltY - 4, M(0x8d959e), false, false);
+      box(dep.beltEastX - dep.beltWestX, 1.6, 1.2, (dep.beltEastX + dep.beltWestX) / 2, 2.4, dep.beltY + 4, M(0x8d959e), false, false);
       const bagLabel = this._makeLabelSprite('BAGGAGE DEPOT', { font: 'bold 20px sans-serif' });
-      bagLabel.position.set(bx + bw / 2, 7, by + bh / 2);
+      bagLabel.position.set(dep.x + dep.w / 2, 7, dep.y + 12);
       s.add(bagLabel);
 
-      // Security hall with desks (desk count follows hired officers)
+      // Security chokepoint: a wide screening band across the terminal with
+      // separate lanes — queues in from the landside, one-way output airside.
       const sec = w.security;
       box(sec.w + 12, 0.3, sec.h + 16, sec.x - 6 + (sec.w + 12) / 2, 1.35, sec.y - 8 + (sec.h + 16) / 2, M(0xfdfbf5), false, true);
       this._securityDesks = [];
+      const lanes = w.securityLanes;
       for (let i = 0; i < 5; i++) {
-        const desk = box(16, 9, 30, sec.x + 14 + i * 24 + 8, 5.7, sec.y + 41, M(0xd7cdb8), true, false);
-        const tray = box(10, 2, 8, sec.x + 14 + i * 24 + 8, 11.2, sec.y + 37, M(0x8fb7d9), false, false);
+        const laneX = lanes[i];
+        // Lane divider stubs, open at both ends so the flow stays one-way
+        box(2.5, 9, sec.h, laneX - 11, 5.7, sec.y + sec.h / 2, M(0xe6ddca), true, false);
+        box(2.5, 9, sec.h, laneX + 11, 5.7, sec.y + sec.h / 2, M(0xe6ddca), true, false);
+        const desk = box(16, 9, 12, laneX, 5.7, sec.y + sec.h - 8, M(0xd7cdb8), true, false);
+        const tray = box(10, 2, 8, laneX, 11.2, sec.y + sec.h - 12, M(0x8fb7d9), false, false);
         tray.visible = false;
         this._securityDesks.push({ desk, tray });
+        // Walk-through detector at the airside exit of each lane
+        box(2, 10, 2, laneX - 7, 6.2, sec.y - 6, M(0x8fb7d9), false, false);
+        box(2, 10, 2, laneX + 7, 6.2, sec.y - 6, M(0x8fb7d9), false, false);
+        box(16, 3, 2, laneX, 11.4, sec.y - 6, M(0x8fb7d9), false, false);
+        // One-way arrow painted on the floor just past each lane
+        const arrow = this._makeGroundLabel('↑', 14);
+        arrow.position.set(laneX, 1.5, sec.y - 18);
+        s.add(arrow);
       }
+      // X-ray scanner at the west end of the hall
+      box(14, 9, 7, sec.x + 20, 5.7, sec.y + sec.h / 2, M(0x9aa3ae), true, false);
+      box(10, 5, 5, sec.x + 20, 6.4, sec.y + sec.h / 2 + 4, M(0x2e3a4a), false, false);
       const secLabel = this._makeLabelSprite('SECURITY', { font: 'bold 20px sans-serif' });
-      secLabel.position.set(sec.x + 70, 7, sec.y + 2);
+      secLabel.position.set(sec.x + sec.w / 2, 9, sec.y + sec.h / 2);
       s.add(secLabel);
       // Floating status badges (updated live in syncDynamic)
       this._badgeSec = this._makeLabelSprite('Security · Wait 0:00', { font: 'bold 20px sans-serif', bg: 'rgba(23,35,52,0.9)' });
-      this._badgeSec.position.set(sec.x + 70, 17, sec.y + 26);
+      this._badgeSec.position.set(sec.x + sec.w / 2, 19, sec.y + sec.h + 10);
       s.add(this._badgeSec);
       this._badgeBag = this._makeLabelSprite('Baggage · Optimal', { font: 'bold 20px sans-serif', bg: 'rgba(23,35,52,0.9)' });
-      this._badgeBag.position.set(w.terminal.x + 100, 15, w.terminal.y + 58);
+      this._badgeBag.position.set(w.depot.x + w.depot.w / 2, 15, w.depot.y - 8);
       s.add(this._badgeBag);
       this._badgeTimer = 0;
 
-      // Entrance
+      // Departures entrance (landside centre) + arrivals exit (east end)
       const e = w.entrance;
       box(84, 3, 24, e.x, 2.7, e.y, M(0x4a90d9), false, true);
       const entLabel = this._makeLabelSprite('ENTRANCE', { font: 'bold 20px sans-serif' });
       entLabel.position.set(e.x, 6, e.y + 16);
       s.add(entLabel);
+      const ax = w.arrivalsExit;
+      box(60, 3, 24, ax.x, 2.7, ax.y, M(0x4ecb71), false, true);
+      const exitLabel = this._makeLabelSprite('ARRIVALS EXIT', { font: 'bold 20px sans-serif' });
+      exitLabel.position.set(ax.x, 6, ax.y + 16);
+      s.add(exitLabel);
+      const outArrow = this._makeGroundLabel('↓', 14);
+      outArrow.position.set(ax.x, 1.5, ax.y - 26);
+      s.add(outArrow);
 
       // Check-in desks along the south concourse (monitors, scales, stanchions)
       const ci = w.checkin;
@@ -2703,53 +2949,63 @@
       ciLabel.position.set(ci.x + 90, 9, ci.y + 46);
       s.add(ciLabel);
 
-      // Interior partition walls (baggage depot / security / concourse)
-      const partMat = M(0xe6ddca);
-      box(2.5, 9, 62, w.terminal.x + 130, 5.7, w.terminal.y + 70, partMat, true, false);
-      box(90, 9, 2.5, w.terminal.x + 176, 5.7, w.terminal.y + 38, partMat, true, false);
-      box(2.5, 9, 40, w.terminal.x + 60, 5.7, w.terminal.y + 96, partMat, true, false);
-
-      // Security equipment: X-ray scanner + walk-through detectors
-      const sEq = w.security;
-      const xray = box(14, 9, 7, sEq.x + 58, 5.7, sEq.y + 58, M(0x9aa3ae), true, false);
-      box(10, 5, 5, sEq.x + 58, 6.4, sEq.y + 62, M(0x2e3a4a), false, false);
-      for (const dx of [sEq.x + 20, sEq.x + 44]) {
-        box(2, 10, 2, dx, 6.2, sEq.y + 40, M(0x8fb7d9), false, false);
-        box(2, 10, 2, dx + 14, 6.2, sEq.y + 40, M(0x8fb7d9), false, false);
-        box(18, 3, 2, dx + 8, 11.4, sEq.y + 40, M(0x8fb7d9), false, false);
+      // Landside waiting benches east of the check-in row
+      for (const [wbx, wbz] of [[716, 642], [776, 642]]) {
+        box(34, 2.5, 8, wbx, 2.5, wbz, M(0x8a6a48), true, false);
+        box(34, 6, 2, wbx, 5, wbz - 4, M(0x8a6a48), false, false);
       }
+      const lwLabel = this._makeLabelSprite('WAITING', { font: 'bold 16px sans-serif' });
+      lwLabel.position.set(746, 6, 628);
+      s.add(lwLabel);
+
+      // Interior partition walls: baggage depot room (landside west), with a
+      // gap where the conveyor passes through into the room
+      const partMat = M(0xe6ddca);
+      box(144, 9, 2.5, w.depot.x + 72, 5.7, w.depot.y, partMat, true, false);
+      box(2.5, 9, 18, w.depot.x + w.depot.w + 1, 5.7, w.depot.y + 9, partMat, true, false);
+      box(2.5, 9, 18, w.depot.x + w.depot.w + 1, 5.7, w.depot.y + w.depot.h - 9, partMat, true, false);
 
       // Baggage depot: sorting bins + luggage stacks
       for (let i = 0; i < 3; i++) {
-        box(8, 6, 6, w.terminal.x + 148 + i * 12, 4.2, w.terminal.y + 52, M(0x4a90d9), true, false);
+        box(8, 6, 6, w.depot.x + 30 + i * 12, 4.2, w.depot.y + 12, M(0x4a90d9), true, false);
       }
       for (let i = 0; i < 5; i++) {
-        box(3.4, 2.6, 2.6, w.terminal.x + 52 + (i % 3) * 5, 2.6 + Math.floor(i / 3) * 2.8, w.terminal.y + 88, M(0xa07840), true, false);
+        box(3.4, 2.6, 2.6, w.depot.x + 16 + (i % 3) * 5, 2.6 + Math.floor(i / 3) * 2.8, w.depot.y + w.depot.h - 10, M(0xa07840), true, false);
       }
 
-      // Gate lounges: connected seating rows + flight-info screens (per unlocked gate)
+      // Gate lounges: connected seating rows + flight-info screens (per unlocked gate).
+      // Chair clusters sit left of each gate's frontage so they never overlap
+      // the shops on the spine below them.
       for (const gate of w.gates) {
         if (!gate.unlocked) continue;
         const gcx = gate.x + gate.w / 2;
+        const chairShift = gate.id === 'G1' ? -30 : (gate.id === 'G2' ? -95 : -145);
         for (let r = 0; r < 3; r++) {
-          const seatZ = w.terminal.y + 22 + r * 10;
+          const seatZ = w.terminal.y + 4 + r * 6;
           const seatMat = M(r % 2 ? 0x8fb7d9 : 0x6c8db8);
           for (let seat = 0; seat < 4; seat++) {
-            const sx = gcx - 30 + seat * 14 + (r % 2) * 7;
+            const sx = gcx + chairShift + seat * 14 + (r % 2) * 7;
             const seatB = box(10, 4, 7, sx, 3.2, seatZ, seatMat, true, false);
             box(10, 7, 2, sx, 6.5, seatZ - 3.5, seatMat, false, false);
             seatB.castShadow = true;
           }
         }
-        // flight info screen on a stand
-        box(1.5, 8, 1.5, gcx + 42, 5.2, w.terminal.y + 30, M(0x5d6570), false, false);
-        box(12, 8, 1, gcx + 42, 11, w.terminal.y + 30, M(0x2e3a4a), false, false);
+        // flight info screen on a stand — skipped where it would hover over a shop
+        const screenX = gcx + 42;
+        const overShop = w.shops.some(sh => screenX >= sh.x && screenX <= sh.x + sh.w);
+        if (!overShop) {
+          box(1.5, 8, 1.5, screenX, 5.2, w.terminal.y + 14, M(0x5d6570), false, false);
+          box(12, 8, 1, screenX, 11, w.terminal.y + 14, M(0x2e3a4a), false, false);
+        }
       }
+      const waLabel = this._makeLabelSprite('WAITING AREA', { font: 'bold 18px sans-serif' });
+      waLabel.position.set(424, 8, 482);
+      s.add(waLabel);
 
       // Cafe furniture in Shop 1: tables + stools
       const shopOpen = w.shops.find(sh => sh.unlocked);
       if (shopOpen) {
-        for (const [tx, tz] of [[shopOpen.x + 26, shopOpen.y + 58], [shopOpen.x + shopOpen.w - 30, shopOpen.y + 58]]) {
+        for (const [tx, tz] of [[shopOpen.x + 26, shopOpen.y + 20], [shopOpen.x + shopOpen.w - 30, shopOpen.y + 20]]) {
           const table = box(12, 1.5, 12, tx, 6.2, tz, M(0xf7e7c9), false, false);
           box(2, 5, 2, tx, 4.2, tz, M(0x8a6a48), false, false);
           for (const [ox, oz] of [[-8, 0], [8, 0], [0, -8], [0, 8]]) {
@@ -2758,11 +3014,15 @@
         }
       }
 
-      // Restrooms block at the west end of the concourse
-      box(16, 10, 22, w.terminal.x + 14, 6.2, w.terminal.y + 120, M(0x9fc0d8), true, false);
-      box(2, 7, 10, w.terminal.x + 23, 4.7, w.terminal.y + 120, M(0x5d6570), false, false);
+      // Restrooms block in the landside south-west corner
+      box(16, 10, 22, w.terminal.x + 14, 6.2, w.terminal.y + 152, M(0x9fc0d8), true, false);
+      box(2, 7, 10, w.terminal.x + 23, 4.7, w.terminal.y + 152, M(0x5d6570), false, false);
+      const wcLabel = this._makeLabelSprite('WC', { font: 'bold 16px sans-serif' });
+      wcLabel.position.set(w.terminal.x + 14, 9, w.terminal.y + 168);
+      s.add(wcLabel);
 
-      // Shops
+      // Shops clustered along the airside spine, so passengers walk past them
+      // right after clearing security
       for (const shop of w.shops) {
         if (!shop.unlocked) {
           box(shop.w, 0.3, shop.h, shop.x + shop.w / 2, 1.35, shop.y + shop.h / 2, M(0xe3ded2), false, true);
@@ -2771,13 +3031,16 @@
           s.add(lbl);
         } else {
           box(shop.w, 0.3, shop.h, shop.x + shop.w / 2, 1.35, shop.y + shop.h / 2, M(0xe8b877), false, true);
-          box(shop.w - 36, 4, 12, shop.x + shop.w / 2, 5.2, shop.y + 44, M(0xa9743c), false, false);
+          box(shop.w - 36, 4, 12, shop.x + shop.w / 2, 5.2, shop.y + 28, M(0xa9743c), false, false);
           box(shop.w, 3, 10, shop.x + shop.w / 2, 3.6, shop.y + 5, M(0xe2574c), false, false);
           const lbl = this._makeLabelSprite(shop.name, { font: 'bold 24px sans-serif' });
           lbl.position.set(shop.x + shop.w / 2, 9, shop.y + shop.h / 2);
           s.add(lbl);
         }
       }
+      const sdLabel = this._makeLabelSprite('SHOPS & DINING', { font: 'bold 18px sans-serif' });
+      sdLabel.position.set(660, 12, 534);
+      s.add(sdLabel);
 
       // Gate stands + locked-gate props + per-gate ground kit
       const coneMat = M(0xff8c42);
@@ -2876,6 +3139,50 @@
       sign.rotation.y = 0.2;
       box(13, 4, 0.4, rw.x + 46, 6.5, rw.y + rw.h + 9.4, M(0xc0392b), false, false);
 
+      // Baggage claim: east airside arrivals wing with a rotating carousel —
+      // inbound bags come in at the apron-side dock and roll back to the exit.
+      const bc = w.baggageClaim;
+      box(bc.w, 0.3, bc.h, bc.x + bc.w / 2, 1.35, bc.y + bc.h / 2, M(0xead9b8), false, true);
+      box(2.5, 9, bc.h, bc.x + 1, 5.7, bc.y + bc.h / 2, M(0xe6ddca), true, false);
+      box(bc.w, 9, 2.5, bc.x + bc.w / 2, 5.7, bc.y + 1, M(0xe6ddca), true, false);
+      box(2.5, 9, bc.h, bc.x + bc.w - 1, 5.7, bc.y + bc.h / 2, M(0xe6ddca), true, false);
+      // Carousel ring + hub
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        const seg = box(9, 2.5, 3.5, bc.cx + Math.cos(a) * 24, 2.6, bc.cy + Math.sin(a) * 24, M(0x5a5f6a), false, false);
+        seg.rotation.y = -a;
+      }
+      const hub = new T.Mesh(new T.CylinderGeometry(5, 5, 2.4, 10), M(0x8fb7d9));
+      hub.position.set(bc.cx, 2.6, bc.cy);
+      s.add(hub);
+      const bcLabel = this._makeLabelSprite('BAGGAGE CLAIM', { font: 'bold 18px sans-serif' });
+      bcLabel.position.set(bc.x + bc.w / 2, 10, bc.y + 10);
+      s.add(bcLabel);
+      // Truck dock marker on the apron side
+      box(24, 0.3, 14, bc.dock.x, 1.32, bc.dock.y, M(0xd9b96a), false, false);
+      const dockLabel = this._makeLabelSprite('BAGS IN', { font: 'bold 14px sans-serif' });
+      dockLabel.position.set(bc.dock.x, 6, bc.dock.y - 12);
+      s.add(dockLabel);
+      // Wayfinding arrows along the claim-to-exit corridor
+      for (const az of [585, 615]) {
+        const aDown = this._makeGroundLabel('↓', 14);
+        aDown.position.set(bc.x + bc.w / 2 - 12, 1.5, az);
+        s.add(aDown);
+      }
+
+      // Service road along the east fence: links the apron to Fire/Rescue and
+      // the landside road without crossing any passenger walkway
+      const roadMat = M(0x8d959e);
+      box(26, 1.2, 390, 1064, 0.6, 495, roadMat, false, true);   // north-south spine
+      box(230, 1.2, 26, 945, 0.6, 460, roadMat, false, true);    // apron link
+      box(120, 1.2, 26, 1000, 0.6, 560, roadMat, false, true);   // fire-station spur
+      for (let rz = 320; rz < 680; rz += 36) {
+        box(12, 0.3, 1.5, 1064, 1.32, rz, M(0xf5f2e8), false, false);
+      }
+      for (let rx = 850; rx < 1050; rx += 36) {
+        box(1.5, 0.3, 12, rx, 1.32, 460, M(0xf5f2e8), false, false);
+      }
+
       // Fire / rescue hall: two roll-up bays, side office annex,
       // crash tender + yellow support van outside (no pitched roof)
       const fs = w.fireStation;
@@ -2902,6 +3209,11 @@
       s.add(fireLbl);
       this._fireTruck = box(56, 14, 22, fs.x + fs.w / 2, 8, fs.y + fs.h / 2, M(0xe04b4b));
       this._fireTruck.visible = fs.hasTruck;
+      // Flashing beacon, lit only while the truck is out on a call
+      const beacon = new T.Mesh(new T.SphereGeometry(2, 6, 6), new T.MeshBasicMaterial({ color: 0xff5544 }));
+      beacon.position.set(0, 10, 0);
+      this._fireTruck.add(beacon);
+      this._fireBeacon = beacon;
       // Yellow support van parked outside
       box(20, 8, 10, fs.x - 22, 5, fs.y + 30, M(0xf2b234), true, false);
       // Two firefighters on the forecourt
@@ -3058,7 +3370,9 @@
       }
 
       // Ambient pedestrians milling around inside the terminal (some pull rolling suitcases)
-      this._pedZones = [[620, 560, 810, 620], [420, 590, 560, 645], [570, 525, 780, 585], [200, 585, 300, 650]];
+      // Ambient pedestrians: landside (check-in/entrance), the airside spine,
+      // and the claim-to-exit corridor
+      this._pedZones = [[400, 600, 560, 645], [360, 590, 660, 630], [540, 480, 780, 545], [830, 560, 930, 640]];
       this._ambPeds = [];
       const pedCols = [0xe8c9a8, 0xa9d4ff, 0xf2c96a, 0xb9f0c8, 0xffc1c1, 0xd7e3ef];
       for (let i = 0; i < 14; i++) {
@@ -3092,13 +3406,13 @@
 
       // Airport staff (static posts): officers, agents, handlers
       const sHall = w.security;
-      this._makeStaffFigure(0x2e4a6e, sHall.x + 22, sHall.y + 62);   // security officer
-      this._makeStaffFigure(0x2e4a6e, sHall.x + 70, sHall.y + 62);   // security officer
+      this._makeStaffFigure(0x2e4a6e, sHall.x + 130, sHall.y + 18);  // security officer
+      this._makeStaffFigure(0x2e4a6e, sHall.x + 310, sHall.y + 18);  // security officer
       const ciDesk = w.checkin;
       this._makeStaffFigure(0x2a7a8a, ciDesk.x + 34, ciDesk.y - 8);  // check-in agent
       this._makeStaffFigure(0x2a7a8a, ciDesk.x + 96, ciDesk.y - 8);  // check-in agent
-      this._makeStaffFigure(0xd9812e, w.terminal.x + 66, w.terminal.y + 60); // baggage handler
-      this._makeStaffFigure(0xd9812e, w.terminal.x + 84, w.terminal.y + 66); // baggage handler
+      this._makeStaffFigure(0xd9812e, w.depot.x + 40, w.depot.y + 22); // baggage handler
+      this._makeStaffFigure(0xd9812e, w.depot.x + 58, w.depot.y + 30); // baggage handler
     }
 
     _randomPedSpot(zones = this._pedZones) {
@@ -3298,7 +3612,22 @@
       // Runway tint during emergencies
       const em = this.world.runway.emergency;
       this._runwayMat.color.setHex(em ? 0x8a3a3a : 0x575e67);
-      if (this._fireTruck) this._fireTruck.visible = this.world.fireStation.hasTruck;
+      // Fire truck: parked in its bay, or driving the call route once dispatched
+      if (this._fireTruck) {
+        const ft = this.fireTruck;
+        this._fireTruck.visible = this.world.fireStation.hasTruck;
+        this._fireTruck.position.set(ft.pos.x, 8, ft.pos.y);
+        if (ft.path.length > 0) {
+          const n = ft.path[0];
+          this._fireTruck.rotation.y = -Math.atan2(n.y - ft.pos.y, n.x - ft.pos.x);
+        } else {
+          this._fireTruck.rotation.y = 0;
+        }
+        if (this._fireBeacon) {
+          this._fireBeacon.visible = ft.state === 'responding' || ft.state === 'onsite';
+          this._fireBeacon.scale.setScalar(this._fireBeacon.visible ? 1 + 0.35 * Math.abs(Math.sin(this.gameTime * 8)) : 1);
+        }
+      }
 
       // Security desks follow hired officers
       const officers = this.world.staff.securityOfficers;
@@ -3444,8 +3773,8 @@
         }
       }
 
-      // Checked bags on the conveyor
-      const term = this.world.terminal;
+      // Checked bags on the conveyor (rolling west from check-in into the depot)
+      const dep = this.world.depot;
       for (const bag of this.bags) {
         let m = this._bagMeshes.get(bag.id);
         if (!m) {
@@ -3454,12 +3783,50 @@
           this._bagMeshes.set(bag.id, m);
           s.add(m);
         }
-        m.position.set(term.x + 34 + bag.beltT * 84, 4.4, term.y + 70);
+        m.position.set(dep.beltEastX - bag.beltT * (dep.beltEastX - dep.beltWestX), 4.4, dep.beltY);
       }
       for (const [id, m] of [...this._bagMeshes]) {
         if (!this.bags.some(b => b.id === id)) {
           s.remove(m);
           this._bagMeshes.delete(id);
+        }
+      }
+
+      // Inbound bags heaped beside the stand while waiting for a truck
+      for (const b of this.inboundBags) {
+        let m = this._inboundBagMeshes.get(b.id);
+        if (!m) {
+          m = new T.Mesh(new T.BoxGeometry(4, 3, 4), new T.MeshLambertMaterial({ color: 0x9c7a55 }));
+          m.castShadow = true;
+          this._inboundBagMeshes.set(b.id, m);
+          s.add(m);
+        }
+        m.position.set(b.pos.x, 3, b.pos.y);
+      }
+      for (const [id, m] of [...this._inboundBagMeshes]) {
+        if (!this.inboundBags.some(b => b.id === id)) {
+          s.remove(m);
+          this._inboundBagMeshes.delete(id);
+        }
+      }
+
+      // Bags riding the arrivals carousel in the claim hall
+      const bcw = this.world.baggageClaim;
+      for (const b of this.claimBags) {
+        let m = this._claimBagMeshes.get(b.id);
+        if (!m) {
+          m = new T.Mesh(new T.BoxGeometry(4, 3, 4), new T.MeshLambertMaterial({ color: 0xa07840 }));
+          m.castShadow = true;
+          this._claimBagMeshes.set(b.id, m);
+          s.add(m);
+        }
+        m.position.set(bcw.cx + Math.cos(b.angle) * 18, 5.2, bcw.cy + Math.sin(b.angle) * 18);
+        m.rotation.y = -b.angle;
+      }
+      for (const [id, m] of [...this._claimBagMeshes]) {
+        if (!this.claimBags.some(b => b.id === id)) {
+          s.remove(m);
+          this._claimBagMeshes.delete(id);
         }
       }
 
