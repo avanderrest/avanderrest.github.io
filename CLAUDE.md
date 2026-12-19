@@ -83,8 +83,6 @@ no image files, unless noted):
 - `lantern-deep/` — `content.js`, `player.js` (the hero in Dungeon Master's mode, and the tests'
   bot), `editor.js` (that mode's map editor), `art.js`, Kenney's CC0 Tiny Dungeon sheet in
   `assets/`. No story text and no language model (both in git history).
-- `letters-to-ashfield/` — the 3D postie game: `content.js` (map, people, rounds, cases, words),
-  `models.js`.
 - `machine-imaginaire/` — generative pictures; `tile.js` draws its live card on the front page.
 - `marble-run/` — `levels.js`, `solve.js` (beam search that proves every level; Node only).
 - `reedwater/` — `content.js` (items, recipes, builds, needs, creatures), `models.js`.
@@ -225,7 +223,7 @@ the planner.
 
 Every folder is named after its game's display name, so the slug and the tile's `title`
 agree: `backing-band`, `blackout`, `christmas-card`, `creator-rooms`, `donut-works`, `glowbound`, `hearthvale`,
-`hollowmarch`, `image-studio`, `lantern-deep`, `letters-to-ashfield`, `machine-imaginaire`,
+`hollowmarch`, `image-studio`, `lantern-deep`, `machine-imaginaire`,
 `marble-run`, `neon-roll`, `photo-splats`, `pocket-express`, `reedwater`, `the-garden-shed`,
 `the-wizards-muddle`, `toy-racers`, `willow-mere`, `wizz-delivery`. Name a new folder the same way.
 

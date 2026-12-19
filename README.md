@@ -48,7 +48,7 @@ Every folder is named after its game's display name, so the folder and its name 
 front page agree. The game folders:
 
 `backing-band`, `blackout`, `creator-rooms`, `donut-works`, `glowbound`, `hearthvale`,
-`hollowmarch`, `lantern-deep`, `letters-to-ashfield`, `marble-run`, `neon-roll`,
+`hollowmarch`, `lantern-deep`, `marble-run`, `neon-roll`,
 `pocket-express`, `reedwater`, `the-garden-shed`, `the-wizards-muddle`, `toy-racers`,
 `willow-mere`, `wizz-delivery`
 
