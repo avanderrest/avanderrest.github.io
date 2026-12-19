@@ -49,8 +49,6 @@ function load() {
   const data = JSON.parse(fs.readFileSync(DATA, 'utf8'));
   const tiles = [
     ...data.games,
-    ...data.toys,
-    ...(data.side ? [data.side] : []),
     ...data.photos.flatMap((r) => r.tiles),
   ];
   return { data, tiles };
@@ -194,7 +192,12 @@ function playCard(t, extra = '') {
   return `<a class="sb-play${extra}" href="${esc(href)}" aria-label="${label}" title="${label}" style="${style}"><span class="sb-toybox">${inner}</span></a>`;
 }
 
-// A photograph: a taped or clipped print, all one height; its own proportions set the width.
+// The one list: a live toy or an app keeps its taped polaroid, a game gets a postcard.
+function unifiedCard(t) {
+  return (t.toy || t.app) ? playCard(t) : postcard(t);
+}
+
+// A photograph: a taped or clipped print
 function photoCard(p, later = false) {
   const r = dice(p.title);
   const s = imageSize(path.join(ROOT, p.img));
@@ -206,6 +209,7 @@ function photoCard(p, later = false) {
   return `<a class="sb-photo sb-${holder} sb-t-${tint}${later ? ' sb-later' : ''}" href="${esc(p.photo)}" title="${title}" style="--r:${deg(between(r, -3.5, 3.5))};--ar:${ar.toFixed(3)};--tape:${deg(between(r, -10, 10))}"><span class="sb-print"><img src="${esc(p.img)}" alt="${esc(p.alt)}" loading="lazy" width="${s ? s.w : ''}" height="${s ? s.h : ''}"></span></a>`;
 }
 
+// A photograph: a taped or clipped print
 function render(data) {
   const links = LINKS.map((l, i) =>
     `<a class="sb-stamp sb-t-${['pink', 'sky', 'mint'][i % 3]}" href="${l.href}">${l.icon}<span>${l.label}</span></a>`).join('\n          ');
@@ -234,8 +238,7 @@ function render(data) {
     </header>
     <div class="sb-shelves">
       <h2 class="sb-h">Games</h2>
-${indent(shelf('games', 'Games', data.games.map(postcard)), 6)}
-${indent(shelf('play', 'Toys and tools', data.toys.map((t) => playCard(t))), 6)}
+${indent(shelf('games', 'Games', data.games.map(unifiedCard)), 6)}
       ${more('games.html', 'More games')}
       <h2 class="sb-h sb-h-photos">Photos</h2>
 ${indent(photoRows, 6)}
@@ -263,16 +266,14 @@ ${indent(photoRows, 6)}
 function renderSub(kind, data) {
   const title = kind === 'games' ? 'Games' : 'Photos';
   const body = kind === 'games'
-    // the front page's toys and tools (less any that are games, which have a postcard), then every game
-    ? `<div class="sb-grid" aria-label="Games">\n${data.toys.filter((t) => !data.games.some((g) => g.game === t.app))
-      .map((t) => '  ' + playCard({ ...t, phone: true })).concat(data.games.map((g) => '  ' + postcard(g))).join('\n')}\n</div>`
+    ? `<div class="sb-grid" aria-label="Games">\n${data.games.map((t) => '  ' + (t.toy || t.app ? playCard({ ...t, phone: true }) : postcard(t))).join('\n')}\n</div>`
     : data.photos.map((row) => `<section class="sb-group" aria-label="${esc(row.row)}">\n  <h2 class="sb-group-h">${esc(row.row)}</h2>\n` +
       `  <div class="sb-grid">\n${row.tiles.map((t) => '    ' + photoCard(t)).join('\n')}\n  </div>\n</section>`).join('\n') +
       // Sad Flower's clip ends the photographs (on phones it is not on the front page)
       (data.side ? `\n<div class="sb-sub-sad">${playCard(data.side)}</div>` : '');
   const script = kind === 'photos' ? ''
     : `\n  <script type="module" src="wall/games-page.js"></script>` +
-      (data.toys.some((t) => t.live) ? `\n  <script type="module" src="machine-imaginaire/tile.js"></script>` : '');
+      (data.games.some((t) => t.live) ? `\n  <script type="module" src="machine-imaginaire/tile.js"></script>` : '');
   const css = kind === 'games' ? `\n  <link rel="stylesheet" href="wall/toys.css" />` : '';
   return `<!DOCTYPE html>
 <!-- generated from wall/tiles.json by tools/build-wall.js; edit those, not this -->
@@ -320,7 +321,7 @@ module.exports = { load, check, render, renderSub, splice, BEGIN, END, SUBPAGES 
 if (require.main === module) {
   const { data, tiles } = load();
   const { problems } = check(tiles);
-  console.log(`${data.games.length} games, ${data.toys.length} toys and tools, ${data.photos.reduce((n, r) => n + r.tiles.length, 0)} photographs in ${data.photos.length} rows.`);
+  console.log(`${data.games.length} games and tools, ${data.photos.reduce((n, r) => n + r.tiles.length, 0)} photographs in ${data.photos.length} rows.`);
   if (problems.length) {
     console.log('\nNot writing the page:');
     for (const p of problems) console.log('  ' + p);
