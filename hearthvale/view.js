@@ -874,7 +874,7 @@ function newValley(seed) {
   dirty.world = true;
   cam.tx = w.GREEN.x * CELL; cam.tz = w.GREEN.z * CELL; cam.dist = 58; cam.yaw = 0.6; cam.pitch = 0.95;
   select(null); tab = 'homes'; setTool({ kind: 'piece', t: 'bedroom' });
-  toast('A green shore and a cart of logs and stone. Start with a bedroom: the first one stands at once.');
+  toast('A green shore by the lake, logs and stone to hand. Start with a bedroom: the first one stands at once.');
   save();
 }
 

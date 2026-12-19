@@ -6,8 +6,13 @@
    Window does not, and an Arch wants the wall clear of fixtures; footprints turn.
    Hearthvale's own: a route may cross the lake (a far-shore doorway is reachable with no
    bridge), a room fits an island build cell once its old tree is felled (the woodcutter rows
-   out), a boathouse builds on plain land and not on the water, plots drag out to a size, and
-   the forester's saplings never cut a doorway off. */
+   out), a boathouse builds on plain land and not on the water, the green itself is the store
+   and nothing may shut it in, plots drag out to a size, and the forester's saplings never cut
+   a doorway off.
+
+   Pieces this test stands up by hand are stood with stand(), which bumps the layout counter
+   exactly as the sim's own finishing does — hand-set built flags alone would leave the
+   reachability cache serving the pre-wall world. */
 import { createHearthvale } from '../../hearthvale/sim.js';
 import { DIRS, GW, GH, edgeKey, edgeCells, footprint, dims, frontDoor } from '../../hearthvale/pieces.js';
 import { FW, FH } from '../../hearthvale/world.js';
@@ -19,6 +24,8 @@ export default function () {
   w.seedDice(3);
   w.newGame(90210);
   const G = w.GREEN;
+  // a piece the rules need standing now, not in a day: stood the way the sim stands one
+  const stand = (p) => { p.built = true; p.left = 0; w.S.layoutV++; return p; };
   const land = (bx, bz) => w.world.cellLand(bx, bz) && !w.pieceAt(bx, bz);
   const clearCell = (bx, bz) => {
     if (!land(bx, bz)) return false;
@@ -59,11 +66,13 @@ export default function () {
   if (w.setTrade(w.V[0].id, 'fisher').ok) problems.push('a trade was taken with no place free');
 
   // ---------- the doorway, a room on the doorstep, and nothing cutting it off ----------
-  // a second bedroom whose doorstep has three clear land sides, so the trap can be built
+  // a second bedroom whose doorstep has three clear land sides, none of them the green
+  // (the green stays clear, so the trap has to be built of wells on ordinary ground)
   let s2 = null, d2 = null, out2 = null, trapSides = null;
   for (let ring = 1; ring <= 12 && !s2; ring++) for (let dz = -ring; dz <= ring && !s2; dz++) for (let dx = -ring; dx <= ring && !s2; dx++) {
     if (Math.max(Math.abs(dx), Math.abs(dz)) !== ring) continue;
     const x = G.x + dx, z = G.z + dz;
+    if (x === G.x && z === G.z) continue;
     for (let r = 0; r < 4; r++) {
       const f = w.fits('bedroom', x, z, r);
       if (!f.ok || f.loose) continue;
@@ -73,18 +82,19 @@ export default function () {
         const nx = ox + DIRS[s][0], nz = oz + DIRS[s][1];
         return !(nx === d.x && nz === d.z);
       });
-      if (sides.length === 3 && sides.every((s) => clearCell(ox + DIRS[s][0], oz + DIRS[s][1]))) {
+      if (sides.length === 3 && sides.every((s) => {
+        const nx = ox + DIRS[s][0], nz = oz + DIRS[s][1];
+        return !(nx === G.x && nz === G.z) && clearCell(nx, nz);
+      })) {
         s2 = { x, z, r }; d2 = d; out2 = { x: ox, z: oz }; trapSides = sides;
       }
     }
   }
   if (!s2) problems.push('no second bedroom with a three-sided doorstep to trap');
   else {
-    const b2 = w.place('bedroom', s2.x, s2.z, s2.r).piece;
-    if (b2.built) problems.push('the second bedroom stood at once too');
-    // stand it up (the rules test is about the rules, not the building): its walls and
-    // doorway only protect the doorstep once it is built
-    b2.built = true; b2.left = 0;
+    const b2p = w.place('bedroom', s2.x, s2.z, s2.r).piece;
+    if (b2p.built) problems.push('the second bedroom stood at once too');
+    stand(b2p);
     if (w.edges.get(edgeKey(d2.x, d2.z, d2.side)) !== 'arch') problems.push('the bedroom has no doorway in front');
     // a well on the doorstep is refused; a room there is fine (the doorway opens into it)
     const block = w.fits('well', out2.x, out2.z, 0);
@@ -100,7 +110,7 @@ export default function () {
       const nx = out2.x + DIRS[s][0], nz = out2.z + DIRS[s][1];
       const r = w.place('well', nx, nz, 0);
       if (!r.ok) { refusedWhy = r.why; break; }
-      r.piece.built = true; r.piece.left = 0;   // a well site is walked through until it stands
+      stand(r.piece);   // a well site is walked through until it stands
       placedWells++;
       if (placedWells === 2) {
         const last = trapSides.find((q) => land(out2.x + DIRS[q][0], out2.z + DIRS[q][1]));
@@ -130,42 +140,44 @@ export default function () {
   else say.push(`yellow at ${looseSpot.bx},${looseSpot.bz}r${looseSpot.r}: "${looseSpot.why}"`);
 
   // ---------- arch and window: households, and fixtures in the way ----------
+  // a parlour beside the dining room, on a shared wall whose middle an arch may cross: a
+  // candidate whose only shared walls are fixture-blocked is removed and the next is tried
   const sd = spot('dining');
   if (!sd) problems.push('no spot for a dining room');
   else {
-    const din = w.place('dining', sd.x, sd.z, sd.r).piece;
-    let sp = null;
-    for (let r = 0; r < 4 && !sp; r++) for (let s = 0; s < 4 && !sp; s++) {
+    const din = stand(w.place('dining', sd.x, sd.z, sd.r).piece);
+    const sharedWalls = (a, b) => {
+      const out = [];
+      for (const c of w.cellsOf(a)) for (let s = 0; s < 4; s++) {
+        if (w.pieceAt(c.x + DIRS[s][0], c.z + DIRS[s][1]) === b) out.push({ x: c.x, z: c.z, side: s });
+      }
+      return out;
+    };
+    let par = null, shared = null;
+    for (let r = 0; r < 4 && !par; r++) for (let s = 0; s < 4 && !par; s++) {
       const px = sd.x + DIRS[s][0] * 2, pz = sd.z + DIRS[s][1] * 2;
       const f = w.fits('parlour', px, pz, r);
-      if (f.ok && !f.loose) sp = { x: px, z: pz, r };
+      if (!f.ok || f.loose) continue;
+      const cand = w.place('parlour', px, pz, r).piece;
+      const ok = sharedWalls(din, cand).find((sh) => w.edgeFits('arch', sh.x, sh.z, sh.side).ok);
+      if (ok) { par = cand; shared = ok; } else w.remove(cand.id);
     }
-    if (!sp) problems.push('no spot for a parlour beside the dining room');
+    if (!par) problems.push('no parlour beside the dining room with a wall free for an arch');
     else {
-      const par = w.place('parlour', sp.x, sp.z, sp.r).piece;
       if (w.household(din) === w.household(par)) problems.push('two rooms were one home before any arch');
-      const shared = (() => {
-        for (const c of w.cellsOf(din)) for (let s = 0; s < 4; s++) {
-          if (w.pieceAt(c.x + DIRS[s][0], c.z + DIRS[s][1]) === par) return { x: c.x, z: c.z, side: s };
-        }
-        return null;
-      })();
-      if (!shared) problems.push('the dining room and the parlour share no wall');
-      else {
-        const win = w.setEdge('window', shared.x, shared.z, shared.side);
-        if (!win.ok) problems.push('window: ' + win.why);
-        if (w.household(w.piece(din.id)) === w.household(w.piece(par.id))) problems.push('a window joined two homes');
-        const arch = w.setEdge('arch', shared.x, shared.z, shared.side);
-        if (!arch.ok) problems.push('arch: ' + arch.why);
-        if (w.household(w.piece(din.id)) !== w.household(w.piece(par.id))) problems.push('an arch did not join two rooms into one home');
-      }
+      const win = w.setEdge('window', shared.x, shared.z, shared.side);
+      if (!win.ok) problems.push('window: ' + win.why);
+      if (w.household(w.piece(din.id)) === w.household(w.piece(par.id))) problems.push('a window joined two homes');
+      const arch = w.setEdge('arch', shared.x, shared.z, shared.side);
+      if (!arch.ok) problems.push('arch: ' + arch.why);
+      if (w.household(w.piece(din.id)) !== w.household(w.piece(par.id))) problems.push('an arch did not join two rooms into one home');
     }
     // an arch wants the middle of the wall clear of fixtures: a bedroom's bed stands by the
     // middle of its back wall's second span, so an arch there is refused
     const s3 = spot('bedroom', [first, s2, sd], 0);
     if (!s3) problems.push('no bedroom spot at r=0 for the fixture rule');
     else {
-      w.place('bedroom', s3.x, s3.z, 0);
+      const bed3site = stand(w.place('bedroom', s3.x, s3.z, 0).piece);
       const blocked = w.edgeFits('arch', s3.x + 1, s3.z, 0);
       if (blocked.ok) problems.push('an arch was allowed over the bed against the back wall');
       else say.push(`arch over the bed: "${blocked.why}"`);
@@ -210,7 +222,7 @@ export default function () {
     const painted = w.paint('field', field.x, field.z, field.x + size - 1, field.z + size - 1).piece;
     if (painted.w !== size || painted.h !== size) problems.push(`a ${size}x${size} field painted ${painted.w}x${painted.h}`);
     if (w.openings().farmer !== 0) problems.push("a farmer's place opened before the field was built");
-    painted.built = true; painted.left = 0;
+    stand(painted);
     const want = size * size >= 9 ? 2 : 1;
     if (w.openings().farmer !== want) problems.push(`a ${size}x${size} field opened ${w.openings().farmer} places, wanted ${want}`);
   }
@@ -271,7 +283,7 @@ export default function () {
   else if (isl.fits) {
     const r0 = w.place('kitchen', isl.bx, isl.bz, isl.rot);
     if (!r0.ok) problems.push('the island kitchen was refused: ' + r0.why);
-    else say.push(`island kitchen placed at ${isl.bx},${isl.bz} (no tree in the way)`);
+    else { stand(r0.piece); say.push(`island kitchen placed at ${isl.bx},${isl.bz} (no tree in the way)`); }
   } else {
     say.push(`island cell ${isl.bx},${isl.bz} holds its old tree`);
     if (!w.mark(isl.bx, isl.bz).ok) problems.push('the island tree could not be marked');
@@ -293,12 +305,10 @@ export default function () {
     if (!lodge) problems.push('no spot for a woodcutter to fell the island tree');
     else if (bd > 60) problems.push(`the nearest lodge is ${Math.round(bd)} fine cells from the marked tree, past its reach`);
     else {
-      const lodge2 = w.place('woodcutter', lodge.x, lodge.z, lodge.r).piece;
-      lodge2.built = true; lodge2.left = 0;
+      stand(w.place('woodcutter', lodge.x, lodge.z, lodge.r).piece);
       bed3 = spot('bedroom', [first, s2, sd, lodge]);
-      const bed3p = bed3 && w.place('bedroom', bed3.x, bed3.z, bed3.r).piece;
+      const bed3p = bed3 && stand(w.place('bedroom', bed3.x, bed3.z, bed3.r).piece);
       if (!bed3p) problems.push('no third bedroom for the woodcutter to sleep in');
-      else { bed3p.built = true; bed3p.left = 0; }
       const wo = w.placePerson('woodcutter');
       if (!wo.ok) problems.push('no woodcutter could be placed: ' + wo.why);
       else {
@@ -320,7 +330,7 @@ export default function () {
           else {
             const r = w.place('kitchen', isl.bx, isl.bz, isl.rot);
             if (!r.ok) problems.push('the island kitchen was refused: ' + r.why);
-            else say.push(`island kitchen placed at ${isl.bx},${isl.bz} after ${afloatSteps} afloat steps of rowing`);
+            else { stand(r.piece); say.push(`island kitchen placed at ${isl.bx},${isl.bz} after ${afloatSteps} afloat steps of rowing`); }
           }
         }
       }
@@ -328,11 +338,22 @@ export default function () {
   }
 
   // ---------- foresters never plant where a grown tree would cut a doorway off ----------
+  // (every piece this test laid is standing, so the only new walls are the saplings' own)
+  {
+    const cutNow = [];
+    for (const [key, kind] of w.edges) {
+      if (kind !== 'arch') continue;
+      const { a, b } = edgeCells(key);
+      const ra = w.pieceAt(a.x, a.z), rb = w.pieceAt(b.x, b.z);
+      const d = ra && !rb ? b : rb && !ra ? a : null;
+      if (d && !w.reachCell(d.x, d.z)) cutNow.push(`${d.x},${d.z}`);
+    }
+    if (cutNow.length) problems.push(`${cutNow.length} doorway(s) already cut before the forester ran ${cutNow.join(' ')}`);
+  }
   const fore = spot('forester', [s2, sd, lodge, bed3]);
   if (!fore) problems.push('no spot for a forester');
   else {
-    const lodge3 = w.place('forester', fore.x, fore.z, fore.r).piece;
-    lodge3.built = true; lodge3.left = 0;
+    stand(w.place('forester', fore.x, fore.z, fore.r).piece);
     const fo = w.placePerson('forester');
     if (!fo.ok) problems.push('no forester could be placed: ' + fo.why);
     else {

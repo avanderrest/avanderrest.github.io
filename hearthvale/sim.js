@@ -1,11 +1,11 @@
 /* Hearthvale: the village on the lake, with no page access, so the tests can run whole weeks of
-   it in Node. The map is world.js's — a lake that cuts the land in two, with two islands — and
+   it in Node. The map is world.js's â€” a lake that cuts the land in two, with two islands â€” and
    the gameplay is the old Hearthvale's: mark out rooms round the lake, and the villagers carry the
    logs and stone over, walking the shores and rowing the open water, to raise them.
 
      const w = createHearthvale({ saved, rnd, on })
        saved  a save from w.serialize() to open (the view keeps it as hearthvale-save-v2);
-              without one the sim starts a fresh village on seed 1 — call w.newGame(seed) for
+              without one the sim starts a fresh village on seed 1 â€” call w.newGame(seed) for
               any other place, because a seed is a place: the land comes from world.js, and
               the save stores only what changes.
        rnd    the dice for the villagers' choices; w.seedDice(n) swaps in a seeded one.
@@ -19,12 +19,12 @@
 
    Rooms, plots and walls run on the build grid, GW x GH cells of CELL units, exactly as
    Hearthvale's did. Walking and rowing run on the fine grid the land itself is made of
-   (world.js's FW x FH cells of one unit) — the woods were drawn trunk by trunk, and people
+   (world.js's FW x FH cells of one unit) â€” the woods were drawn trunk by trunk, and people
    walk between them. A fine cell is walked when it is land and clear, and rowed when it is
    water: a route may cross the lake at ROW_SPEED against WALK_SPEED, so a doorway on the far
    shore is reachable with no bridge at all. People are placed by you, one to a free bed.
    Time is whatever step(dt) is given: dt in real seconds, SEC_PER_HOUR of them to a village
-   hour. Nobody is walked about — there is no walking stick — and the villagers row
+   hour. Nobody is walked about â€” there is no walking stick â€” and the villagers row
    themselves: a person on a water leg is afloat, and the view draws a skiff under them. */
 
 import {
@@ -106,7 +106,7 @@ export function createHearthvale({ saved = null, rnd = Math.random, on = () => {
   // ---------- the woods and the boulders ----------
   // World.js laid them on fine cells, one thing to a cell; the sim keeps what still stands.
   // A tree or rock blocks its own fine cell to walking, and a build cell takes a room only
-  // when none of its sixteen fine cells holds one — mark it with Remove and the woodcutter
+  // when none of its sixteen fine cells holds one â€” mark it with Remove and the woodcutter
   // or miner clears it, one trunk or two stone to a stint.
   function addTree(t) {
     t.f = fi(Math.floor(t.x), Math.floor(t.z));
@@ -143,8 +143,11 @@ export function createHearthvale({ saved = null, rnd = Math.random, on = () => {
   // Storage is per good: the cart holds CART_STORE of each, every barn ROOMS.barn.store more,
   // so a busy miner can fill the stone and still leave room for the grain.
   const stockTotal = () => GOOD_KEYS.reduce((n, g) => n + (S.stock[g] || 0), 0);
-  const stores = () => P.filter((p) => p.built && (p.t === 'cart' || p.t === 'barn'));
-  const capacity = () => stores().reduce((n, p) => n + (p.t === 'cart' ? CART_STORE : ROOMS.barn.store), 0);
+  // the green is itself a store (the old cart's place and cap, with no wagon drawn): goods
+  // are fetched from and delivered to the clearing until barns take the load
+  const greenStore = () => ({ t: 'green', x: GREEN.x, z: GREEN.z, built: true });
+  const stores = () => P.filter((p) => p.built && (p.t === 'cart' || p.t === 'barn')).concat([greenStore()]);
+  const capacity = () => stores().reduce((n, p) => n + (p.t === 'barn' ? ROOMS.barn.store : CART_STORE), 0);
   const roomFor = (g) => Math.max(0, capacity() - (S.stock[g] || 0));
   const has = (cost) => Object.entries(cost || {}).every(([g, n]) => (S.stock[g] || 0) >= n);
   function take(cost) { for (const [g, n] of Object.entries(cost || {})) S.stock[g] = (S.stock[g] || 0) - n; }
@@ -158,8 +161,10 @@ export function createHearthvale({ saved = null, rnd = Math.random, on = () => {
     return left;
   }
   const sum = (o) => Object.values(o || {}).reduce((a, b) => a + b, 0);
-  // where you stand to put things in a store: in front of the cart, or inside a barn's door
+  // where you stand to put things in a store: on the green, in front of the cart (if an old
+  // save still has one), or inside a barn's door
   function storePoint(p) {
+    if (p.t === 'green') return centre(p.x, p.z);
     if (p.t === 'cart') return { x: (p.x + 0.5) * CELL, z: (p.z + 1.35) * CELL };
     const d = frontDoor(p.t, p.x, p.z, p.r);
     return centre(d.x, d.z);
@@ -256,7 +261,7 @@ export function createHearthvale({ saved = null, rnd = Math.random, on = () => {
     reachKey = key;
     reachGrid = new Uint8Array(FW * FH);
     const cart = P.find((p) => p.t === 'cart');
-    const start = cart ? fcellOf(storePoint(cart).x, storePoint(cart).z) : { ...GREEN };
+    const start = cart ? fcellOf(storePoint(cart).x, storePoint(cart).z) : fcellOf(centre(GREEN.x, GREEN.z).x, centre(GREEN.x, GREEN.z).z);
     const q = [start];
     if (fin(start.x, start.z)) reachGrid[fi(start.x, start.z)] = 1;
     while (q.length) {
@@ -274,7 +279,7 @@ export function createHearthvale({ saved = null, rnd = Math.random, on = () => {
   function floodWithout(solid) {
     const g = new Uint8Array(FW * FH);
     const cart = P.find((p) => p.t === 'cart');
-    const start = cart ? fcellOf(storePoint(cart).x, storePoint(cart).z) : { ...GREEN };
+    const start = cart ? fcellOf(storePoint(cart).x, storePoint(cart).z) : fcellOf(centre(GREEN.x, GREEN.z).x, centre(GREEN.x, GREEN.z).z);
     if (!fin(start.x, start.z)) return { g, n: 0 };
     const q = [start]; g[fi(start.x, start.z)] = 1;
     let n = 1;
@@ -308,7 +313,7 @@ export function createHearthvale({ saved = null, rnd = Math.random, on = () => {
   const besideReach = (bx, bz) => reachCell(bx, bz) || [0, 1, 2, 3].some((s) => reachCell(bx + DIRS[s][0], bz + DIRS[s][1]));
 
   // A* over the fine grid: four ways everywhere, walking diagonals only out in the open.
-  // A land cell costs a walk, a water cell a row — cheaper, at 6 against 4.4 — and a path
+  // A land cell costs a walk, a water cell a row â€” cheaper, at 6 against 4.4 â€” and a path
   // cell less still.
   const gScore = new Float64Array(FW * FH), came = new Int32Array(FW * FH), seen = new Int32Array(FW * FH);
   let stamp = 0;
@@ -454,6 +459,7 @@ export function createHearthvale({ saved = null, rnd = Math.random, on = () => {
   const unlocked = () => true;   // no renown: every room is open from the start
   const freeCell = (bx, bz, { stumpOk = true } = {}) => {
     if (!inside(bx, bz)) return 'Off the edge of the map';
+    if (bx === GREEN.x && bz === GREEN.z) return 'The green stays clear';
     if (occ[idx(bx, bz)]) return 'Something is already there';
     if (!world.cellLand(bx, bz)) return 'That is the lake';
     let tree = false, rock = false, stump = false;
@@ -483,12 +489,25 @@ export function createHearthvale({ saved = null, rnd = Math.random, on = () => {
     if (ROOMS[t] || s.blocks) {
       const solid = new Set(cells.flatMap((c) => cellFines(c.x, c.z)));
       const inSolid = (bx, bz) => cellFines(bx, bz).some((i) => solid.has(i));
-      const after = floodWithout(solid).g;
+      const fl = floodWithout(solid);
+      const after = fl.g;
       for (const d of doorways()) {
         // a room laid on a doorstep is fine (the doorway now opens into it); anything else is not
         if (inSolid(d.x, d.z)) { if (ROOMS[t]) continue; return { ok: false, why: `That would block the ${specOf(d.room.t).name.toLowerCase()}'s doorway`, cells }; }
         if (!reachCell(d.x, d.z) || cellFines(d.x, d.z).some((i) => after[i])) continue;
         return { ok: false, why: `That would shut in the ${specOf(d.room.t).name.toLowerCase()}'s doorway`, cells };
+      }
+      // and nothing may cut the green's store off from what it could reach: the flood from
+      // the store must keep everything it had, less the candidate's own ground — the same
+      // monotone rule the doorways get, so no run of fine placements can seal it in bit by
+      // bit. A room laid over a doorway is exempt, as for the doorways: its floor becomes
+      // the passage the doorway opens into.
+      const overDoor = ROOMS[t] && doorways().some((d) => inSolid(d.x, d.z));
+      if (!overDoor) {
+        const before = reach();
+        let all = 0, own = 0;
+        for (let i = 0; i < before.length; i++) if (before[i]) { all++; if (solid.has(i)) own++; }
+        if (fl.n < all - own) return { ok: false, why: 'That would shut the store in', cells };
       }
     }
     let door = null, loose = false;
@@ -943,7 +962,7 @@ export function createHearthvale({ saved = null, rnd = Math.random, on = () => {
     v.task = { ph: 'go', t: 0, ...task };
     // Boxed in (a room or a tree grew up round them, or they stand in a place the village
     // can no longer reach): squeeze out to the nearest reachable cell. Anyone inside a room
-    // the village can still reach never gets here — their cell is reachable — so this only
+    // the village can still reach never gets here â€” their cell is reachable â€” so this only
     // ever rescues people who are truly shut in.
     if (task.spot) {
       const c = fcellOf(v.x, v.z);
@@ -956,7 +975,7 @@ export function createHearthvale({ saved = null, rnd = Math.random, on = () => {
         if (best) { const m = fcentre(best.x, best.z); v.x = m.x; v.z = m.z; }
       }
     }
-    // No way there (walled in): do it from here rather than stick — but building and carrying
+    // No way there (walled in): do it from here rather than stick â€” but building and carrying
     // must be done there, so give up and think again (the site is skipped while out of reach).
     const to = task.via || task.spot;
     if (to && !route(v, to, !!task.near)) {
@@ -1465,7 +1484,7 @@ export function createHearthvale({ saved = null, rnd = Math.random, on = () => {
     world = createWorld({ rnd: streamFor(S.seed, 'land') });
     GREEN.x = world.green.x; GREEN.z = world.green.z;
     loadNature();
-    P.push(newPiece('cart', GREEN.x, GREEN.z, { built: true }));
+    // no wagon any more: the green itself is the store until barns take the load
     reindex();
     assignWork();
     S.layoutV++; S.natureV++;

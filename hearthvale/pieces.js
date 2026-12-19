@@ -63,7 +63,7 @@ export const ROOMS = {
   },
   barn: {
     name: 'Barn', kind: 'work', w: 2, h: 2, cost: { logs: 10 }, work: 6, store: 100,
-    blurb: 'Room for 100 more of each good. Things are carried to the nearest barn, or the cart.',
+    blurb: 'Room for 100 more of each good. Things are carried to the nearest barn, or the green.',
     fix: [{ k: 'crates', u: 6.6, v: 1.0, face: 2 }, { k: 'hay', u: 1.3, v: 0.95, face: 2 }, { k: 'barrel', u: 7.2, v: 6.6, face: 0 }],
   },
   woodcutter: {

@@ -262,7 +262,7 @@ export function plan(w, log = [], marked = new Set()) {
   ];
   // The one-off goals come first, each at most one new site a turn: a bedroom on the far
   // shore, a room on an island once its old tree is down, and a barn the moment any good
-  // crowds the cart (the cap throttles food and people alike). Then the usual order.
+  // crowds the stores (the cap throttles food and people alike). Then the usual order.
   let laid = 0, scans = 0;
   const blocked = [];
   if (st.day >= 3 && !farLaid && farShore(w, log)) laid++;

@@ -11,7 +11,8 @@ old `reedwater-save-v2` shape once on load.
 
 **Mark out rooms round a big lake; watch the village's people row the materials over and raise
 them; place someone in every bed; keep them fed and cheerful.** No money and no renown: work
-earns goods for the shared barn. The cart stands on the green; every barn holds more. Fields
+earns goods for the shared barn. The green is the store until a barn stands; every barn holds
+more. Fields
 and pens you paint; the fisher rows out and the catch feeds the meals.
 
 Good feels like: a bedroom on the far shore and another on an island, a fisher's skiff crossing
@@ -30,6 +31,12 @@ the channel at dawn with the catch rattling in the bow, and every bed you laid o
 - **People placed from beds**, Hearthvale's rule: every bed is room for one more person, whom
   you place yourself, with a trade if a workplace has a place free.
 - **No money, a shared barn**; renown is dropped — rooms are all open, work earns goods.
+- **No wagon**: the old valley's cart is gone. The green itself is the store — goods are
+  fetched from and delivered to the clearing, and the barns take over as they stand. The
+  green's cell stays clear, and **nothing may shut the store in**: the flood from it must keep
+  everything it could reach, less a placement's own ground — the same monotone rule the
+  doorways get, so no run of fine placements can wall the village's larder in bit by bit (a
+  room laid over a doorway is a passage, as for the doorways).
 - **Villagers row themselves**; the only lake life kept is **fishing, and fishing feeds the
   village**. No litter, no creatures, no needs of a one-person life.
 
@@ -57,13 +64,13 @@ the channel at dawn with the catch rattling in the bow, and every bed you laid o
   on; a skiff is drawn under whoever is afloat. Banks and the channel's eddies are scenery, not
   rules. A tree or rock stands in the way of a build cell until it is marked and cleared (the
   woodcutter rows out to fell one on an island).
-- **Storage is per good**: the cart holds 50 of each, every barn 100 more. The cart stands on
-  the green with the first stores — and nothing else: the village starts empty.
+- **Storage is per good**: the green holds 50 of each, every barn 100 more. The village starts
+  empty — the green and the stores, and nothing else.
 - **Building**: a placed room is a site. Anyone without a trade builds all day; everyone else
   builds for the hour after lunch. Builders fetch up to 6 of what the site still needs, then
   work off its builder-hours, walking and rowing the whole route. A site that is removed gives
   back what was carried to it; a finished one half its cost.
-- **People**: one to a bed, placed from the People tab at the cart. A trade needs a free place
+- **People**: one to a bed, placed from the People tab at the green. A trade needs a free place
   at a finished workplace; a person can change trade or move out from their card.
 - **The day**: up at 6, work 7:30 to 12, lunch, (build hour to 14), work to 18, supper, the
   evening at the tavern, library, parlour, a bench or the green, bed at 22. The small hours
@@ -110,7 +117,7 @@ the channel at dawn with the catch rattling in the bow, and every bed you laid o
 - The bot did reach across the water: a bedroom on the far shore and a 1x1 kitchen on an island
   on all three seeds (the island's old tree had to be marked and felled first). A hand-laid
   village there is still the real test.
-- **Storage caps growth**: grain stops at the cart's 50 until a barn stands, and the bot had
+- **Storage caps growth**: grain stops at the green's 50 until a barn stands, and the bot had
   to hoist the barn up its build order. A player will feel this as "build a barn first" — fine,
   but watch.
 - **Stone runs out silently**: when the rocks within the mason's reach are gone the miner idles
