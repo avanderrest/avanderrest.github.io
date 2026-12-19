@@ -602,6 +602,12 @@ body {
   .sb-side-sad { margin-top: 14px; }
   .sb-side-sad .sb-play { width: clamp(96px, calc((100vh - 548px) / 1.3), 92%); }
 }
+/* under a ~177 x 219 print the clip is too small to see (her call 2026-12-19): the video is
+   4:5 with 8px of paper each side, so 177 wide needs a 193px box, and the box is
+   (100vh - 548px) / 1.3 — a window under about 799px tall */
+@media (min-width: 720px) and (max-height: 798px) {
+  .sb-side-sad { display: none; }
+}
 @media (min-width: 720px) and (max-width: 1099px) { .sb-shelf-play { --play-n: 4; } }
 @media (min-width: 720px) and (max-width: 899px) { .sb-shelf-play { --play-n: 3; } }
 @media (min-width: 720px) {
