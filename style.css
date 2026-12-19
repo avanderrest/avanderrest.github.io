@@ -564,8 +564,9 @@ body {
   }
   .sb-shelves > .sb-shelf-games { display: none; }
   /* the page is one screen tall and the photographs take what is left: two close lines of
-     prints sized to fill that height (container units on the shelf); the ones that would
-     start a third line are clipped */
+     prints (container units on the shelf), each print 0.8 of the height that would exactly
+     fill two lines (her call 2026-12-19: a little smaller, so a line fits one more photo and
+     one or two more photographs show); the ones that would start a third line are clipped */
   .sb-page { display: flex; flex-direction: column; height: 100vh; height: 100dvh; min-height: 560px; }
   .sb-one { flex: 1; min-height: 0; grid-template-rows: auto minmax(0, 1fr); }
   .sb-shelves { min-height: 0; height: 100%; grid-template-rows: auto auto auto auto minmax(0, 1fr); }
@@ -573,7 +574,7 @@ body {
   .sb-shelf-photos .sb-rail { height: 100%; }
   .sb-shelf-photos .sb-track {
     --ph-gap: 18px;
-    --sb-ph: clamp(60px, calc((100cqh - 8px - 14px - var(--ph-gap)) / 2 - 21px), 300px);
+    --sb-ph: clamp(60px, calc(((100cqh - 8px - 14px - var(--ph-gap)) / 2 - 21px) * 0.8), 300px);
     column-gap: 12px; row-gap: var(--ph-gap); padding-top: 8px; padding-bottom: 14px;
     height: min(100%, calc(2 * (var(--sb-ph) + 21px) + var(--ph-gap) + 22px)); align-content: start;
     /* clipped just under the second line's shadows, so the tilted corners of a third line
