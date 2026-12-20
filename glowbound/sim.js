@@ -407,15 +407,15 @@ export function squeezeTarget(map, cx, cy, axis, sign, size, open, rocks = null)
 }
 
 // ---------- the game ----------
-export function createWax({ saved = null, on = () => {} } = {}) {
+export function createWax({ saved = null, on = () => {}, levels = LEVELS } = {}) {
   const progress = { v: 2, unlocked: 0, stars: [], level: 0 };
   if (saved && saved.v === 2) {
-    progress.unlocked = Math.max(0, Math.min(LEVELS.length - 1, saved.unlocked | 0));
-    progress.stars = Array.isArray(saved.stars) ? saved.stars.slice(0, LEVELS.length).map((n) => Math.max(0, Math.min(3, n | 0))) : [];
+    progress.unlocked = Math.max(0, Math.min(levels.length - 1, saved.unlocked | 0));
+    progress.stars = Array.isArray(saved.stars) ? saved.stars.slice(0, levels.length).map((n) => Math.max(0, Math.min(3, n | 0))) : [];
     progress.level = Math.max(0, Math.min(progress.unlocked, saved.level | 0));
   }
   const maps = new Map();
-  const mapFor = (i) => { if (!maps.has(i)) maps.set(i, parseLevel(LEVELS[i], i)); return maps.get(i); };
+  const mapFor = (i) => { if (!maps.has(i)) maps.set(i, parseLevel(levels[i], i)); return maps.get(i); };
 
   const S = {
     level: 0, map: null, phase: 'birth', t: 0, after: 0,
@@ -433,7 +433,7 @@ export function createWax({ saved = null, on = () => {} } = {}) {
   }
 
   function load(i) {
-    i = Math.max(0, Math.min(LEVELS.length - 1, i | 0));
+    i = Math.max(0, Math.min(levels.length - 1, i | 0));
     S.level = i;
     S.map = mapFor(i);
     S.phase = 'birth'; S.t = 0; S.after = 0; S.birth = 0;
@@ -535,8 +535,8 @@ export function createWax({ saved = null, on = () => {} } = {}) {
     const i = S.level;
     progress.stars[i] = Math.max(progress.stars[i] || 0, S.stars);
     for (let k = 0; k < progress.stars.length; k++) if (progress.stars[k] == null) progress.stars[k] = 0;
-    progress.unlocked = Math.max(progress.unlocked, Math.min(LEVELS.length - 1, i + 1));
-    on('win', { level: i, stars: S.stars, size: S.size, last: i === LEVELS.length - 1 });
+    progress.unlocked = Math.max(progress.unlocked, Math.min(levels.length - 1, i + 1));
+    on('win', { level: i, stars: S.stars, size: S.size, last: i === levels.length - 1 });
     on('save', progress);
   }
 
@@ -739,9 +739,9 @@ export function createWax({ saved = null, on = () => {} } = {}) {
   }
 
   function restart() { return load(S.level); }
-  function next() { return load(Math.min(LEVELS.length - 1, S.level + 1)); }
+  function next() { return load(Math.min(levels.length - 1, S.level + 1)); }
   function snapshot() { return JSON.parse(JSON.stringify(progress)); }
 
   load(progress.level);
-  return { S, progress, load, restart, next, setInput, step, place, snapshot, count: LEVELS.length, mapFor };
+  return { S, progress, load, restart, next, setInput, step, place, snapshot, count: levels.length, mapFor };
 }

@@ -38,8 +38,8 @@ function leanIn(map, b) {
 }
 const HURT_DRIFT = 40;    // frames to let the knock-back play out after a hurt
 
-export function solve(index, { limit = 4000, graph = false } = {}) {
-  const sim = createWax({});
+export function solve(index, { limit = 4000, graph = false, levels = LEVELS } = {}) {
+  const sim = createWax({ levels });
   sim.load(index);
   const map = sim.S.map;
   const NW = Math.floor(map.W / G), NH = Math.floor(map.H / G);
@@ -280,8 +280,8 @@ export function solve(index, { limit = 4000, graph = false } = {}) {
 function depth(s) { let d = 0; for (; s; s = s.prev) d++; return d; }
 
 // Drive a real sim along a plan. Returns { ok, size, stars, time, why }.
-export function play(index, plan, { log = false } = {}) {
-  const sim = createWax({});
+export function play(index, plan, { log = false, levels = LEVELS } = {}) {
+  const sim = createWax({ levels });
   sim.load(index);
   const S = sim.S;
   let time = 0, why = null;
