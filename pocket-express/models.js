@@ -121,14 +121,15 @@ export function makeCarriage(colour = PAL.carriages[0]) {
   const couplerBack = box(0.7, 0.08, 0.18, PAL.locoDark, -1.65, 0.55, 0);
   couplerBack.userData.isCoupler = 'back';
   g.add(couplerBack);
-  // outer walls with window gaps (passenger-style) in all views
+  // walls with window gaps (passenger-style) in all views: each side is one thin skin —
+  // bands above and below the windows, mullions between them — so the inside is hollow and
+  // open along its length, and the seated people show from outside and from the Passenger seat
   const wallCol = colour || '#d9694a';
   const bodyBottom = 0.635, bodyTop = 1.685, bodyDepth = 1.2;
   const winY = 1.34, winH = 0.42;
   const bottomH = winY - winH / 2 - bodyBottom;
   const topH = bodyTop - (winY + winH / 2);
-  if (bottomH > 0.01) g.add(box(2.9, bottomH, bodyDepth, wallCol, 0, bodyBottom + bottomH / 2, 0));
-  if (topH > 0.01) g.add(box(2.9, topH, bodyDepth, wallCol, 0, winY + winH / 2 + topH / 2, 0));
+  const skinD = 0.08, skinZ = bodyDepth / 2 - skinD / 2;   // thin skins, faces flush with the body
   const uprights = [
     { x: -1.35, w: 0.2 },
     { x: -0.7, w: 0.18 },
@@ -136,9 +137,13 @@ export function makeCarriage(colour = PAL.carriages[0]) {
     { x: 0.7, w: 0.18 },
     { x: 1.35, w: 0.2 },
   ];
-  for (const u of uprights) {
-    g.add(box(u.w, winH, bodyDepth, wallCol, u.x, winY, 0));
+  for (const z of [skinZ, -skinZ]) {
+    if (bottomH > 0.01) g.add(box(2.9, bottomH, skinD, wallCol, 0, bodyBottom + bottomH / 2, z));
+    if (topH > 0.01) g.add(box(2.9, topH, skinD, wallCol, 0, winY + winH / 2 + topH / 2, z));
+    for (const u of uprights) g.add(box(u.w, winH, skinD, wallCol, u.x, winY, z));
   }
+  // the ends are closed, so the hollow inside cannot be seen through the front or back
+  for (const x of [1.37, -1.37]) g.add(box(0.16, bodyTop - bodyBottom, bodyDepth, wallCol, x, (bodyBottom + bodyTop) / 2, 0));
   for (const z of [0.5, -0.5]) for (const x of [-0.95, 0.95]) { const w = wheel(0.3, PAL.under, x, z, 0.14); wheels.push(w); g.add(w); }
   g.add(
     box(2.6, 0.18, 0.35, '#7b5437', 0, 0.64, 0.32),

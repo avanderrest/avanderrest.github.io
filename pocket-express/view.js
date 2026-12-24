@@ -584,15 +584,11 @@ function ride() {
   camera.lookAt(car.localToWorld(aim));
 }
 
-// From a seat inside it a carriage is only its roof and window panes seen from behind, so
-// the passenger's own carriage is not drawn; the window frame on the page stands in for it.
+// Every view draws every vehicle. The Passenger seat sits inside its own drawn carriage:
+// a hollow interior with open window gaps, so the other riders and the world outside are
+// both in view (the panes the seat once stood in for are gone from the models).
 function seatCars() {
   cars.forEach((c) => { c.visible = true; });
-  cars.forEach((c) => {
-    c.traverse((o) => {
-      if (o.userData && o.userData.isCarriageWindow) o.visible = false;
-    });
-  });
 }
 
 function setView(v) {
